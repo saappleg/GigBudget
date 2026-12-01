@@ -58,8 +58,12 @@ jobs:
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1)
           "$BT/apksigner" verify --print-certs "$APK" | tee signer.txt
           grep -q "certificate SHA-256 digest" signer.txt
+          VERSION=$(grep -m1 'versionName = ' app/build.gradle.kts | sed 's/.*"\(.*\)".*/\1/')
+          CODE=$(grep -m1 'versionCode = ' app/build.gradle.kts | tr -dc '0-9')
+          echo "VERSION=$VERSION CODE=$CODE" >> "$GITHUB_ENV"
           mkdir -p out
-          cp "$APK" "$AAB" out/
+          cp "$APK" "out/GigBudget-$VERSION-build$CODE.apk"
+          cp "$AAB" "out/GigBudget-$VERSION-build$CODE.aab"
           ( cd out && sha256sum ./* > SHA256SUMS.txt && cat SHA256SUMS.txt )
 
       - uses: softprops/action-gh-release@v2

@@ -42,8 +42,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import android.content.ClipData
-import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.animation.core.animateFloatAsState
@@ -53,7 +51,6 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.steven.nightlybudget.BuildConfig
@@ -83,10 +80,6 @@ import kotlinx.coroutines.launch
  * alerts, privacy, restore points, exports and diagnostics. Daily screens stay about the night.
  */
 @OptIn(ExperimentalLayoutApi::class)
-
-/** The clipboard now takes a ClipEntry; this is the plain-text one. */
-private fun textEntry(label: String, text: String): ClipEntry =
-    ClipEntry(ClipData.newPlainText(label, text))
 
 @Composable
 fun SettingsScreen(
@@ -1048,8 +1041,10 @@ fun SettingsScreen(
                                 val history = WidgetLog.full(context)
                                 if (history == null) onMessage("No widget log yet")
                                 else {
-                                    clipboardScope.launch { clipboard.setClipEntry(textEntry("Widget log", history)) }
-                                    onMessage("Widget log copied")
+                                    clipboardScope.launch {
+                                        clipboard.setClipEntry(textEntry("Widget log", history))
+                                        onMessage("Widget log copied")
+                                    }
                                 }
                             },
                             modifier = Modifier.weight(1f),
@@ -1084,8 +1079,10 @@ fun SettingsScreen(
                                 val full = AppLog.full(context)
                                 if (full == null) onMessage("Nothing in the log")
                                 else {
-                                    clipboardScope.launch { clipboard.setClipEntry(textEntry("Problem log", full)) }
-                                    onMessage("Problem log copied")
+                                    clipboardScope.launch {
+                                        clipboard.setClipEntry(textEntry("Problem log", full))
+                                        onMessage("Problem log copied")
+                                    }
                                 }
                             },
                             modifier = Modifier.weight(1f),
@@ -1121,8 +1118,8 @@ fun SettingsScreen(
                                 clipboard.setClipEntry(
                                     textEntry("Tonight's numbers", Diagnostics.snapshot(context, state)),
                                 )
+                                onMessage("Tonight's numbers copied")
                             }
-                            onMessage("Tonight's numbers copied")
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("Copy tonight's numbers", maxLines = 1) }

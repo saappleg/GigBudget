@@ -25,11 +25,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import android.content.ClipData
-import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.steven.nightlybudget.data.SelfCheck
 import com.steven.nightlybudget.data.SelfCheckItem
@@ -41,10 +38,6 @@ import kotlinx.coroutines.launch
  * updating": each line says what the phone is actually doing, and the ones Android lets the app
  * repair carry the settings page that repairs them.
  */
-
-/** The clipboard now takes a ClipEntry; this is the plain-text one. */
-private fun textEntry(label: String, text: String): ClipEntry =
-    ClipEntry(ClipData.newPlainText(label, text))
 
 @Composable
 fun SelfCheckCard(
@@ -141,8 +134,12 @@ fun SelfCheckCard(
                 ) { Text("Check again", maxLines = 1) }
                 OutlinedButton(
                     onClick = {
-                        clipboardScope.launch { clipboard.setClipEntry(textEntry("Health check", SelfCheck.report(context, state))) }
-                        onMessage("Health check copied")
+                        clipboardScope.launch {
+                            clipboard.setClipEntry(
+                                textEntry("Health check", SelfCheck.report(context, state)),
+                            )
+                            onMessage("Health check copied")
+                        }
                     },
                     modifier = Modifier.weight(1f),
                 ) { Text("Copy", maxLines = 1) }

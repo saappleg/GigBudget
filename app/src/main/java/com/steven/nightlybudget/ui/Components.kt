@@ -1,5 +1,6 @@
 package com.steven.nightlybudget.ui
 
+import android.content.ClipData
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
@@ -32,6 +33,7 @@ import androidx.compose.foundation.text.BasicSecureTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.Card
@@ -95,6 +97,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.ClipEntry
 
 fun LocalDate.toUtcMillis(): Long = atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
 
@@ -328,6 +331,21 @@ fun InlineLoading(
  * type size. The caller keeps the Material parameter names, so a field is readable at the call site.
  */
 @OptIn(ExperimentalMaterial3Api::class)
+/** The clipboard takes a ClipEntry now; this is the plain-text one every copy button posts. */
+internal fun textEntry(label: String, text: String): ClipEntry =
+    ClipEntry(ClipData.newPlainText(label, text))
+
+/** The label that sits above a field, in the form's own micro-label type. */
+@Composable
+private fun FieldLabel(label: @Composable (() -> Unit)) {
+    val colours = MaterialTheme.colorScheme
+    CompositionLocalProvider(LocalContentColor provides colours.onSurfaceVariant) {
+        ProvideTextStyle(MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium)) {
+            Box(Modifier.padding(start = 4.dp, bottom = 5.dp)) { label() }
+        }
+    }
+}
+
 @Composable
 fun BudgetField(
     value: String,
@@ -356,15 +374,7 @@ fun BudgetField(
     // The label above the box, rather than a floating label that jumps to the border as soon as a
     // digit is typed. Asked for in the field's own type so a form scans as a list of labelled values.
     Column(modifier = modifier.fillMaxWidth()) {
-        if (label != null) {
-            CompositionLocalProvider(LocalContentColor provides colours.onSurfaceVariant) {
-                ProvideTextStyle(
-                    MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                ) {
-                    Box(Modifier.padding(start = 4.dp, bottom = 5.dp)) { label() }
-                }
-            }
-        }
+        if (label != null) FieldLabel(label)
         OutlinedTextField(
             value = value,
             onValueChange = onValueChange,
@@ -445,27 +455,17 @@ fun BudgetField(
 fun SecureBudgetField(
     state: TextFieldState,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true,
     label: @Composable (() -> Unit)? = null,
     supportingText: @Composable (() -> Unit)? = null,
     isError: Boolean = false,
     textStyle: TextStyle = MaterialTheme.typography.bodyLarge,
-    keyboardOptions: KeyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
     shape: Shape = MaterialTheme.shapes.small,
 ) {
     val colours = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     Column(modifier = modifier.fillMaxWidth()) {
-        if (label != null) {
-            CompositionLocalProvider(LocalContentColor provides colours.onSurfaceVariant) {
-                ProvideTextStyle(
-                    MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-                ) {
-                    Box(Modifier.padding(start = 4.dp, bottom = 5.dp)) { label() }
-                }
-            }
-        }
+        if (label != null) FieldLabel(label)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -473,7 +473,6 @@ fun SecureBudgetField(
                 .clip(shape)
                 .background(
                     when {
-                        !enabled -> colours.surfaceContainerHigh.copy(alpha = 0.4f)
                         isError -> colours.errorContainer.copy(alpha = 0.4f)
                         focused -> colours.surfaceContainerHigh
                         else -> colours.surfaceContainerHigh.copy(alpha = 0.72f)
@@ -494,11 +493,13 @@ fun SecureBudgetField(
             BasicSecureTextField(
                 state = state,
                 modifier = Modifier.fillMaxWidth(),
-                enabled = enabled,
                 textStyle = textStyle.copy(color = colours.onSurface),
-                keyboardOptions = keyboardOptions,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 interactionSource = interaction,
                 cursorBrush = SolidColor(colours.primary),
+                // The default reveals the last character typed for a moment; a passphrase should
+                // never appear on screen, which is what the old masked field guaranteed.
+                textObfuscationMode = TextObfuscationMode.Hidden,
             )
         }
         if (supportingText != null) {

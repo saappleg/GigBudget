@@ -243,7 +243,7 @@ fun ShiftDialog(
     val odometer = Fuel.parseOdometer(odometerText)
     // The shift being edited is left out of the ledger so its own saved reading is not measured
     // against itself.
-    val derived = odometer?.let { tenths -> Odometer.measure(state, date ?: defaultDate, tenths) }
+    val derived = odometer?.let { tenths -> Odometer.measure(state, date, tenths) }
     // A reading is measured, so it wins over a typed number whenever it can be used.
     val milesToSave = derived?.takeIf { it.measured }?.tenths ?: miles
     // Hours are what turn a night's takings into an hourly rate. A new shift starts from the timer
@@ -636,7 +636,7 @@ fun ShiftDialog(
                                     measured != null && from != null ->
                                         "${Coach.tenthsToMiles(measured.tenths)} mi since " +
                                             "${Dates.short(from.date)} — that is what gets logged."
-                                    else -> Odometer.hint(state, date ?: defaultDate)
+                                    else -> Odometer.hint(state, date)
                                         ?: "Optional. No earlier reading yet, so type the miles above."
                                 },
                             )
@@ -678,7 +678,7 @@ fun ShiftDialog(
                     onSubmit(
                         Shift(
                             id = initial?.id ?: UUID.randomUUID().toString(),
-                            date = Dates.key(date ?: defaultDate),
+                            date = Dates.key(date),
                             uberCents = uber ?: 0L,
                             lyftCents = lyft ?: 0L,
                             uberTipsCents = uberTip ?: 0L,
@@ -700,7 +700,7 @@ fun ShiftDialog(
                             adjustmentNote = adjustmentNote.trim(),
                             gasCents = gas ?: 0L,
                             foodCents = food ?: 0L,
-                            otherCents = other ?: 0L,
+                            otherCents = other,
                             gasAccount = gasAccount,
                             foodAccount = foodAccount,
                             // The form holds one food figure for one account. Meals logged on their
@@ -807,8 +807,8 @@ fun FillUpDialog(
             id = "preview",
             date = Dates.key(date),
             odometerTenths = odometer ?: 0,
-            gallonsThousandths = gallons ?: 0,
-            costCents = cost ?: 0L,
+            gallonsThousandths = gallons,
+            costCents = cost,
             account = account,
             fullTank = fullTank,
         )
@@ -1658,7 +1658,7 @@ fun OfferDialog(
     ) {
         Offer(
             id = initial?.id ?: "preview",
-            date = Dates.key(date ?: defaultDate),
+            date = Dates.key(date),
             platform = platform,
             payoutCents = payout,
             milesTenths = miles,
@@ -1847,7 +1847,7 @@ fun OfferDialog(
                     onSubmit(
                         Offer(
                             id = initial?.id ?: UUID.randomUUID().toString(),
-                            date = Dates.key(date ?: defaultDate),
+                            date = Dates.key(date),
                             platform = platform,
                             payoutCents = payout ?: 0L,
                             milesTenths = miles ?: 0,
@@ -1916,10 +1916,10 @@ fun BlockDialog(
             id = initial?.id ?: "preview",
             date = Dates.key(blockDate),
             platform = platform,
-            originalOfferCents = offer ?: 0L,
-            payoutCents = pay ?: 0L,
-            estimatedMinutes = estimate ?: 0,
-            actualMinutes = actual ?: 0,
+            originalOfferCents = offer,
+            payoutCents = pay,
+            estimatedMinutes = estimate,
+            actualMinutes = actual,
         )
     } else {
         null
@@ -2400,7 +2400,7 @@ fun ExpenseDialog(
                 )
                 if (tooBig) {
                     Text(
-                        "${account?.label.orEmpty()} holds ${Money.format(account?.let { state.balance(it) } ?: 0L)}.",
+                        "${account.label} holds ${Money.format(state.balance(account))}.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
@@ -2488,7 +2488,7 @@ fun CashRideDialog(
     val tracked = uber != null && uber > 0L
     val tip = if (fare != null && cash != null) (cash - fare).coerceAtLeast(0L) else 0L
     val fee = if (fare != null && uber != null) (fare - uber).coerceAtLeast(0L) else 0L
-    val earned = if (tracked) (uber ?: 0L) + tip else (cash ?: 0L)
+    val earned = if (tracked) uber + tip else (cash ?: 0L)
     val valid = cash != null && cash > 0L
 
     AlertDialog(
@@ -2528,7 +2528,7 @@ fun CashRideDialog(
                 if (valid) {
                     Text(
                         buildString {
-                            append("${Money.format(cash ?: 0L)} to cash")
+                            append("${Money.format(cash)} to cash")
                             append(" · ${Money.format(earned)} counts as earned")
                             if (tracked) {
                                 if (tip > 0L) append(" · tip ${Money.format(tip)}")

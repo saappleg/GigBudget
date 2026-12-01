@@ -24,8 +24,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -146,6 +148,13 @@ class MainActivity : ComponentActivity() {
             }
 
             NightlyBudgetTheme(darkTheme = dark) {
+                // Text with no explicit colour otherwise falls back to black — invisible on the
+                // dark scheme. The onboarding screen draws before any Scaffold, which is where that
+                // bit the driver: "Your driving week" and "What you have right now" were black on
+                // near-black. One provider at the root covers every such screen.
+                CompositionLocalProvider(
+                    LocalContentColor provides MaterialTheme.colorScheme.onBackground,
+                ) {
                 var recovery by remember { mutableStateOf(recoveryOffer) }
                 var unlocked by remember { mutableStateOf(false) }
                 var leftAt by remember { mutableStateOf(0L) }
@@ -232,6 +241,7 @@ class MainActivity : ComponentActivity() {
                             recovery = null
                         },
                     )
+                }
                 }
             }
         }

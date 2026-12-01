@@ -21,7 +21,16 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
+
+      - name: Android SDK packages
+        run: |
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          # compileSdk 37.2 is newer than the runner image ships. The id is slash-separated for a
+          # minor platform; AGP can install it too, so a miss here is not fatal.
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" "platforms/android-37.2" || true
+
 
       - name: Build and test
         run: ./gradlew --no-daemon assembleDebug testDebugUnitTest

@@ -1,0 +1,112 @@
+package com.steven.nightlybudget.domain
+
+import com.steven.nightlybudget.reminders.ShadeText
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.LocalTime
+
+/**
+ * One number, many surfaces. Both bugs reported against the shade were two surfaces disagreeing
+ * about the same night, so these pin the agreement rather than either formula on its own.
+ */
+class TonightTest {
+
+    private val monday = LocalDate.of(2026, 3, 2)
+
+    private fun state(
+        balances: Map<Account, Long> = mapOf(Account.UBER to 2_829L),
+        pending: Map<Account, Long> = emptyMap(),
+        pendingEnabled: Boolean = false,
+    ) = AppState(
+        balances = balances,
+        pending = pending,
+        items = listOf(
+            BudgetItem("rent", "Rental", 40_000L, Dates.key(monday.plusDays(1)), Recurrence.ONE_TIME),
+        ),
+        settings = Settings(
+            drivingDays = setOf(DayOfWeek.MONDAY),
+            gasAllowanceCents = 0L,
+            foodAllowanceCents = 0L,
+            shiftMinutes = 720,
+            pendingEnabled = pendingEnabled,
+        ),
+    )
+
+    @Test
+    fun `the number is the target minus the money already on hand`() {
+        val number = Tonight.of(state(), monday)
+        assertEquals(40_000L, number.targetCents)
+        assertEquals(2_829L, number.coveredCents)
+        assertEquals(37_171L, number.remainingCents)
+        assertEquals(number.targetCents - number.coveredCents, number.remainingCents)
+    }
+
+    @Test
+    fun `the shade quotes the one number`() {
+        val number = Tonight.of(state(), monday)
+        val shade = ShadeText.of(state(), monday)
+        assertEquals(number.title, shade.title)
+        assertEquals(number.detail, shade.body)
+        assertEquals(number.split, shade.subtext)
+        assertTrue(shade.title.contains(Money.format(number.remainingCents)))
+    }
+
+    @Test
+    fun `the pace card cannot disagree with the shade any more`() {
+        val number = Tonight.of(state(), monday)
+        // The pace is fed what is covered so far, so its own "remaining" is the shade's figure.
+        val pace = Pace.compute(
+            targetCents = number.targetCents,
+            earnedCents = number.coveredCents,
+            startHour = 18,
+            shiftMinutes = 720,
+            // At the start of the shift both hourly figures are the same whole-shift average.
+            now = LocalTime.of(18, 0),
+            earlyHourCutoff = 4,
+        )
+        assertEquals(number.remainingCents, pace.remainingCents)
+        assertEquals(number.perHourCents, pace.neededPerHourCents)
+    }
+
+    @Test
+    fun `covered money makes tonight covered on every surface`() {
+        val rich = state(balances = mapOf(Account.UBER to 90_000L))
+        val number = Tonight.of(rich, monday)
+        assertEquals(0L, number.remainingCents)
+        assertTrue(number.covered)
+        assertEquals("Tonight is covered", ShadeText.of(rich, monday).title)
+    }
+
+    @Test
+    fun `pending money only counts when it is switched on`() {
+        val off = state(pending = mapOf(Account.UBER to 1_000L), pendingEnabled = false)
+        val on = state(pending = mapOf(Account.UBER to 1_000L), pendingEnabled = true)
+        assertEquals(0L, off.pendingTotal())
+        assertEquals(2_829L, off.unassigned())
+        assertEquals(1_000L, on.pendingTotal())
+        assertEquals(1_829L, on.unassigned())
+        assertEquals(1_000L, Tonight.of(on, monday).pendingCents)
+        assertFalse(Tonight.of(off, monday).pendingCents > 0L)
+    }
+
+    @Test
+    fun `a bill with a due time reads as due at that time`() {
+        val item = BudgetItem(
+            "car",
+            "Car payment",
+            30_000L,
+            Dates.key(monday.plusDays(1)),
+            dueTime = "21:30",
+        )
+        assertEquals("Tue, Mar 3 at 9:30 PM", item.dueLabel)
+        assertEquals(LocalTime.of(21, 30), item.dueClock)
+        val eleven = monday.plusDays(1).atTime(23, 0)
+        val eight = monday.plusDays(1).atTime(20, 0)
+        assertTrue(item.lateSince(eleven) != null)
+        assertFalse(item.lateSince(eight) != null)
+    }
+}

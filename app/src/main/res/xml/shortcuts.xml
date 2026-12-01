@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Long-press shortcuts on the app icon: the three things done most often in a car, one press from
+  the launcher. A static shortcut cannot carry extras, so each one names its own action and
+  MainActivity reads it in readIntent().
+-->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="quick_fare"
+        android:enabled="true"
+        android:icon="@drawable/ic_launcher_foreground"
+        android:shortcutShortLabel="@string/shortcut_fare_short"
+        android:shortcutLongLabel="@string/shortcut_fare_long">
+        <intent
+            android:action="com.steven.nightlybudget.action.QUICK_FARE"
+            android:targetPackage="com.steven.nightlybudget"
+            android:targetClass="com.steven.nightlybudget.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="toggle_shift"
+        android:enabled="true"
+        android:icon="@drawable/ic_launcher_foreground"
+        android:shortcutShortLabel="@string/shortcut_timer_short"
+        android:shortcutLongLabel="@string/shortcut_timer_long">
+        <intent
+            android:action="com.steven.nightlybudget.action.TOGGLE_SHIFT"
+            android:targetPackage="com.steven.nightlybudget"
+            android:targetClass="com.steven.nightlybudget.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="log_shift"
+        android:enabled="true"
+        android:icon="@drawable/ic_launcher_foreground"
+        android:shortcutShortLabel="@string/shortcut_shift_short"
+        android:shortcutLongLabel="@string/shortcut_shift_long">
+        <intent
+            android:action="com.steven.nightlybudget.action.LOG_SHIFT"
+            android:targetPackage="com.steven.nightlybudget"
+            android:targetClass="com.steven.nightlybudget.MainActivity" />
+    </shortcut>
+</shortcuts>

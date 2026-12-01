@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The frosted strip: the hero's glass panel over its own colour field, approximated the only way a
+  widget can — a translucent white tint with a hairline, so the aurora behind it shows through and
+  the strip reads as a surface laid on the card rather than a rectangle painted over it.
+-->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <corners android:radius="14dp" />
+    <solid android:color="#1AFFFFFF" />
+    <stroke
+        android:width="1dp"
+        android:color="#26FFFFFF" />
+</shape>

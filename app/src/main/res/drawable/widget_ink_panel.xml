@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The widget's card: the hero's ink field with the hero's two aurora washes, as far as a
+  home-screen widget can go. A launcher draws a widget from a layout and a handful of drawables, so
+  there is no blur and no shader — but a radial gradient under a rounded ink rectangle is the same
+  bloom the card draws in the app, and the ink itself is 94% opaque so a little of the wallpaper
+  comes through. That is what makes it read as glass on a home screen rather than a black tile.
+-->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="26dp" />
+            <solid android:color="#F714181F" />
+        </shape>
+    </item>
+
+    <!-- The marigold bloom in the top-right corner, the same light the hero's dial sits in. -->
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="26dp" />
+            <gradient
+                android:type="radial"
+                android:centerX="0.92"
+                android:centerY="0.06"
+                android:gradientRadius="130dp"
+                android:startColor="#7AFFC24B"
+                android:endColor="#00FFC24B" />
+        </shape>
+    </item>
+
+    <!-- The cooler light under the bills, so the ink carries two hues instead of one wash. -->
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="26dp" />
+            <gradient
+                android:type="radial"
+                android:centerX="0.04"
+                android:centerY="0.98"
+                android:gradientRadius="140dp"
+                android:startColor="#4D63D8CB"
+                android:endColor="#0063D8CB" />
+        </shape>
+    </item>
+</layer-list>

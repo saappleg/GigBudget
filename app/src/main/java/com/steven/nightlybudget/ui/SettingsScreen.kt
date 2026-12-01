@@ -1,0 +1,1453 @@
+package com.steven.nightlybudget.ui
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import com.steven.nightlybudget.BuildConfig
+import com.steven.nightlybudget.data.AppLog
+import com.steven.nightlybudget.data.Diagnostics
+import com.steven.nightlybudget.data.BackupSeal
+import com.steven.nightlybudget.data.BackupFolder
+import com.steven.nightlybudget.data.BudgetStore
+import com.steven.nightlybudget.domain.BackupDiff
+import com.steven.nightlybudget.data.GeminiKey
+import com.steven.nightlybudget.data.WidgetLog
+import com.steven.nightlybudget.domain.Account
+import com.steven.nightlybudget.domain.AppState
+import com.steven.nightlybudget.domain.Coach
+import com.steven.nightlybudget.domain.CsvExport
+import com.steven.nightlybudget.domain.Dates
+import com.steven.nightlybudget.domain.Money
+import com.steven.nightlybudget.reminders.Reminders
+import com.steven.nightlybudget.reminders.TonightTileService
+import com.steven.nightlybudget.widget.WidgetUpdater
+import org.json.JSONObject
+import java.time.LocalTime
+
+/**
+ * Everything that used to stretch Plan, Money and the walkthrough into long pages: shift timing,
+ * alerts, privacy, restore points, exports and diagnostics. Daily screens stay about the night.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SettingsScreen(
+    state: AppState,
+    actions: AppActions,
+    onMessage: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    /** What the chrome (app bar above, nav capsule below) covers, so the list can run under it. */
+    chromePadding: PaddingValues = PaddingValues(),
+) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    var showWalkthrough by remember { mutableStateOf(false) }
+    var confirmClear by remember { mutableStateOf(false) }
+    var refresh by remember { mutableStateOf(0) }
+    val snapshots = remember(refresh) { BudgetStore.snapshots(context) }
+    val logTail = remember(refresh) { AppLog.tail(context, 6) }
+    val keyPresent = remember(refresh) { GeminiKey.read(context) != null }
+    // Restoring is a decision: the summary is shown first, and a sealed file asks for its passphrase.
+    var previewing by remember { mutableStateOf<BudgetStore.SnapshotInfo?>(null) }
+    var sealingExport by remember { mutableStateOf(false) }
+    var sealedText by remember { mutableStateOf<String?>(null) }
+    var sealedImport by remember { mutableStateOf<String?>(null) }
+    var passphraseError by remember { mutableStateOf<String?>(null) }
+    val quarantined = remember(refresh) { BudgetStore.quarantined(context) }
+    // An import is a decision too: the file's own counts are shown before anything is replaced.
+    var importPreview by remember { mutableStateOf<AppState?>(null) }
+    var importDiff by remember { mutableStateOf<BackupDiff?>(null) }
+    var undoPoint by remember { mutableStateOf(BudgetStore.undoPoint(context)) }
+    var pinTick by remember { mutableStateOf(0) }
+    var folderPassphrase by remember { mutableStateOf(false) }
+    var pickingShiftStart by remember { mutableStateOf(false) }
+    var pickingShiftEnd by remember { mutableStateOf(false) }
+    val backupFolderSet = remember(refresh, folderPassphrase) { BackupFolder.isSetUp(context) }
+
+    // One group open at a time. The screen used to draw every card at once, so finding the Gemini key
+    // or a restore point meant scrolling past the shift timer and the widget tools to reach it.
+    var openSection by rememberSaveable { mutableStateOf<String?>("shift") }
+
+    // Turning an alert on is the moment the driver expects it to work. The permission used to be
+    // asked for only at launch, and only if a setting was already on — so switching the reminder on
+    // later armed the alarm and then posted nothing at all, because Android drops a notification
+    // from an app it has not allowed rather than raising an error.
+    val notificationPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { }
+    fun askForNotifications() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.POST_NOTIFICATIONS,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!granted) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    val folderLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            context.contentResolver.takePersistableUriPermission(
+                uri,
+                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            )
+        }
+        BackupFolder.setFolder(context, uri)
+        folderPassphrase = true
+        refresh++
+    }
+
+    val csvLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/csv"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val ok = runCatching {
+            context.contentResolver.openOutputStream(uri)?.use {
+                it.write(CsvExport.all(state).toByteArray())
+            } ?: error("no stream")
+        }.isSuccess
+        onMessage(if (ok) "CSV saved" else "Could not save that CSV")
+    }
+    val backupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val ok = runCatching {
+            context.contentResolver.openOutputStream(uri)?.use {
+                it.write(BudgetStore.encode(state).toString().toByteArray())
+            } ?: error("no stream")
+        }.isSuccess
+        onMessage(if (ok) "Backup saved" else "Could not save that backup")
+    }
+    val restoreLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val text = runCatching {
+            context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+        }.getOrNull()
+        if (text == null) {
+            onMessage("That file could not be read")
+            return@rememberLauncherForActivityResult
+        }
+        // A sealed export is still a JSON file, so Restore opens it and asks for the passphrase.
+        if (BackupSeal.isSealed(text)) {
+            passphraseError = null
+            sealedImport = text
+            return@rememberLauncherForActivityResult
+        }
+        val restored = runCatching { BudgetStore.decodeBackup(JSONObject(text)) }.getOrNull()
+        if (restored == null) {
+            onMessage("That file is not a Gig Budget backup")
+            return@rememberLauncherForActivityResult
+        }
+        importDiff = BackupDiff.between(state, restored)
+        importPreview = restored
+    }
+    val sealedLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        val text = sealedText
+        sealedText = null
+        if (uri == null || text == null) return@rememberLauncherForActivityResult
+        val ok = runCatching {
+            context.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) }
+                ?: error("no stream")
+        }.isSuccess
+        onMessage(if (ok) "Sealed backup saved" else "Could not save that backup")
+    }
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            // The page runs under the glass chrome, so the bars' height is content padding here
+            // rather than a band the list cannot reach: items scroll beneath the blur instead of
+            // stopping short of it.
+            top = 4.dp + chromePadding.calculateTopPadding(),
+            bottom = 28.dp + chromePadding.calculateBottomPadding(),
+        ),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item(key = "gigs-header") {
+            CollapsibleHeader(
+                title = "Gig apps",
+                summary = state.platforms().takeIf { it.isNotEmpty() }
+                    ?.joinToString(" · ") { it.label }
+                    ?: "None on — income entry is empty until one is switched on",
+                open = openSection == "gigs",
+                onToggle = { openSection = if (openSection == "gigs") null else "gigs" },
+            )
+        }
+        // Gig apps
+        if (openSection == "gigs") {
+
+        item(key = "gigs") {
+            PanelCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text("Which apps you work", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Only the apps switched on are offered when you log income, tips, offers " +
+                            "or a payout. Switching one off hides it without touching the nights, " +
+                            "balances or payouts already saved on it.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Account.GIGS.forEach { account ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(account.label, style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    when (account) {
+                                        Account.UBER, Account.LYFT -> "Rides"
+                                        Account.DOORDASH -> "Food and grocery delivery"
+                                        Account.SPARK -> "Walmart delivery shifts"
+                                        Account.FLEX -> "Amazon delivery blocks"
+                                        else -> ""
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Switch(
+                                checked = account in state.settings.enabledPlatforms,
+                                modifier = Modifier.semantics {
+                                    contentDescription = "${account.label} gig app"
+                                },
+                                onCheckedChange = { enabled ->
+                                    actions.setPlatformEnabled(account, enabled)
+                                },
+                            )
+                        }
+                    }
+                    if (state.settings.enabledPlatforms.isEmpty()) {
+                        Text(
+                            "No gig app is on, so there is nothing to log income against. " +
+                                "Switch one back on whenever you need it.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            }
+        }
+
+        }
+        item(key = "shift-header") {
+            CollapsibleHeader(
+                title = "Shift & alerts",
+                summary = "Length, hourly floor, reminder, pace and the live number",
+                open = openSection == "shift",
+                onToggle = { openSection = if (openSection == "shift") null else "shift" },
+            )
+        }
+        // Shift & alerts
+        if (openSection == "shift") {
+
+        item(key = "shift") {
+            PanelCard(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                    Text("Shift window", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "When you usually drive. Any time of day works — an early shift, a midday " +
+                            "one, or a shift that runs past midnight. The coach reads the target below " +
+                            "as an hourly floor from this window.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { pickingShiftStart = true },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("Starts", style = MaterialTheme.typography.labelSmall)
+                                Text(Dates.clockLabel(state.settings.shiftStartTime))
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = { pickingShiftEnd = true },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("Ends", style = MaterialTheme.typography.labelSmall)
+                                Text(Dates.clockLabel(state.settings.shiftEndTime))
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "${state.settings.shiftWindowLabel} · " +
+                            "${Coach.shiftHoursLabel(state.settings.shiftMinutes)} hours",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        "Quick length",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(240, 300, 360, 420, 480, 600, 720).forEach { minutes ->
+                            FilterChip(
+                                selected = state.settings.shiftMinutes == minutes,
+                                onClick = { actions.setShiftMinutes(minutes) },
+                                label = { Text("${Coach.shiftHoursLabel(minutes)} hr") },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        "Day cut-off",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        (0..12).forEach { hour ->
+                            FilterChip(
+                                selected = state.settings.nightCutoffHour == hour,
+                                onClick = { actions.setCutoffHour(hour) },
+                                label = { Text(settingsClock(hour)) },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "A shift logged before this hour counts under the previous day, so a 1 AM " +
+                            "finish stays on the shift it belongs to. Set midnight for a daytime " +
+                            "schedule.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        item(key = "floor") {
+            PanelCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text("What an hour is worth", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "The nightly number comes from your bills, so a week with small bills can " +
+                            "read as covered at any rate at all. Your own floor grades the night " +
+                            "itself: the close-out and the night list say when an hour paid less than " +
+                            "this, whatever the rent happened to be.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    EditableMoneyField(
+                        label = "Your floor per hour",
+                        cents = state.settings.nightFloorCents,
+                        onCommit = { actions.setNightFloor(it) },
+                    )
+                    Text(
+                        if (state.settings.nightFloorCents > 0L) {
+                            "A thin night is named on the close-out and marked in the night list. " +
+                                "Zero turns the grade off."
+                        } else {
+                            "No floor set, so nights are read only against their bills."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        item(key = "reminder") {
+            PanelCard(Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Shift reminder", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "At ${Dates.clockLabel(
+                                LocalTime.of(
+                                    Reminders.reminderMinute(state.settings.startMinuteOfDay) / 60,
+                                    Reminders.reminderMinute(state.settings.startMinuteOfDay) % 60,
+                                ),
+                            )}, an hour before your shift, with the night's target and actions to " +
+                                "log earnings or skip the night.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(
+                        checked = state.settings.remindersEnabled,
+                        modifier = Modifier.semantics { contentDescription = "Evening reminder" },
+                        onCheckedChange = { enabled ->
+                            if (enabled) askForNotifications()
+                            actions.setRemindersEnabled(enabled)
+                        },
+                    )
+                }
+            }
+        }
+
+        item(key = "pace") {
+            PanelCard(Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Mid-shift warning", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "One notification, only when the night is behind pace.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(
+                        checked = state.settings.paceAlertEnabled,
+                        modifier = Modifier.semantics { contentDescription = "Mid-shift warning" },
+                        onCheckedChange = { enabled ->
+                            if (enabled) askForNotifications()
+                            actions.setPaceAlertEnabled(enabled)
+                        },
+                    )
+                }
+                if (state.settings.paceAlertEnabled) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        (0..23).forEach { hour ->
+                            FilterChip(
+                                selected = state.settings.paceAlertHour == hour,
+                                onClick = { actions.setPaceAlertHour(hour) },
+                                label = { Text(settingsClock(hour)) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item(key = "live") {
+            PanelCard(Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Tonight's number, always visible", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "A silent ongoing notification with what is left and the hourly rate it means. More reliable than the widget while you drive.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(
+                        checked = state.settings.liveNotificationEnabled,
+                        modifier = Modifier.semantics { contentDescription = "Tonight's number notification" },
+                        onCheckedChange = { enabled ->
+                            if (enabled) askForNotifications()
+                            actions.setLiveNotificationEnabled(enabled)
+                        },
+                    )
+                }
+            }
+        }
+
+        }
+        item(key = "bills-header") {
+            CollapsibleHeader(
+                title = "Bills",
+                summary = "Money set aside each night, and what is still pending",
+                open = openSection == "bills",
+                onToggle = { openSection = if (openSection == "bills") null else "bills" },
+            )
+        }
+        // Bills
+        if (openSection == "bills") {
+
+        item(key = "set-aside") {
+            PanelCard(Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Set money aside first", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            if (state.settings.setAsideEnabled) {
+                                "On: reserving money for a bill lowers what the night has to earn, " +
+                                    "and Mark paid unlocks once the bill is fully set aside."
+                            } else {
+                                "Off: the nightly number asks for the whole bill and Mark paid pays it " +
+                                    "straight from your balances. Anything already set aside is kept and " +
+                                    "comes back if you turn this on."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(
+                        checked = state.settings.setAsideEnabled,
+                        modifier = Modifier.semantics { contentDescription = "Set money aside first" },
+                        onCheckedChange = { actions.setSetAsideEnabled(it) },
+                    )
+                }
+            }
+        }
+
+        item(key = "pending") {
+            PanelCard(Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Wait for the payout", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            if (state.settings.pendingEnabled) {
+                                "On: a night's platform earnings stay pending until you mark the " +
+                                    "payout as landed, so the nightly number only counts money you can " +
+                                    "actually spend."
+                            } else {
+                                "Off: logging a shift raises your money in hand straight away. Turn " +
+                                    "this on if a fare can sit in the app for days before it reaches " +
+                                    "your bank."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(
+                        checked = state.settings.pendingEnabled,
+                        modifier = Modifier.semantics { contentDescription = "Wait for the payout" },
+                        onCheckedChange = { actions.setPendingEnabled(it) },
+                    )
+                }
+            }
+        }
+
+        }
+        item(key = "security-header") {
+            CollapsibleHeader(
+                title = "Privacy & security",
+                summary = "App lock, the Gemini key and what leaves the phone",
+                open = openSection == "security",
+                onToggle = { openSection = if (openSection == "security") null else "security" },
+            )
+        }
+        // Privacy & security
+        if (openSection == "security") {
+
+        item(key = "lock") {
+            PanelCard(Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Require phone unlock", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Ask for your PIN, pattern or fingerprint before showing balances.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(
+                        checked = state.settings.securityLockEnabled,
+                        modifier = Modifier.semantics { contentDescription = "Require phone unlock" },
+                        onCheckedChange = { actions.setSecurityLockEnabled(it) },
+                    )
+                }
+                if (state.settings.securityLockEnabled) {
+                    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
+                        Text(
+                            "Lock again after",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(0 to "Immediately", 1 to "1 min", 5 to "5 min", 15 to "15 min").forEach { (minutes, label) ->
+                                FilterChip(
+                                    selected = state.settings.autoLockMinutes == minutes,
+                                    onClick = { actions.setAutoLockMinutes(minutes) },
+                                    label = { Text(label) },
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "While the lock is on, the recent-apps preview is blanked so the " +
+                                "balances do not show in the app switcher.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+
+        item(key = "key") {
+            PanelCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                    Text("Gemini key", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        if (keyPresent) {
+                            "Stored encrypted with a key held by Android Keystore. It is never part of a backup or a CSV."
+                        } else {
+                            "No key saved. The coach stays off until you add one from the Coach tab."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (keyPresent) {
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = {
+                                GeminiKey.clear(context)
+                                refresh++
+                                onMessage("Gemini key removed")
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("Remove key") }
+                    }
+                }
+            }
+        }
+
+        item(key = "privacy") {
+            PanelCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                    Text("What leaves this phone", style = MaterialTheme.typography.titleMedium)
+                    listOf(
+                        "Budgets, bills, shifts and balances stay in this app's private storage.",
+                        "Android backup is turned off, so the budget file is not copied to Google.",
+                        "With a Gemini key, only the derived figures in the coach card are sent.",
+                        "The CSV and backup files you export go wherever you save them.",
+                    ).forEach { line ->
+                        Text(
+                            "· $line",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+
+        }
+        item(key = "health-header") {
+            CollapsibleHeader(
+                title = "Health check",
+                summary = "Every surface checked against this phone",
+                open = openSection == "health",
+                onToggle = { openSection = if (openSection == "health") null else "health" },
+            )
+        }
+        // Health check
+        if (openSection == "health") {
+
+        item(key = "health") {
+            SelfCheckCard(state = state, onMessage = onMessage)
+        }
+
+        }
+        item(key = "data-header") {
+            CollapsibleHeader(
+                title = "Data",
+                summary = "Backups, exports, restore points and demo data",
+                open = openSection == "data",
+                onToggle = { openSection = if (openSection == "data") null else "data" },
+            )
+        }
+        // Data
+        if (openSection == "data") {
+
+        item(key = "export") {
+            PanelCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                    Text("Export", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "CSV covers shifts, fuel and money moves with amounts in cents. The JSON backup can be restored on this or another phone.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { csvLauncher.launch("nightly-budget-${Dates.key(java.time.LocalDate.now())}.csv") },
+                            modifier = Modifier.weight(1f),
+                        ) { Text("CSV", maxLines = 1) }
+                        OutlinedButton(
+                            onClick = { backupLauncher.launch("nightly-budget-backup.json") },
+                            modifier = Modifier.weight(1f),
+                        ) { Text("Backup", maxLines = 1) }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                passphraseError = null
+                                sealingExport = true
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) { Text("Sealed", maxLines = 1) }
+                        OutlinedButton(
+                            onClick = { restoreLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                            modifier = Modifier.weight(1f),
+                        ) { Text("Restore", maxLines = 1) }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "A sealed backup is the same JSON, locked with a passphrase you choose. The plain " +
+                            "backup and the CSV are readable by anyone who opens the file.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        item(key = "weekly-copy") {
+            PanelCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                    Text("Weekly sealed copy", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Pick a folder — a cloud drive works, because the file is sealed — and the app " +
+                            "writes one sealed copy a week, the next time it is opened. The passphrase is " +
+                            "kept on this phone so it can write without asking; remember it, or the copy " +
+                            "stays closed to everyone, including you.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    val folder = remember(refresh, folderPassphrase) { BackupFolder.folder(context) }
+                    val last = remember(refresh, folderPassphrase) { BackupFolder.lastWrittenLabel(context) }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = when {
+                            folder == null -> "No folder chosen yet."
+                            !backupFolderSet -> "Folder set. Add a passphrase to start the weekly copy."
+                            last == null -> "Set up. The first copy is written next time the app opens."
+                            else -> "Last copy written $last."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { folderLauncher.launch(null) },
+                            modifier = Modifier.weight(1f),
+                        ) { Text(if (folder == null) "Choose folder" else "Change", maxLines = 1) }
+                        OutlinedButton(
+                            onClick = { folderPassphrase = true },
+                            modifier = Modifier.weight(1f),
+                        ) { Text("Passphrase", maxLines = 1) }
+                    }
+                    if (backupFolderSet) {
+                        Spacer(Modifier.height(8.dp))
+                        Button(
+                            onClick = {
+                                val ok = BackupFolder.write(context, state)
+                                refresh++
+                                onMessage(
+                                    if (ok) "Sealed copy written to the folder"
+                                    else "Could not write to that folder",
+                                )
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("Write a copy now") }
+                    }
+                }
+            }
+        }
+
+        item(key = "snapshots") {
+            PanelCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                    Text("Restore points", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "One automatic copy a day, plus one before a restore, a demo load or a wipe. " +
+                            "The last fourteen are kept, sealed with a key only this phone holds.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    val undo = undoPoint
+                    if (undo != null) {
+                        Spacer(Modifier.height(6.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "The last restore or import kept what was there before it.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(onClick = {
+                                if (actions.undoLastRestore()) {
+                                    undoPoint = BudgetStore.undoPoint(context)
+                                    refresh++
+                                    onMessage("Put back the budget from before")
+                                } else {
+                                    onMessage("That copy could not be read")
+                                }
+                            }) { Text("Put it back") }
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    if (snapshots.isEmpty()) {
+                        Text(
+                            "None yet.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        snapshots.forEach { file ->
+                            val pinned = remember(file.name, pinTick) {
+                                BudgetStore.isPinned(context, file.name)
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = BudgetStore.snapshotLabel(file.name) +
+                                        if (pinned) " · kept" else "",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(onClick = {
+                                    BudgetStore.setPinned(context, file.name, !pinned)
+                                    pinTick++
+                                    onMessage(
+                                        if (pinned) "That point can be pruned again"
+                                        else "Kept: this point will not be pruned",
+                                    )
+                                }) { Text(if (pinned) "Unkeep" else "Keep") }
+                                TextButton(onClick = {
+                                    val preview = BudgetStore.previewSnapshot(context, file.name)
+                                    if (preview == null) {
+                                        onMessage("That restore point could not be read")
+                                    } else {
+                                        previewing = preview
+                                    }
+                                }) { Text("Review") }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (quarantined.isNotEmpty()) {
+            item(key = "quarantine") {
+                PanelCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                        Text("Unreadable copies", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "A document that could not be read is kept here instead of being overwritten. " +
+                                "Try to open it, or take a restore point from above.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        quarantined.forEach { file ->
+                            val parsed = remember(file.name, refresh) {
+                                BudgetStore.readQuarantined(file)
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = file.name + if (parsed == null) " · cannot be read" else
+                                        " · ${parsed.items.size} bills · ${parsed.shifts.size} nights",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (parsed != null) {
+                                    TextButton(onClick = {
+                                        if (actions.replaceAll(parsed)) {
+                                            refresh++
+                                            onMessage("Recovered ${file.name}")
+                                        } else {
+                                            onMessage("That copy could not be restored")
+                                        }
+                                    }) { Text("Recover") }
+                                }
+                                TextButton(onClick = {
+                                    BudgetStore.discardQuarantined(file)
+                                    refresh++
+                                    onMessage("Discarded ${file.name}")
+                                }) { Text("Discard") }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item(key = "demo") {
+            PanelCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                    Text("Demonstration data", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Fill the app with a made-up week to show someone how it works, then clear it. Your own budget is snapshotted first.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                if (actions.loadDemo()) {
+                                    refresh++
+                                    onMessage("Demo week loaded")
+                                } else {
+                                    onMessage("Could not load the demo")
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) { Text("Load demo", maxLines = 1) }
+                        OutlinedButton(
+                            onClick = { confirmClear = true },
+                            modifier = Modifier.weight(1f),
+                        ) { Text("Clear all", maxLines = 1) }
+                    }
+                }
+            }
+        }
+
+        item(key = "walkthrough") {
+            PanelCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                    Text("Setup walkthrough", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "A short tour of the six steps from an empty install to tonight's number.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { showWalkthrough = true },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Open walkthrough") }
+                }
+            }
+        }
+
+        }
+        item(key = "widget-header") {
+            CollapsibleHeader(
+                title = "Home screen",
+                summary = "Widget, diagnostics and the numbers on Tonight",
+                open = openSection == "widget",
+                onToggle = { openSection = if (openSection == "widget") null else "widget" },
+            )
+        }
+        // Home screen
+        if (openSection == "widget") {
+
+        item(key = "widget") {
+            val status = WidgetLog.last(context)
+            PanelCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                    Text("Widget", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = status?.let { "What it last did:\n$it" }
+                            ?: "No attempt recorded yet. Add it from your launcher's widget picker.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                WidgetUpdater.request(context)
+                                refresh++
+                                onMessage("Asked the widget to redraw")
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) { Text("Redraw") }
+                        OutlinedButton(
+                            onClick = {
+                                val history = WidgetLog.full(context)
+                                if (history == null) onMessage("No widget log yet")
+                                else {
+                                    clipboard.setText(AnnotatedString(history))
+                                    onMessage("Widget log copied")
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) { Text("Copy log") }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = {
+                            TonightTileService.requestAdd(context)
+                            onMessage("Android will ask before adding the tile")
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Add Quick Settings tile") }
+                }
+            }
+        }
+
+        item(key = "diagnostics") {
+            PanelCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                    Text("Problem log", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = logTail?.let { "Newest last:\n$it" }
+                            ?: "Nothing recorded. Crashes, failed saves and refused API calls will appear here.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                val full = AppLog.full(context)
+                                if (full == null) onMessage("Nothing in the log")
+                                else {
+                                    clipboard.setText(AnnotatedString(full))
+                                    onMessage("Problem log copied")
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) { Text("Copy", maxLines = 1) }
+                        OutlinedButton(
+                            onClick = {
+                                AppLog.clear(context)
+                                refresh++
+                                onMessage("Problem log cleared")
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) { Text("Clear", maxLines = 1) }
+                    }
+                }
+            }
+        }
+
+        item(key = "tonight-numbers") {
+            PanelCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                    Text("Tonight's numbers", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = "Copies the figures every surface shows — the shade line, the target, " +
+                            "the balances, the bills and both logs — as text. A wrong number can then be " +
+                            "pasted instead of photographed.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = {
+                            clipboard.setText(
+                                AnnotatedString(Diagnostics.snapshot(context, state)),
+                            )
+                            onMessage("Tonight's numbers copied")
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Copy tonight's numbers", maxLines = 1) }
+                }
+            }
+        }
+
+        }
+        item(key = "release-header") {
+            CollapsibleHeader(
+                title = "Release readiness",
+                summary = "Version, build and what is installed",
+                open = openSection == "release",
+                onToggle = { openSection = if (openSection == "release") null else "release" },
+            )
+        }
+        // Release readiness
+        if (openSection == "release") {
+
+        item(key = "release") {
+            val targetSdk = context.applicationInfo.targetSdkVersion
+            PanelCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                    KeyValueRow("Version", "${BuildConfig.VERSION_NAME} · build ${BuildConfig.VERSION_CODE}")
+                    KeyValueRow("Target SDK", targetSdk.toString())
+                    KeyValueRow("Signed build", if (BuildConfig.DEBUG) "debug (not for sharing)" else "release")
+                    KeyValueRow("Android backup", "off")
+                    KeyValueRow("Accounts and sync", "none")
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Google Play requires a target SDK within one year of the latest Android release; " +
+                            "check this number before any store upload. A privacy policy is needed because " +
+                            "the coach can send figures to Google.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        item(key = "version") {
+            Text(
+                "Gig Budget ${BuildConfig.VERSION_NAME}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+    }
+
+    previewing?.let { preview ->
+        AlertDialog(
+            onDismissRequest = { previewing = null },
+            title = { Text("Restore this point?") },
+            text = {
+                Text(
+                    "${preview.savedAt}\n\n" +
+                        "${Money.format(preview.balancesCents)} in hand · ${preview.bills} open " +
+                        "bill${if (preview.bills == 1) "" else "s"} · ${preview.shifts} " +
+                        "night${if (preview.shifts == 1) "" else "s"} · ${preview.fillUps} " +
+                        "fill-up${if (preview.fillUps == 1) "" else "s"}\n\n" +
+                        "Everything on this phone is replaced by that copy. A restore point of the " +
+                        "current budget is kept first.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val ok = actions.restoreSnapshot(preview.name)
+                    previewing = null
+                    if (ok) refresh++
+                    onMessage(if (ok) "Restored ${preview.savedAt}" else "That point could not be read")
+                }) { Text("Restore") }
+            },
+            dismissButton = { TextButton(onClick = { previewing = null }) { Text("Cancel") } },
+        )
+    }
+
+    if (folderPassphrase) {
+        PassphraseDialog(
+            title = "Passphrase for the weekly copy",
+            confirmLabel = "Save passphrase",
+            hint = "Every weekly copy is sealed with this one. It is kept on this phone so the copy " +
+                "can be written without asking.",
+            sealing = true,
+            onDismiss = { folderPassphrase = false },
+            onSubmit = { pass ->
+                BackupFolder.setPassphrase(context, pass)
+                folderPassphrase = false
+                refresh++
+                onMessage("Weekly copy set up")
+            },
+        )
+    }
+
+    importPreview?.let { incoming ->
+        val diff = importDiff
+        AlertDialog(
+            onDismissRequest = { importPreview = null },
+            title = { Text("Replace this budget with the file?") },
+            text = {
+                Text(
+                    buildString {
+                        if (diff != null) {
+                            appendLine(
+                                "The file holds ${diff.billsAfter} " +
+                                    "bill${if (diff.billsAfter == 1) "" else "s"} and " +
+                                    "${diff.nightsAfter} night${if (diff.nightsAfter == 1) "" else "s"}.",
+                            )
+                            appendLine()
+                            appendLine(
+                                "Adds ${diff.billsAdded} bill${if (diff.billsAdded == 1) "" else "s"}, " +
+                                    "removes ${diff.billsRemoved}.",
+                            )
+                            appendLine(
+                                "Adds ${diff.nightsAdded} night${if (diff.nightsAdded == 1) "" else "s"}, " +
+                                    "removes ${diff.nightsRemoved}.",
+                            )
+                            appendLine(
+                                "Money on hand ${Money.format(diff.balancesBeforeCents)} → " +
+                                    "${Money.format(diff.balancesAfterCents)}.",
+                            )
+                            if (diff.losesAnything) {
+                                appendLine()
+                                appendLine("This file takes something away.")
+                            }
+                            appendLine()
+                        }
+                        append(
+                            "Everything on this phone is replaced. A restore point of what is there " +
+                                "now is kept first, and Put it back undoes the import.",
+                        )
+                    },
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val ok = actions.importBackup(incoming)
+                    importPreview = null
+                    undoPoint = BudgetStore.undoPoint(context)
+                    refresh++
+                    onMessage(if (ok) "Backup imported" else "That backup could not be imported")
+                }) { Text("Import") }
+            },
+            dismissButton = { TextButton(onClick = { importPreview = null }) { Text("Cancel") } },
+        )
+    }
+
+    if (sealingExport) {
+        PassphraseDialog(
+            title = "Seal this backup",
+            confirmLabel = "Seal and save",
+            hint = "The file stays a Gig Budget backup; opening it asks for this passphrase.",
+            error = passphraseError,
+            sealing = true,
+            onDismiss = { sealingExport = false },
+            onSubmit = { passphrase ->
+                val sealed = BackupSeal.seal(BudgetStore.encode(state).toString(), passphrase)
+                if (sealed == null) {
+                    passphraseError = "Could not seal that file. Try a longer passphrase."
+                } else {
+                    sealedText = sealed
+                    sealingExport = false
+                    sealedLauncher.launch("nightly-budget-sealed.json")
+                }
+            },
+        )
+    }
+
+    sealedImport?.let { text ->
+        PassphraseDialog(
+            title = "Open this backup",
+            confirmLabel = "Open",
+            hint = "This file is sealed. Enter the passphrase it was saved with.",
+            error = passphraseError,
+            sealing = false,
+            onDismiss = { sealedImport = null },
+            onSubmit = { passphrase ->
+                val plain = BackupSeal.open(text, passphrase)
+                if (plain == null) {
+                    passphraseError = "That passphrase does not open this file."
+                    return@PassphraseDialog
+                }
+                val restored = runCatching { BudgetStore.decodeBackup(JSONObject(plain)) }.getOrNull()
+                if (restored == null) {
+                    passphraseError = "The file opened but is not a Gig Budget backup."
+                } else {
+                    sealedImport = null
+                    importDiff = BackupDiff.between(state, restored)
+                    importPreview = restored
+                }
+            },
+        )
+    }
+
+    if (showWalkthrough) {
+        WalkthroughDialog(onDismiss = { showWalkthrough = false })
+    }
+
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("Clear all data?") },
+            text = {
+                Text(
+                    "Bills, shifts, fuel and balances are removed and the app returns to setup. " +
+                        "A restore point is kept, so this can be undone from Restore points.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (actions.clearAll()) {
+                        refresh++
+                        confirmClear = false
+                        onMessage("All data cleared")
+                    } else {
+                        confirmClear = false
+                        onMessage("Could not clear the data")
+                    }
+                }) { Text("Clear everything") }
+            },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
+        )
+    }
+
+    if (pickingShiftStart || pickingShiftEnd) {
+        val editingStart = pickingShiftStart
+        val initial = if (editingStart) {
+            state.settings.shiftStartTime
+        } else {
+            state.settings.shiftEndTime
+        }
+        val picker = rememberTimePickerState(
+            initialHour = initial.hour,
+            initialMinute = initial.minute,
+        )
+        AlertDialog(
+            onDismissRequest = {
+                pickingShiftStart = false
+                pickingShiftEnd = false
+            },
+            title = { Text(if (editingStart) "Shift starts" else "Shift ends") },
+            text = {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    TimePicker(state = picker)
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        if (editingStart) {
+                            "Any time of day. The length stays where it is, so the end moves " +
+                                "with the new start."
+                        } else {
+                            "An end earlier than the start means the next morning, so 10:00 PM " +
+                                "to 2:00 AM is four hours."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val minute = picker.hour * 60 + picker.minute
+                        if (editingStart) {
+                            actions.setShiftStartTime(minute)
+                        } else {
+                            actions.setShiftEndTime(minute)
+                        }
+                        pickingShiftStart = false
+                        pickingShiftEnd = false
+                    },
+                ) { Text("Set time") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        pickingShiftStart = false
+                        pickingShiftEnd = false
+                    },
+                ) { Text("Cancel") }
+            },
+        )
+    }
+}
+
+private fun settingsClock(hour: Int): String = when {
+    hour == 0 -> "12a"
+    hour < 12 -> "${hour}a"
+    hour == 12 -> "12p"
+    else -> "${hour - 12}p"
+}
+
+/**
+ * A settings group that is opened rather than scrolled past. The screen drew every card at once, so
+ * finding the Gemini key or a restore point meant hunting through the shift timer, the widget tools
+ * and the exports; each group now says what it holds and opens on a tap, one at a time, so the page
+ * stays short enough to see what is in it.
+ */
+@Composable
+private fun CollapsibleHeader(
+    title: String,
+    summary: String,
+    open: Boolean,
+    onToggle: () -> Unit,
+) {
+    // The chevron turns to point at what the tap did, so the row reads as open or shut even when the
+    // card beneath it has scrolled out of view.
+    val rotation by animateFloatAsState(
+        targetValue = if (open) 180f else 0f,
+        animationSpec = spring(stiffness = 700f),
+        label = "sectionChevron",
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.large)
+            .clickable(onClick = onToggle)
+            .semantics { stateDescription = if (open) "Expanded" else "Collapsed" }
+            .padding(start = 12.dp, end = 10.dp, top = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = summary,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Icon(
+            imageVector = Icons.Filled.KeyboardArrowDown,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(22.dp).rotate(rotation),
+        )
+    }
+}

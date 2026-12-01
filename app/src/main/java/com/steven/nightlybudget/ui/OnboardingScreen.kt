@@ -1,0 +1,346 @@
+package com.steven.nightlybudget.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.steven.nightlybudget.domain.Account
+import com.steven.nightlybudget.domain.AppState
+import com.steven.nightlybudget.domain.Money
+import com.steven.nightlybudget.ui.theme.LocalHeroColors
+import java.time.DayOfWeek as Weekday
+import java.time.format.TextStyle as DateTextStyle
+import java.util.Locale
+
+private const val STEPS = 3
+
+/**
+ * First run: the three things the engine cannot guess — which nights you drive, what a shift costs
+ * you in gas and food, and what is in the accounts right now.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun OnboardingScreen(
+    state: AppState,
+    actions: AppActions,
+    modifier: Modifier = Modifier,
+) {
+    var step by rememberSaveable { mutableStateOf(0) }
+    var showingWalkthrough by rememberSaveable { mutableStateOf(false) }
+    var days by remember { mutableStateOf(state.settings.drivingDays) }
+    var gasText by remember { mutableStateOf(Money.plain(state.settings.gasAllowanceCents)) }
+    var foodText by remember { mutableStateOf(Money.plain(state.settings.foodAllowanceCents)) }
+    var payoutDay by remember { mutableStateOf(state.settings.payoutDay) }
+    var drafts by remember {
+        mutableStateOf(Account.entries.associateWith { Money.plain(state.balance(it)) })
+    }
+
+    val gas = gasText.toCentsOrZero()
+    val food = foodText.toCentsOrZero()
+    val parsedBalances = Account.entries.associateWith { drafts[it]?.toCentsOrZero() }
+    val balancesValid = parsedBalances.values.all { it != null }
+
+    fun finish() {
+        actions.setDrivingDays(days)
+        actions.setAllowances(gas ?: 0L, food ?: 0L)
+        actions.setPayoutDay(payoutDay)
+        actions.setBalances(parsedBalances.mapValues { (_, cents) -> cents ?: 0L })
+        actions.markOnboarded()
+    }
+
+    val hero = LocalHeroColors.current
+
+    Column(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp),
+        ) {
+            Spacer(Modifier.height(28.dp))
+            // ai-design-check-ignore-next-line sentence-case -- the product name is Gig Budget
+            Text(
+                "Gig Budget",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+
+            when (step) {
+                0 -> WelcomeStep(hero, onWalkthrough = { showingWalkthrough = true })
+                1 -> WeekStep(
+                    days = days,
+                    onToggleDay = { day -> days = if (day in days) days - day else days + day },
+                    payoutDay = payoutDay,
+                    onPayoutDay = { payoutDay = it },
+                    gasText = gasText,
+                    onGas = { gasText = it },
+                    foodText = foodText,
+                    onFood = { foodText = it },
+                )
+                else -> BalancesStep(
+                    drafts = drafts,
+                    onDraft = { account, value -> drafts = drafts + (account to value) },
+                    balancesValid = balancesValid,
+                )
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f))
+            Spacer(Modifier.height(14.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
+                    repeat(STEPS) { index ->
+                        Box(
+                            Modifier
+                                .size(width = if (index == step) 22.dp else 8.dp, height = 8.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (index == step) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.outlineVariant,
+                                ),
+                        )
+                    }
+                }
+                if (step > 0) {
+                    TextButton(onClick = { step -= 1 }) { Text("Back") }
+                }
+                Spacer(Modifier.size(4.dp))
+                Button(
+                    onClick = { if (step < STEPS - 1) step += 1 else finish() },
+                    enabled = when (step) {
+                        1 -> days.isNotEmpty() && gas != null && food != null
+                        2 -> balancesValid
+                        else -> true
+                    },
+                ) {
+                    Text(if (step < STEPS - 1) "Continue" else "Start driving")
+                }
+            }
+            Spacer(Modifier.height(20.dp))
+        }
+    }
+
+    if (showingWalkthrough) {
+        WalkthroughDialog(onDismiss = { showingWalkthrough = false })
+    }
+}
+
+@Composable
+private fun WelcomeStep(
+    hero: com.steven.nightlybudget.ui.theme.HeroColors,
+    onWalkthrough: () -> Unit,
+) {
+    Spacer(Modifier.height(10.dp))
+    Text(
+        "Know your number\nbefore you start the car.",
+        style = MaterialTheme.typography.headlineLarge,
+        color = MaterialTheme.colorScheme.onBackground,
+    )
+    Spacer(Modifier.height(10.dp))
+    Text(
+        "Gig Budget turns every bill into a target for each shift, split across the days you actually drive before it is due.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Spacer(Modifier.height(22.dp))
+    PanelCard(container = hero.container, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(20.dp)) {
+            Text("Example · tonight's minimum", style = MaterialTheme.typography.labelSmall, color = hero.accent)
+            Spacer(Modifier.height(8.dp))
+            MoneyFigure(cents = 131_78L, color = hero.accent)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "gas & food, plus each bill's share for tonight",
+                style = MaterialTheme.typography.bodySmall,
+                color = hero.muted,
+            )
+        }
+    }
+    Spacer(Modifier.height(20.dp))
+    OnboardingRow("Bills divide by their own due date", "Only the driving days before the payment date count.")
+    OnboardingRow("Skip a day, nothing is lost", "Its share moves onto the days that remain.")
+    OnboardingRow(
+        "Your data stays on this phone",
+        "No account and no sync. The optional Gemini second opinion on Coach is the only thing that " +
+            "ever leaves, and only when you ask it.",
+    )
+    Spacer(Modifier.height(8.dp))
+    TextButton(onClick = onWalkthrough) {
+        Text("See the setup walkthrough")
+    }
+}
+
+@Composable
+private fun OnboardingRow(title: String, body: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        Box(
+            Modifier
+                .padding(top = 8.dp)
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primary),
+        )
+        Spacer(Modifier.size(10.dp))
+        Column {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(
+                body,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WeekStep(
+    days: Set<Weekday>,
+    onToggleDay: (Weekday) -> Unit,
+    payoutDay: Weekday,
+    onPayoutDay: (Weekday) -> Unit,
+    gasText: String,
+    onGas: (String) -> Unit,
+    foodText: String,
+    onFood: (String) -> Unit,
+) {
+    Spacer(Modifier.height(10.dp))
+    Text("Your driving week", style = MaterialTheme.typography.headlineSmall)
+    Spacer(Modifier.height(6.dp))
+    Text(
+        "Pick the nights you normally drive. Bills are spread over these nights only.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Spacer(Modifier.height(14.dp))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Weekday.entries.forEach { day ->
+            FilterChip(
+                selected = day in days,
+                onClick = { onToggleDay(day) },
+                label = { Text(day.getDisplayName(DateTextStyle.SHORT, Locale.US).take(3)) },
+            )
+        }
+    }
+    if (days.isEmpty()) {
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "Keep at least one night selected.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+        )
+    }
+
+    Spacer(Modifier.height(24.dp))
+    Text("Payout day", style = MaterialTheme.typography.titleMedium)
+    Text(
+        "The day your platform money lands. Your week and your history start here, not on Monday.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Spacer(Modifier.height(10.dp))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Weekday.entries.forEach { day ->
+            FilterChip(
+                selected = day == payoutDay,
+                onClick = { onPayoutDay(day) },
+                label = { Text(day.getDisplayName(DateTextStyle.SHORT, Locale.US).take(3)) },
+            )
+        }
+    }
+
+    Spacer(Modifier.height(24.dp))
+    Text("Cost of a shift", style = MaterialTheme.typography.titleMedium)
+    Text(
+        "Gas and food come out of every night before anything is left for bills.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Spacer(Modifier.height(10.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        DraftMoneyField("Gas per shift", gasText, onGas, Modifier.weight(1f))
+        DraftMoneyField("Food per shift", foodText, onFood, Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun BalancesStep(
+    drafts: Map<Account, String>,
+    onDraft: (Account, String) -> Unit,
+    balancesValid: Boolean,
+) {
+    Spacer(Modifier.height(10.dp))
+    Text("What you have right now", style = MaterialTheme.typography.headlineSmall)
+    Spacer(Modifier.height(6.dp))
+    Text(
+        "Enter the current balance of each account. You can change these any time from the Money tab.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Spacer(Modifier.height(14.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        DraftMoneyField("Cash", drafts[Account.CASH].orEmpty(), { onDraft(Account.CASH, it) }, Modifier.weight(1f))
+        DraftMoneyField("Bank", drafts[Account.BANK].orEmpty(), { onDraft(Account.BANK, it) }, Modifier.weight(1f))
+    }
+    Spacer(Modifier.height(8.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        DraftMoneyField("Uber", drafts[Account.UBER].orEmpty(), { onDraft(Account.UBER, it) }, Modifier.weight(1f))
+        DraftMoneyField("Lyft", drafts[Account.LYFT].orEmpty(), { onDraft(Account.LYFT, it) }, Modifier.weight(1f))
+    }
+    if (!balancesValid) {
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Every account needs an amount, for example 24.59.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+        )
+    }
+    Spacer(Modifier.height(20.dp))
+    PanelCard(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Text(
+                "Next, add the bills you have to pay",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Each bill takes a due date and is then divided across your nights. Nothing here connects to Uber or Lyft.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}

@@ -1,0 +1,793 @@
+package com.steven.nightlybudget.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.steven.nightlybudget.domain.Account
+import com.steven.nightlybudget.domain.AppState
+import com.steven.nightlybudget.domain.Coach
+import com.steven.nightlybudget.domain.Dates
+import com.steven.nightlybudget.domain.GigBlock
+import com.steven.nightlybudget.domain.Money
+import com.steven.nightlybudget.domain.Offer
+import com.steven.nightlybudget.domain.Policy
+import com.steven.nightlybudget.domain.QuickLog
+import com.steven.nightlybudget.domain.ShiftClock
+import com.steven.nightlybudget.domain.TargetResult
+import com.steven.nightlybudget.domain.Tonight
+import com.steven.nightlybudget.domain.TonightNumber
+import com.steven.nightlybudget.ui.theme.LocalHeroColors
+import kotlinx.coroutines.delay
+import java.time.LocalDate
+import java.time.LocalTime
+import java.util.UUID
+
+/**
+ * The phone in its cradle: one screen, no tabs, no app bar, and the display not turning off. Every
+ * figure is the same one the hero and the shade print, and the two things a driver does mid-shift —
+ * add a fare, add a tip — are reachable without scrolling.
+ *
+ * Landscape gets two columns, portrait one, so the same screen works whichever way the mount holds
+ * the phone. The pad itself is three folding panels rather than one long column: only one of them is
+ * being used at a time, so the other two wait behind their headers instead of pushing the open one
+ * off the screen.
+ */
+@Composable
+fun MountedScreen(
+    state: AppState,
+    target: TargetResult,
+    actions: AppActions,
+    onMessage: (String) -> Unit,
+    onExit: () -> Unit,
+    onOpenShift: () -> Unit,
+    /** Set by the shade's Uber or Lyft button, so the pad opens on the platform that was tapped. */
+    initialFarePlatform: Account? = null,
+    modifier: Modifier = Modifier,
+) {
+    // The point of this screen is being readable at a glance while driving, so it stays lit.
+    val view = LocalView.current
+    DisposableEffect(Unit) {
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = false }
+    }
+    BackHandler(onBack = onExit)
+
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    // Stopping the clock is the moment the night's numbers exist, so the close-out opens here
+    // instead of waiting for the driver to remember it later.
+    var closingOut by remember { mutableStateOf(false) }
+    LaunchedEffect(state.activeShiftStartedAt, state.activeBreakStartedAt) {
+        while (state.activeShiftStartedAt != null) {
+            delay(1_000)
+            now = System.currentTimeMillis()
+        }
+    }
+    // The rate is for the time left, so it is re-read every minute the clock runs rather than only
+    // when the document changes.
+    val night = remember(state, target, now / 60_000) {
+        Tonight.of(state, target.today, now = now)
+    }
+
+    Surface(
+        modifier = modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing),
+        color = MaterialTheme.colorScheme.background,
+    ) {
+        BoxWithConstraints {
+            val wide = maxWidth > 620.dp
+            // The floor the coach recommends is put in front of the driver while the numbers are
+            // still being typed, which is the only moment it can change a decision.
+            val offerPolicy = Policy(
+                minPerMileCents = state.settings.minPerMileCents,
+                minPerHourCents = state.settings.minPerHourCents,
+                maxPickupMinutes = state.settings.maxPickupMinutes,
+            )
+            val figures: @Composable (Modifier) -> Unit = { blockModifier ->
+                FigureBlock(
+                    night = night,
+                    state = state,
+                    now = now,
+                    actions = actions,
+                    onMessage = onMessage,
+                    onExit = onExit,
+                    onOpenShift = onOpenShift,
+                    onEndShift = {
+                        actions.stopShift()
+                        closingOut = true
+                    },
+                    modifier = blockModifier,
+                )
+            }
+            val pad: @Composable (Modifier) -> Unit = { blockModifier ->
+                Column(
+                    modifier = blockModifier,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    FareBlock(
+                        today = target.today,
+                        platforms = state.platforms(),
+                        actions = actions,
+                        onMessage = onMessage,
+                        initialPlatform = initialFarePlatform,
+                    )
+                    OfferBlock(
+                        today = target.today,
+                        platforms = state.platforms(),
+                        policy = offerPolicy,
+                        actions = actions,
+                        onMessage = onMessage,
+                    )
+                    if (state.platforms().any { it == Account.SPARK || it == Account.FLEX }) {
+                        DeliveryBlockCard(
+                            state = state,
+                            today = target.today,
+                            actions = actions,
+                            onMessage = onMessage,
+                        )
+                    }
+                }
+            }
+            val body = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 20.dp, vertical = 12.dp)
+                .verticalScroll(rememberScrollState())
+            if (wide) {
+                Row(
+                    modifier = body,
+                    horizontalArrangement = Arrangement.spacedBy(24.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) { figures(Modifier.fillMaxWidth()) }
+                    Column(Modifier.weight(1f)) { pad(Modifier.fillMaxWidth()) }
+                }
+            } else {
+                Column(modifier = body, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    figures(Modifier.fillMaxWidth())
+                    pad(Modifier.fillMaxWidth())
+                }
+            }
+        }
+    }
+
+    if (closingOut) {
+        CloseOutDialog(
+            state = state,
+            target = target,
+            onDismiss = { closingOut = false },
+            onSubmit = { shift ->
+                actions.logShift(shift)
+                closingOut = false
+                onMessage("Night logged · ${Money.format(shift.earningsCents)}")
+            },
+            onOpenFull = {
+                closingOut = false
+                onOpenShift()
+            },
+        )
+    }
+}
+
+@Composable
+private fun FigureBlock(
+    night: TonightNumber,
+    state: AppState,
+    now: Long,
+    actions: AppActions,
+    onMessage: (String) -> Unit,
+    onExit: () -> Unit,
+    onOpenShift: () -> Unit,
+    onEndShift: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val hero = LocalHeroColors.current
+    Column(modifier = modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "Tonight · ${Dates.short(night.date)}",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            OutlinedButton(onClick = onExit) { Text("Done") }
+        }
+        Spacer(Modifier.height(6.dp))
+        MoneyFigure(
+            cents = night.remainingCents,
+            color = hero.accent,
+            dollarsStyle = MaterialTheme.typography.displayLarge,
+            centsStyle = MaterialTheme.typography.headlineMedium,
+        )
+        Text(
+            text = when {
+                night.targetCents <= 0L -> "nothing due tonight"
+                night.remainingCents <= 0L -> "covered · ${Money.format(night.targetCents)} target"
+                !night.running -> "${Money.format(night.perHourCents)}/hr for the shift"
+                night.leftMinutes <= 0 -> "past the planned ${night.hoursLabel} shift"
+                else -> "${Money.format(night.perHourCents)}/hr for the ${night.leftLabel}"
+            },
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            Column {
+                Text("Logged", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(Money.format(night.earnedCents), style = MaterialTheme.typography.headlineSmall)
+            }
+            Column {
+                Text("On the clock", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    text = if (state.activeShiftStartedAt == null) "not running"
+                    else ShiftClock.short(ShiftClock.workingMinutes(state, now)),
+                    style = MaterialTheme.typography.headlineSmall,
+                )
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        val taps = rememberTaps()
+        if (state.activeShiftStartedAt == null) {
+            Button(
+                onClick = {
+                    taps.on()
+                    actions.startShift()
+                    onMessage("Shift timer started")
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Start shift")
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        if (state.activeBreakStartedAt == null) {
+                            taps.off()
+                            actions.startBreak()
+                            onMessage("Break started · clock paused")
+                        } else {
+                            taps.on()
+                            actions.endBreak()
+                            onMessage("Back on the road")
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                ) { Text(if (state.activeBreakStartedAt == null) "Break" else "Resume") }
+                OutlinedButton(
+                    onClick = onEndShift,
+                    modifier = Modifier.weight(1f),
+                ) { Text("End shift") }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Button(onClick = onOpenShift, modifier = Modifier.fillMaxWidth()) { Text("Log the night") }
+    }
+}
+
+/**
+ * The offer pad. An offer is three numbers the driver already knows at the moment it appears, and
+ * the coach's floor is only as good as the offers it has seen. Typing them here — instead of
+ * screenshotting the phone — is what turns the floor from a rule of thumb into the driver's own
+ * numbers.
+ *
+ * It folds away by default: an offer is logged a few times a night, while a fare is logged at every
+ * drop-off.
+ */
+@Composable
+private fun OfferBlock(
+    today: LocalDate,
+    platforms: List<Account>,
+    policy: Policy,
+    actions: AppActions,
+    onMessage: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var payout by remember { mutableStateOf("") }
+    var milesText by remember { mutableStateOf("") }
+    var minutesText by remember { mutableStateOf("") }
+    var pickupText by remember { mutableStateOf("") }
+    var platform by remember(platforms) {
+        mutableStateOf(platforms.firstOrNull() ?: Account.UBER)
+    }
+    val cents = QuickLog.parseCents(payout)
+    val miles = Coach.parseMilesToTenths(milesText)
+    val minutes = minutesText.trim().toIntOrNull()?.takeIf { it in 1..600 }
+    // The pickup leg sits inside the offer's minutes and is the one figure the coach's cap is about,
+    // so it is asked for here rather than assumed to be nothing.
+    val pickup = pickupText.trim().toIntOrNull()?.takeIf { it in 1..600 } ?: 0
+    val pickupTooLong = minutes != null && pickup > minutes
+    val valid = cents != null && miles != null && minutes != null && !pickupTooLong
+    val preview = if (cents != null && miles != null && minutes != null && !pickupTooLong) {
+        Offer(
+            id = "preview",
+            date = Dates.key(today),
+            platform = platform,
+            payoutCents = cents,
+            milesTenths = miles,
+            minutes = minutes,
+            pickupMinutes = pickup,
+        )
+    } else {
+        null
+    }
+    val clears = preview?.let { policy.accepts(it) }
+
+    fun log(accepted: Boolean) {
+        val payoutCents = cents ?: return
+        val tenths = miles ?: return
+        val span = minutes ?: return
+        actions.logOffer(
+            Offer(
+                id = UUID.randomUUID().toString(),
+                date = Dates.key(today),
+                platform = platform,
+                payoutCents = payoutCents,
+                milesTenths = tenths,
+                minutes = span,
+                pickupMinutes = pickup,
+                accepted = accepted,
+            ),
+        )
+        onMessage(
+            "${if (accepted) "Accepted" else "Declined"} · ${Money.format(payoutCents)} · " +
+                "${Coach.tenthsToMiles(tenths)} mi · $span min" +
+                (if (pickup > 0) " · $pickup min pickup" else ""),
+        )
+        payout = ""
+        milesText = ""
+        minutesText = ""
+        pickupText = ""
+    }
+
+    ExpandablePanel(
+        title = "Log an offer",
+        summary = "Payout, miles and minutes · checked against your floor as you type",
+        modifier = modifier,
+    ) {
+        PlatformDropdown(
+            selected = platform,
+            onSelect = { platform = it },
+            platforms = platforms,
+            enabled = platforms.isNotEmpty(),
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BudgetField(
+                value = payout,
+                onValueChange = { payout = it },
+                label = { Text("Payout") },
+                placeholder = { Text("12.40") },
+                singleLine = true,
+                isError = payout.isNotBlank() && cents == null,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                shape = MaterialTheme.shapes.small,
+                modifier = Modifier.weight(1f),
+            )
+            BudgetField(
+                value = milesText,
+                onValueChange = { milesText = it },
+                label = { Text("Miles") },
+                placeholder = { Text("7.4") },
+                singleLine = true,
+                isError = milesText.isNotBlank() && miles == null,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                shape = MaterialTheme.shapes.small,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BudgetField(
+                value = minutesText,
+                onValueChange = { minutesText = it.filter { char -> char.isDigit() } },
+                label = { Text("Min") },
+                placeholder = { Text("18") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                shape = MaterialTheme.shapes.small,
+                modifier = Modifier.weight(1f),
+            )
+            BudgetField(
+                value = pickupText,
+                onValueChange = { pickupText = it.filter { char -> char.isDigit() } },
+                label = { Text("Pickup min") },
+                placeholder = { Text("5") },
+                singleLine = true,
+                isError = pickupTooLong,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                shape = MaterialTheme.shapes.small,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            if (pickupTooLong) {
+                "Pickup cannot be longer than the whole offer."
+            } else {
+                "Pickup is the minutes-away figure on the card. The coach caps it at " +
+                    "${policy.maxPickupMinutes} min."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = if (pickupTooLong) MaterialTheme.colorScheme.error
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (preview != null && clears != null) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                Money.format(preview.perMileCents) + "/mi · " +
+                    Money.format(preview.perHourCents) + "/hr · " +
+                    (if (clears) "clears the floor" else "under the floor"),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (clears) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.error,
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                enabled = valid && platforms.isNotEmpty(),
+                onClick = { log(true) },
+                modifier = Modifier.weight(1f),
+            ) { Text("Accepted") }
+            OutlinedButton(
+                enabled = valid && platforms.isNotEmpty(),
+                onClick = { log(false) },
+                modifier = Modifier.weight(1f),
+            ) { Text("Declined") }
+        }
+        if (platforms.isEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "No gig app is switched on. Turn one on in Settings → Gig apps.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DeliveryBlockCard(
+    state: AppState,
+    today: LocalDate,
+    actions: AppActions,
+    onMessage: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val platforms = remember(state.settings.enabledPlatforms) {
+        state.platforms().filter { it == Account.SPARK || it == Account.FLEX }
+    }
+    var adding by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<GigBlock?>(null) }
+    val blocks = remember(state.blocks, platforms) {
+        state.blocks.filter { it.platform in platforms }.take(4)
+    }
+
+    ExpandablePanel(
+        title = "Spark & Flex blocks",
+        summary = if (blocks.isEmpty()) {
+            "None logged · quoted time against the time it actually took"
+        } else {
+            "${blocks.size} logged · the rate you actually earned, not the one promised"
+        },
+        modifier = modifier,
+    ) {
+        blocks.forEachIndexed { index, block ->
+            if (index > 0) {
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "${block.platform.label} · ${Dates.short(block.day ?: today)}",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        buildString {
+                            if (block.originalOfferCents > 0L) {
+                                append("Offer ${Money.format(block.originalOfferCents)} → ")
+                            }
+                            append("${Money.format(block.payoutCents)} · ")
+                            append("${block.estimatedMinutes} min quoted")
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (block.completed) {
+                        val gap = block.gapPerHourCents
+                        Text(
+                            buildString {
+                                append("Actual ${block.actualMinutes} min · ")
+                                append("${Money.format(block.actualPerHourCents)}/hr")
+                                when {
+                                    gap == 0L -> append(" · matches the quote")
+                                    gap < 0L -> append(
+                                        " · ${Money.format(-gap)}/hr below the quote",
+                                    )
+                                    else -> append(
+                                        " · ${Money.format(gap)}/hr above the quote",
+                                    )
+                                }
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (gap < 0L) MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.primary,
+                        )
+                    } else {
+                        Text(
+                            "Add the actual time to see the real rate.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.tertiary,
+                        )
+                    }
+                }
+                TextButton(onClick = { editing = block }) {
+                    Text(if (block.completed) "Edit" else "Add time")
+                }
+            }
+        }
+        if (blocks.isNotEmpty()) Spacer(Modifier.height(8.dp))
+        OutlinedButton(
+            onClick = { adding = true },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Log a Spark or Flex block") }
+    }
+
+    if (adding || editing != null) {
+        val current = editing
+        BlockDialog(
+            initial = current,
+            date = today,
+            platforms = platforms,
+            onDismiss = {
+                adding = false
+                editing = null
+            },
+            onSubmit = { block ->
+                if (current == null) {
+                    actions.logBlock(block)
+                    onMessage("Block logged · ${Money.format(block.payoutCents)}")
+                } else {
+                    actions.updateBlock(block)
+                    onMessage("Block updated")
+                }
+                adding = false
+                editing = null
+            },
+            onDelete = current?.let { block ->
+                {
+                    actions.deleteBlock(block.id)
+                    onMessage("Block removed")
+                    adding = false
+                    editing = null
+                }
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FareBlock(
+    today: LocalDate,
+    platforms: List<Account>,
+    actions: AppActions,
+    onMessage: (String) -> Unit,
+    initialPlatform: Account? = null,
+    modifier: Modifier = Modifier,
+) {
+    var amount by remember { mutableStateOf("") }
+    var platform by remember(platforms) {
+        mutableStateOf(
+            initialPlatform?.takeIf { it in platforms }
+                ?: platforms.firstOrNull()
+                ?: Account.UBER,
+        )
+    }
+    // A fare is not always earned right now: a night typed up in the morning, or a late tip, still
+    // needs its own date and clock time. The time is what lets the app read the night by the hour.
+    var fareDate by remember { mutableStateOf(today) }
+    var fareTime by remember { mutableStateOf(LocalTime.now()) }
+    var pickingTime by remember { mutableStateOf(false) }
+    var pickingDate by remember { mutableStateOf(false) }
+    // The same one-field syntax as the notification: 6.50 is a fare, 6.50+2 is a fare and a tip,
+    // +2 is a tip on its own. Two entries for one ride was the pad's only remaining friction.
+    val entry = QuickLog.entry(amount)
+
+    ExpandablePanel(
+        title = "Add a fare",
+        summary = "Fare, fare + tip, or just a tip · goes straight into tonight",
+        initiallyExpanded = true,
+        modifier = modifier,
+    ) {
+        BudgetField(
+            value = amount,
+            onValueChange = { amount = it },
+            label = { Text("Fare, or fare + tip") },
+            placeholder = { Text("6.50 or 6.50+2") },
+            singleLine = true,
+            isError = amount.isNotBlank() && entry == null,
+            supportingText = {
+                if (amount.isBlank()) Text("6.50 adds a fare · 6.50+2 adds a fare and its tip · +2 adds a tip only")
+            },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            textStyle = MaterialTheme.typography.headlineSmall,
+            shape = MaterialTheme.shapes.small,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(10.dp))
+        PlatformDropdown(
+            selected = platform,
+            onSelect = { platform = it },
+            platforms = platforms,
+            enabled = platforms.isNotEmpty(),
+        )
+        if (platforms.isEmpty()) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "No gig app is switched on, so there is no balance to add this to. " +
+                    "Turn one on in Settings → Gig apps.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        // Date and time sit side by side: together they answer "when", and neither needs a full
+        // row of its own on a screen that is read through a windscreen.
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            WhenButton(
+                label = "Date",
+                value = Dates.short(fareDate),
+                onClick = { pickingDate = true },
+                modifier = Modifier.weight(1f),
+            )
+            WhenButton(
+                label = "Time",
+                value = Dates.clockLabel(fareTime),
+                onClick = { pickingTime = true },
+                modifier = Modifier.weight(1f),
+            )
+        }
+        if (fareDate != today) {
+            Text(
+                "This lands on ${Dates.short(fareDate)}, not tonight.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.tertiary,
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Button(
+            enabled = entry != null && platforms.isNotEmpty(),
+            onClick = {
+                val value = entry ?: return@Button
+                val atMinute = fareTime.hour * 60 + fareTime.minute
+                val whenLabel = "${Dates.short(fareDate)} ${Dates.clockLabel(fareTime)}"
+                actions.quickLog(platform, value.fareCents, value.tipCents, fareDate, atMinute)
+                onMessage(
+                    when {
+                        value.fareCents > 0L && value.tipCents > 0L ->
+                            "${Money.format(value.fareCents)} + ${Money.format(value.tipCents)} tip " +
+                                "${platform.label} · $whenLabel"
+                        value.fareCents > 0L ->
+                            "${Money.format(value.fareCents)} ${platform.label} fare · $whenLabel"
+                        else -> "${Money.format(value.tipCents)} tip added to ${platform.label} · $whenLabel"
+                    },
+                )
+                amount = ""
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                when {
+                    entry == null -> "Add"
+                    entry.fareCents > 0L && entry.tipCents > 0L ->
+                        "Add ${Money.format(entry.fareCents)} + ${Money.format(entry.tipCents)} tip"
+                    entry.fareCents > 0L -> "Add ${Money.format(entry.fareCents)} to ${platform.label}"
+                    else -> "Add ${Money.format(entry.tipCents)} tip"
+                },
+            )
+        }
+    }
+
+    if (pickingDate) {
+        val picker = rememberDatePickerState(
+            initialSelectedDateMillis = fareDate.toUtcMillis(),
+        )
+        DatePickerDialog(
+            onDismissRequest = { pickingDate = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        picker.selectedDateMillis?.let { fareDate = it.toLocalDateUtc() }
+                        pickingDate = false
+                    },
+                ) { Text("OK") }
+            },
+            dismissButton = { TextButton(onClick = { pickingDate = false }) { Text("Cancel") } },
+        ) {
+            DatePicker(state = picker)
+        }
+    }
+
+    if (pickingTime) {
+        val picker = rememberTimePickerState(
+            initialHour = fareTime.hour,
+            initialMinute = fareTime.minute,
+        )
+        AlertDialog(
+            onDismissRequest = { pickingTime = false },
+            title = { Text("Fare time") },
+            text = { TimePicker(state = picker) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        fareTime = LocalTime.of(picker.hour, picker.minute)
+                        pickingTime = false
+                    },
+                ) { Text("Set") }
+            },
+            dismissButton = { TextButton(onClick = { pickingTime = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+/**
+ * A date or time is a field that opens a picker, drawn by the same component as the typed fields, so
+ * the pair reads as one "when" row inside the fare form rather than two loose buttons.
+ */
+@Composable
+private fun WhenButton(
+    label: String,
+    value: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    FieldButton(label = label, value = value, onClick = onClick, modifier = modifier)
+}

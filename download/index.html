@@ -1,0 +1,528 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gig Budget 11.48 — download</title>
+<style>
+  :root {
+    --ink: #1c1a17;
+    --paper: #f6f1e7;
+    --marigold: #e9a13b;
+    --rule: #d8cfbe;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    background: var(--paper);
+    color: var(--ink);
+    font: 16px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { width: 100%; max-width: 32rem; }
+  h1 { margin: 0 0 4px; font-size: 1.5rem; letter-spacing: -0.01em; }
+  .sub { margin: 0 0 28px; color: #5c5548; font-size: 0.95rem; }
+  a.get {
+    display: block;
+    padding: 18px 20px;
+    border-radius: 12px;
+    background: var(--ink);
+    color: var(--paper);
+    text-align: center;
+    text-decoration: none;
+    font-weight: 600;
+    font-size: 1.05rem;
+  }
+  a.get:hover { background: #322d26; }
+  .meta {
+    margin: 22px 0 0;
+    padding: 16px 0 0;
+    border-top: 1px solid var(--rule);
+    font-size: 0.82rem;
+    color: #5c5548;
+  }
+  .meta dt { margin: 12px 0 3px; font-weight: 600; color: var(--ink); }
+  .meta dt:first-child { margin-top: 0; }
+  code {
+    display: block;
+    font: 0.78rem/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    word-break: break-all;
+    color: var(--ink);
+  }
+  .note { margin: 20px 0 0; font-size: 0.82rem; color: #5c5548; }
+  .what { margin: 18px 0 0; font-size: 0.88rem; color: #3b362d; }
+  .what strong { color: var(--ink); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Gig Budget</h1>
+  <p class="sub">Version 11.48 · build 114 · signed release · formerly Nightly Budget</p>
+
+  <a class="get" href="GigBudget-v11.48-build114.apk" download>Download APK (31.8 MB)</a>
+
+  <dl class="meta">
+    <dt>SHA-256</dt>
+    <code>6363409cfc93f6ebda7e1a48e9e9132f18ca26da36ca368c0abf1d9fb0842fb6</code>
+    <dt>Install over USB</dt>
+    <code>adb install -r GigBudget-v11.48-build114.apk</code>
+    <dt>Install on the phone</dt>
+    <code>Tap the button, then open Downloads and tap the file. Allow "install unknown apps" for your browser if asked.</code>
+  </dl>
+
+  <p class="what">
+    <strong>Frosted glass chrome.</strong> The app bar and the floating nav dock now blur the page
+    that scrolls beneath them — real backdrop blur (Haze 2.0.1), not a blurry copy of themselves —
+    and the lists take the chrome height as content padding, so cards scroll <em>under</em> the
+    glass instead of stopping short of it. The bar is unfilled at rest and glass only once content
+    is behind it. On phones that cannot blur, both bars fall back to an opaque surface role, and the
+    tint over the blur is a real theme colour, so the text stays legible either way. Glass is on
+    chrome only: the cards and forms you read stay opaque.
+  </p>
+
+  <p class="what">
+    <strong>Modern-Android pass.</strong> The things a current Android expects are now all there:
+    <strong>predictive back</strong> (the mounted pad previews its dismissal instead of snapping),
+    a deliberate <strong>launch splash</strong> on Android 12+ instead of a flash, <strong>haptic
+    ticks</strong> on the taps that flip something (a tab placed, the shift clock or break started and
+    stopped — scrolling and typing stay silent), and a <strong>centred 680dp column</strong> on a
+    tablet with the top bar and nav capsule moving in with the cards. Checked and already correct:
+    edge-to-edge with icon contrast following the theme, dynamic colour, M3 Expressive motion, a
+    dark window background with no light flash, the frosted fare pad on the platform's own window
+    blur, the monochrome launcher icon and 48dp icon targets.
+  </p>
+
+  <p class="what">
+    <strong>Each part of the night folds open.</strong> The shift form is now four sections that
+    open and shut — <strong>What you earned</strong>, <strong>What you spent</strong>, <strong>The
+    night</strong> and <strong>How long it ran</strong> — and each header carries a one-line summary
+    of what is inside it ("Nothing typed yet", "$24.00 spent", "12.4 mi", "6.5 h"), so a closed
+    section still answers. The form opens on the earnings and closes the rest, so a night starts as
+    four readable rows instead of a screen of empty boxes. A section holding a problem turns red and
+    opens itself, because a folded field with an error would otherwise leave Save disabled with
+    nothing on screen to fix. The paid-from pickers moved in with what they paid for.
+  </p>
+
+  <p class="what">
+    <strong>Every input is one designed field.</strong> Log a shift, Log a fare, the mounted pad's
+    fare and offer panels, bills, expenses, imports and the settings forms were built from stock
+    outlined boxes. They now share one field: the label sits above it, the box is a tonal well in the
+    theme's corner, the border lights up on focus and turns red only on an error, money carries the
+    <strong>$</strong> in front in the ledger's tabular type, a unit like <strong>mi</strong> sits at
+    the end, and an empty money field shows <strong>0.00</strong> instead of a bare dollar sign. A
+    date or a start time is a field that opens its picker, so typed and picked values sit in the
+    same grid. The shift form is grouped under What you earned, What you spent, The night and How
+    long it ran, and the ten pay-and-tip boxes for five apps are halved: tips fold behind
+    <strong>Add tips</strong> and unfold by themselves when the night already has some. The fare
+    pad's amount is set large and centred with the dollar sign already in it.
+  </p>
+
+  <p class="what">
+    <strong>The widget's buttons are thumb-sized, and its palette is named.</strong> The three actions
+    on the card were 27dp tall, under the 44dp a touch target needs, so <strong>Log shift</strong>,
+    <strong>+ Fare</strong> and <strong>Timer</strong> now take 44dp and the card's gaps give up the
+    height; even a two-row placement keeps them on the card. The ink palette — marigold, on-ink,
+    muted, teal, hairline — is five named colours in <code>colors.xml</code> instead of eight hex
+    values repeated through both widget layouts, so the card and the picker preview cannot drift.
+    Contrast was measured rather than assumed: 10.1:1 for the figure, 7.9:1 for the muted caption,
+    9.4:1 for the teal bills, 5.8:1 for the app's primary on paper — all over the 4.5:1 floor.
+  </p>
+
+  <p class="what">
+    <strong>The widget fills the height you give it.</strong> Dragging the home-screen widget taller
+    used to leave one empty band above the buttons: the figures stayed at their four-by-three size
+    and only the actions moved down. Every size on the card is now read from what the launcher
+    reports — the figure, the night's name, the caption, the dial, the coverage track, the gas and
+    bills strip and the three pills all grow with the widget — and the four gaps between the
+    sections share whatever height is left, so a taller placement is a taller card rather than the
+    same card with a hole in the middle. The growth stops before anything can be clipped: the card's
+    width decides how large the type may go, which is why the strip's two halves stay on one line
+    however tall the card is dragged. A two-row placement keeps its smaller figure and still drops
+    the track and the strip, and no figure, night or setting changes.
+  </p>
+
+  <p class="what">
+    <strong>A date is off only when the schedule says so.</strong> The Night by night strip no
+    longer treats a night with nothing due as a rest day. A working night reads as a night:
+    <strong>$0</strong> when no bill or allowance lands on it, <strong>covered</strong> when the
+    balances already cover it, and the amount it still needs otherwise. <strong>off</strong> appears
+    only on a date switched off in Plan &rarr; Driving days, a skipped night or a planned day off.
+    The card never switches a date on or off by itself and never adds a day to the pattern.
+  </p>
+
+  <p class="what">
+    <strong>Every night ahead says what it still needs.</strong> A <strong>Night by night</strong>
+    card sits under tonight's figure. It prints what the selected night still needs with the money
+    you have now, and the arrows step one night at a time. Under it, a seven-day strip puts an
+    amount under each date: tonight is marked Today, a night already covered says covered, and a
+    night off shows a dash. Tap any date to read it. The figures are the plan the app already
+    works with &mdash; bills split over the nights before they are due, and the money on hand
+    counted against the earliest night first &mdash; so the first night that falls short is the one
+    that shows it.
+  </p>
+
+  <p class="what">
+    <strong>The fare pad is three folding panels, not one long form.</strong> Add a fare, Log an
+    offer and Spark &amp; Flex blocks each sit in their own card, with a header that says what the
+    section is for and a chevron that opens it. The fare stays open because it is used at every
+    drop-off; the offer and block forms wait collapsed, so the fare is no longer below two other
+    forms. The gig-app chips became a single dropdown on the fare and offer panels, so three or four
+    apps no longer push the platform row onto a second line, and the fare's date and time now share
+    one row of labelled buttons. Fields take the theme's small corner, the panels match every other
+    card in the app, and each header says Expanded or Collapsed to a screen reader. Nothing about
+    what gets logged has changed.
+  </p>
+
+  <p class="what">
+    <strong>Gig Budget, for whatever hours you actually drive.</strong> The name no longer ties the
+    app to nights, and the schedule no longer does either. Settings &rarr; Shift &amp; alerts now has
+    a <strong>Shift window</strong>: a start time and an end time you pick to the minute, any time of
+    day, including a shift that runs past midnight. The quick-length chips still work, the summary
+    reads the whole window, and the day cut-off now goes from midnight to noon so a daytime schedule
+    can keep its own dates. The shift reminder fires an hour before the scheduled start instead of
+    at a fixed evening hour, and the pace card uses the start minute, not just the hour. Existing
+    budgets keep their saved hour until the window is changed. The install ID is unchanged, so this
+    updates over the old app and keeps its data.
+  </p>
+
+  <p class="what">
+    <strong>A Spark or Flex block is read against the clock, not the promise.</strong> The mounted
+    pad now has a block log for Walmart Spark and Amazon Flex: the original offer, the pay you
+    accepted, the minutes the offer estimated, and the minutes the block actually took. Save a block
+    when you accept it, then add the real time when you are done &mdash; every row shows what the
+    offer quoted per hour, what the block actually paid per hour, and the gap between the two. The
+    form previews the same figures before you save. The original offer and the actual time are both
+    optional, and blocks survive reloads, imports and CSV export. The block log is the check on the
+    offer, not a second payment: the money still lands through Add a fare.
+  </p>
+
+  <p class="what">
+    <strong>Six gig apps, and only the ones you work.</strong> DoorDash, Walmart Spark and Amazon
+    Flex join Uber and Lyft as real accounts: each has its own balance, its own earnings and tips on
+    a night, and its own row in the payout check. Every place income is logged now offers the apps
+    you keep switched on &mdash; the shade&rsquo;s quick fares, the quick-entry pad over the map, the
+    mounted fare pad, the shift dialog, tips, offers, earnings import and quests &mdash; and the
+    nights filter, balances screen, split payment, reconcile, transfer and account pickers read the
+    same list. <strong>Settings &rarr; Gig apps</strong> is a new group with a switch for each app:
+    turning one off hides it everywhere without touching a night, balance or payout already saved on
+    it, and turning it back on brings it straight back. An older backup has no list, so every app
+    starts on; one with no Amazon Flex balance reads it as zero instead of refusing to import.
+  </p>
+
+  <p class="what">
+    <strong>The home-screen widget is the hero card, shrunk.</strong> It was a black tile with a
+    small ring: the same night, drawn in another language. It now carries the hero&rsquo;s arrangement
+    &mdash; the accent dot and the night&rsquo;s name, the figure that is left with the coverage dial
+    beside it, the sentence that says what that figure means, the pale-gold-to-marigold coverage
+    track, and the frosted strip that splits the target into gas and bills with the marigold and teal
+    swatches the card uses. The ink carries the same two aurora washes and is 97% opaque, so a little
+    of the wallpaper comes through and the card reads as glass on a home screen. Three pills replace
+    the plain words for Log shift, Fare and the shift clock. Everything is sized for a four-by-three
+    placement, and a two-row placement drops the caption, the track and the strip and shrinks the
+    figure rather than clipping the buttons.
+  </p>
+
+  <p class="what">
+    <strong>Settings opens a section at a time.</strong> The screen was seven headings and every card
+    beneath them at once &mdash; the shift timer, the floor, the reminder, the key, the exports, the
+    restore points, the widget tools &mdash; so getting to one setting meant scrolling past thirty
+    others. Each group is now a row that names what it holds and opens on a tap, one at a time, with
+    a chevron that turns to say whether it is open. Nothing was removed or moved between groups:
+    every switch, field and button is still where it was, one tap deeper.
+  </p>
+
+  <p class="what">
+    <strong>The live update is lit, not flat.</strong> The card&rsquo;s bar was two solid colours, which
+    is why it read as a progress widget from any other app: the covered part is now a six-step
+    gradient from burnt marigold to pale gold, still split exactly where the money is. The picture
+    beside the headline is a lit gauge instead of a plain stroke &mdash; a warm halo under the arc, a
+    marigold-to-pale sweep across it, and a bright head marking where the night has reached, at 39%
+    or 70% or covered. Both colours come from the same palette the app paints with, resolved for the
+    shade&rsquo;s light or dark mode, so the card belongs to the app on every phone.
+  </p>
+
+  <p class="what">
+    <strong>The night is ordered by what leaves first.</strong> A bill due Tuesday at 5&nbsp;PM is
+    split evenly over the nights before it &mdash; your $385 rental and $200 deposit are $192.50 and
+    $100.00 tonight and again on Monday &mdash; and tonight&rsquo;s list now says so per line: the
+    name, <em>due tonight at 9:30 PM</em> or <em>due Tue, Dec 1 at 5:00 PM</em>, what it takes, and
+    whether the money in the accounts has already paid for it: <em>covered</em>, or
+    <em>$21.99 to go</em>. The list is in due-date order with the soonest payment first and in bold,
+    and the balance is applied in that same order, so the bill that leaves first is the one the money
+    is actually for. The plan row for each night names the soonest bill it funds, and the diagnostics
+    report prints the due date and the covered amount beside every share.
+  </p>
+
+  <p class="what">
+    <strong>A bill now names the nights that carry it.</strong> With every day marked as a driving
+    night, a payment due on Tuesday is $200 tonight and $200 on Monday &mdash; the bill card now
+    prints exactly that: <em>Carried by Sun 29 &middot; Mon 30</em>, and when only one night is left,
+    <em>Carried by Mon 30 &mdash; the only night before it</em>. A night that would have carried it
+    but cannot &mdash; because it was skipped or planned off &mdash; is named too: <em>Mon 30 is not a
+    night (skipped or planned off), so it is not carrying any of this.</em> That is the only reason a
+    single night ever takes a whole payment while another night is still ahead, and the card used to
+    leave it to be worked out from a per-night figure.
+  </p>
+
+  <p class="what">
+    <strong>The week rolls with you, and a bill is paid for by every night before it.</strong> The
+    plan header counted nights in the pay cycle while the list under it showed the next seven days,
+    so on a Sunday night &mdash; the last night of the pay week &mdash; it read <em>0 nights left</em>
+    above six nights that had not happened yet, and a bill due on the Tuesday looked as though it had
+    nowhere to land. The seven nights in front now roll from tonight whatever day the payout falls
+    on, and the hero says <em>Next seven nights</em> instead of hiding the block when the pay week
+    ends. A bill's line also says how many nights carry it and what each one takes &mdash; <em>2
+    nights &middot; $200.00/night</em>, or <em>1 night &middot; $400.00</em> when that really is the
+    only night before the due date. The pay cycle still owns what has already been earned and spent;
+    only the planning week moved. Three tests.
+  </p>
+
+  <p class="what">
+    <strong>The night is an instrument now, and the app is built on the current Android.</strong> It
+    compiles against Android 17 QPR2 (API 37.2) and targets Android 16 &mdash; the release your phone
+    runs &mdash; so it installs and runs on 17 without opting into behaviour nothing here has been
+    tested against. Material 3 1.5.0 and Compose 1.13 arrive through the Compose BOM (the November
+    stable release, where the Expressive components and the physics motion scheme graduated), with
+    AGP 9.5.3 and the current test libraries. The hero is no longer a flat ink rectangle with lines
+    of type on it: a marigold bloom lights the top corner and a teal one under the bills, both
+    diffused with Compose 1.13's progressive blur so neither has an edge; a graduated dial beside the
+    night's name fills to the share of the target the accounts already cover, a gradient coverage
+    track runs under the figure, and Gas &amp; food and Bills &amp; goals now sit on a frosted pane
+    &mdash; a translucent tint, a hairline that catches light at the top, a sheen &mdash; each with the
+    colour it wears everywhere else. Every sentence that was on the card is still on it; nothing was
+    computed for the look. Every tonal panel also gained a hairline edge, the paper behind every
+    screen is now a faint warm wash instead of one flat field, and the fare pad's window is frosted
+    glass over the map on Android 12 and up. 521 tests.
+  </p>
+
+  <p class="what">
+    <strong>The diagnostics report the night you are actually looking at.</strong> The snapshot worked
+    the night out from the calendar date while the hero, the shade, the widget and the tile all read
+    the night cut-off &mdash; so a report taken at 1:42 AM described the night <em>after</em> the one
+    on the screen: $454.22 in the report, a different figure in the shade, and a bill spread over the
+    two nights that were left instead of the three the screen was using. It now reads the same
+    cut-off as every other surface, prints the calendar date beside the night when the two differ,
+    and names the cut-off it used, so the numbers in a report can be found in the app. A bill's kept
+    money is also no longer called reserved while set-aside is switched off: the report said $0.00 set
+    aside and then listed $128.34 and $66.67 as reserved for two bills, which no other screen does.
+    Three tests.
+  </p>
+
+  <p class="what">
+    <strong>Every food and gas dollar comes out of the account that paid it.</strong> A second meal
+    logged on a night that already had one was taken from the first meal's account while the screen
+    named the one just picked &mdash; each meal now keeps its own account, the night's receipt lists
+    them separately, and the split survives a reload. <em>Spending this week</em> counted gas only
+    from pump receipts, so a night that typed its gas looked free on the one screen meant to explain
+    where the money went; it now counts both, exactly as the accounts were charged. A fill-up larger
+    than the account is kept as a real overdraft rather than clamped to zero, which used to make the
+    difference vanish from the money while the pump log still counted the whole tank &mdash; and
+    deleting that fill-up then invented it. A night that already has a fill-up no longer takes a
+    second gas figure, because both were subtracted while the report counted the receipt once.
+  </p>
+
+  <p class="what">
+    <strong>The lock takes effect the moment it is switched on.</strong> Turning it on used to leave
+    the budget on screen until the app was next left &mdash; a phone handed over straight after the
+    switch was flipped still showed everything. It now asks for the phone's own unlock at once, and
+    turning it off opens the app immediately. A setup with only the mid-shift warning on now asks for
+    the notification permission at launch too, instead of arming a warning that could never post.
+  </p>
+
+  <p class="what">
+    <strong>The alerts survive the update that installs them.</strong> Android drops every alarm an
+    app armed when that app is updated, and this app is updated almost daily &mdash; so the evening
+    reminder, the mid-shift warning and the new-night roll-over could stay silent until the app was
+    opened again. They are re-armed after an update, a reboot, a manual clock or time-zone change, and
+    the moment exact alarms are finally allowed. The same events clear the ongoing card, so the live
+    number and the widget are put back without opening anything.
+  </p>
+
+  <p class="what">
+    <strong>The shade looks like the app, not like a blob.</strong> The small icon was the coloured
+    launcher drawing, and Android paints a small icon as a white mask &mdash; every colour thrown
+    away, leaving a pale smudge beside the figure. It is now a 24dp dial drawn for the mask, the same
+    instrument as the large icon, on the reminder, the pace warning, the new-night line, the live
+    update and the Quick Settings tile.
+  </p>
+
+  <p class="what">
+    <strong>The status chip finally fits its figure.</strong> A live update's chip prints its whole
+    text only under seven characters, so a $1,250 night was cut to something meaningless. The chip
+    now carries a shortened figure &mdash; <em>$84</em>, <em>$1.3k</em>, <em>$12k</em> &mdash; and the
+    card keeps the exact amount with its cents. Turning an alert on in Settings now asks for the
+    notification permission at that moment instead of silently arming an alarm that can never post,
+    and a background receiver can no longer take the app down with it: a failure is written to the
+    problem log and the next alarm is still armed.
+  </p>
+
+  <p class="what">
+    <strong>A bill's date is said out loud.</strong> The evening reminder names the nearest bill
+    &mdash; first when it is overdue &mdash; and a bill due today can be recorded as paid from the
+    balances even when its envelope only covers part of it.
+  </p>
+
+  <p class="what">
+    <strong>Nothing moves behind your back.</strong> Pausing a bill gives its envelope back, so its
+    money can never be held twice or stolen back on resume. A trim now says which bill it came from
+    (&ldquo;$150.00 came out of Rent&rdquo;) and the undo puts it back. A balance below zero stays a
+    real overdraft instead of clamping to zero &mdash; including Uber's cut on a cash ride. An undated
+    bill now takes a share of every night instead of never being funded. New <em>The week in hours</em>
+    card on Plan: the hours the rest of the week needs at your own rate, against the hours you have
+    planned.
+  </p>
+
+  <p class="what">
+    <strong>The money held for a bill can be rebalanced.</strong> Reserve used to put money in with
+    no way to take it out. A bill with money in its envelope now shows <em>Held $X</em>, and that
+    dialog holds more or releases some &mdash; with a <em>Release all</em> shortcut and a line saying
+    where both the hold and the unassigned money land. Releasing stops at what is actually held, and
+    no account balance moves either way.
+  </p>
+
+  <p class="what">
+    <strong>A cash ride is one number.</strong> Uber takes its cut out of the next payout rather
+    than out of the balance, so logging the money in the hand is all that is needed for both sides
+    to balance &mdash; the payout is just smaller by the cut when you reconcile it. <em>Cash ride</em>
+    now asks cash you were handed and nothing else; what Uber charged the passenger and what Uber
+    says you earned are optional underneath, for when you do want the hole shown in the Uber balance
+    now.
+  </p>
+
+  <p class="what">
+    <strong>The live activity no longer looks like a bug.</strong> The large icon printed the
+    headline's own figure in a cramped box beside it &mdash; gone, so the type gets the whole card.
+    The bar was painted in the wallpaper's colour (a pink line with a stray dot at its left) because
+    its segments were drawn the wrong way round; it is now really the app's marigold up to the
+    covered share, with no dot and no pace marker. The shade uses the app's fixed marigold-on-ink
+    palette instead of wallpaper colours, and the third line no longer wraps the time onto a line of
+    its own.
+  </p>
+
+  <p class="what">
+    <strong>The shift length comes from the timer.</strong> The hourly figure was divided by the length
+    in Settings, so a six-hour night was still read as a twelve-hour one. <em>Start shift</em> now asks
+    how long tonight runs (4h–12h, defaulting to the plan) and keeps that length with the running
+    clock: the hero's rate and its &ldquo;5h left&rdquo;, the ongoing card's bar, the pace card and the
+    pace alert all measure the night against the timer now. A night the clock has not started still
+    reads the plan.
+  </p>
+
+  <p class="what">
+    <strong>An expense no longer has to be a bill.</strong> Not everything owed needs a payment date,
+    a repeat and an envelope: <em>Add an expense</em> on the plan screen asks what it was and what it
+    cost, and that is the whole form. It is owed out of this pay week, joins what you still have to
+    earn, and is spread over the nights before it. Tick <em>Already paid from</em> and pick an account
+    and it is written settled at once — the money leaves that account and it stops being asked for,
+    instead of a paid cost sitting there like money to be earned back. Two new figures say what the
+    money is for: <em>Everything still to earn</em> on the plan summary and <em>Still to earn for
+    everything</em> under your balance.
+  </p>
+
+  <p class="what">
+    <strong>Everything you spend has a row now.</strong> Gas had a fill-up receipt and food had its
+    own pad, but a toll, parking, a car wash or a phone top-up had no way in at all except typing a
+    new balance — which is how money went missing from the week's spending. <em>Log a spend</em> sits
+    beside <em>Log food</em> on the tonight screen and in a new <em>Spending this week</em> card on
+    the balances screen: what it was for, how much, and which account it came from. It lands on
+    tonight whether or not a shift is running, is charged to the account it actually left, and flows
+    into the week's spending, the net, the statement, the goals and the CSV.
+  </p>
+
+  <p class="what">
+    <strong>Money that leaves an account leaves what was set aside.</strong> A reservation used to be
+    kept no matter what happened to the money behind it: put $100 aside for rent, take $30 out of
+    Uber for something the app never saw, and rent still read as funded — so the nightly number asked
+    for $30 less than the week needed and the shortfall only appeared as a bill that could not be
+    paid. Set-aside is now read against what the accounts really hold, and it comes down by the same
+    amount the moment a balance does: a withdrawal, a logged cost, a balance typed down, a restore.
+    The bill due furthest out gives way first, so the payment about to leave keeps its money, and
+    what comes off an envelope goes straight back into what still has to be earned.
+  </p>
+
+  <p class="what">
+    <strong>The hourly figure follows the clock.</strong> It used to divide the night by its whole
+    planned length, so an hour into a twelve-hour shift it still asked for another twelve hours'
+    earning — the same number at 6 p.m. and at 3 a.m. It now reads the running clock: time actually
+    worked, breaks removed, and what is left of the planned shift, so an hour in it is what the next
+    eleven hours need and it moves as the night does. The hero, the card, the mounted screen and the
+    tile all quote that one figure, and the screens that stay open re-read it every minute. A shift
+    that has outlasted its planned hours stops promising a rate and says so: past the planned 12h.
+  </p>
+
+  <p class="what">
+    <strong>The card is a picture now.</strong> Android 16's progress style is the one place a
+    promoted live update can carry colour, so the card uses it: the bar is split where the money
+    actually is — the covered part in the app's accent, the rest in its surface tone — with a teal
+    dot marking where the clock says the night should be by now, and a small tracker riding the
+    progress. The large icon is the figure itself, drawn on the phone as a rounded tile with the
+    number on it, so the lock screen shows a picture beside the words. Every colour comes from the
+    same scheme the app paints with, wallpaper colours included, resolved for whichever mode the
+    shade is in — nothing is a hex repeated in the notifier. Older phones keep the plain bar.
+  </p>
+
+  <p class="what">
+    <strong>Two taps, no keyboard.</strong> The floating pad now offers the amounts you actually
+    typed — the last three fares on that platform, newest first — as chips you tap once. Tap the
+    card's button, tap the amount, and the pad is already closing with tonight's total in a toast.
+    The chips come from fares already saved, never from a guess about what a ride usually costs, and
+    they never repeat; the tip pad does the same with the last tips you left. The field takes focus
+    the moment the pad opens, so a fare that is not on a chip still costs no extra aim.
+  </p>
+
+  <p class="what">
+    <strong>The fare pad comes to you.</strong> The card's Uber, Lyft and Tip buttons no longer open
+    the app. Each one raises a small pad over whatever is on screen — the map, usually — where the
+    amount is typed and logged, and then it closes, so there is nothing to swap back from. The field
+    takes the same one-field syntax as everywhere else: <code>6.50</code> is a fare,
+    <code>6.50+2</code> a fare and its tip, <code>+2</code> a tip on its own. Each button opens on the
+    platform you tapped; Tip opens on Uber with Lyft one tap away, and a toast repeats tonight's
+    total after each entry. A fare from another hour still has <strong>Open pad</strong> for the
+    mounted screen. One honest limit: this is a window floating over your app, not a dropdown inside
+    the card — Android drops any notification action carrying a text field from a promoted live
+    update, so no app can put an input box in that card.
+  </p>
+
+  <p class="what">
+    <strong>Uber, Lyft and Tip on the card.</strong> The live update showed Tip alone, and the cause
+    was in Android rather than in the buttons: the promoted-notification template silently drops any
+    action that carries a remote input, and Uber and Lyft carried one so the amount could be typed in
+    the shade. They are plain buttons now — tapping one opens the mounted fare pad with that platform
+    already selected — so all three survive on the live update, on the lock screen, and in the plain
+    ongoing card on older phones. The inline reply in the shade is gone with them.
+  </p>
+
+  <p class="what">
+    <strong>Food no longer needs a night.</strong> Until now the only way to record a meal was the
+    shift dialog, and that dialog replaces the night it is opened for — so dinner logged on a night
+    already saved either wiped its earnings or became a second night that was never driven, sitting in
+    the week and in every per-night average. Tonight has <strong>Log food · no shift needed</strong>:
+    an amount and the account it came out of. If the night is already there, the cost is added to it
+    and its takings, hours and fares are left untouched; two meals add up; food already logged keeps
+    the account it came from. If nothing is logged for that night yet, the cost stands on its own as
+    a row with no takings — which no night count reads as a night worked — while the week, the
+    statement and the cash flow still carry it, and writing the night afterwards carries the cost
+    onto it instead of throwing it away.
+  </p>
+
+  <p class="what">
+    <strong>It can be a live update.</strong> Android 16's live update is the lock-screen activity this
+    card was always shaped for, and it takes three things: an ongoing notification, a promotion
+    request, and the promotion permission declared in the manifest. The first two have been there
+    since 10.0 — the permission was missing, and Android ignores the request without an error, which is
+    why the card never once appeared as one. On Android 16 QPR1 and up the number now sits at the top
+    of the shade, stays expanded, is mirrored on the lock screen and shrinks to a chip beside the
+    clock; the chip carries the figure alone ($300.00, or Covered, or None), and a bar under the words
+    fills as the night gets paid for. Health check has a new <strong>Live update</strong> line that
+    says whether this phone can promote it and whether you switched it off for this app. On Android 15
+    and below nothing changes — there is no live update there, and the ongoing card stays as it was,
+    including the swipe-and-return from 11.6.
+  </p>
+
+  <p class="note">If Chrome blocks the download as an unsafe file, keep it anyway ("Download anyway") — Android will still verify the signature when you install it.</p>
+</main>
+</body>
+</html>

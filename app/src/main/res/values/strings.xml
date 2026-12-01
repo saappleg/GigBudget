@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Gig Budget</string>
+    <string name="widget_label">Gig Budget</string>
+    <string name="widget_log_shift">Log shift</string>
+    <string name="widget_log_shift_short">Log</string>
+    <string name="widget_fare">+ Fare</string>
+    <string name="widget_timer_start">Timer</string>
+    <string name="widget_timer_stop">Stop</string>
+    <string name="widget_description">Tonight\'s earning target and how much is already covered.</string>
+    <string name="widget_preview_label">GIG BUDGET</string>
+    <string name="widget_preview_night">Tonight</string>
+    <string name="widget_preview_amount">$135.00</string>
+    <string name="widget_preview_balance">Cash + Bank + Uber + Lyft   $0.00</string>
+    <string name="widget_preview_caption">still to earn across Uber + Lyft</string>
+    <string name="widget_preview_gas">$13.01</string>
+    <string name="widget_gas_label">Gas &amp; food</string>
+    <string name="widget_preview_bills">$421.36</string>
+    <string name="widget_bills_label">Bills &amp; goals</string>
+    <string name="shortcut_fare_short">Log a fare</string>
+    <string name="shortcut_fare_long">Add a fare to a night, with its date and time</string>
+    <string name="shortcut_timer_short">Start/stop shift</string>
+    <string name="shortcut_timer_long">Start or stop the shift clock</string>
+    <string name="shortcut_shift_short">Log the night</string>
+    <string name="shortcut_shift_long">Open the shift dialog for tonight</string>
+</resources>

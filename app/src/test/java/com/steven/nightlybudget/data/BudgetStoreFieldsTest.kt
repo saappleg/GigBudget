@@ -1,0 +1,85 @@
+package com.steven.nightlybudget.data
+
+import com.steven.nightlybudget.domain.Account
+import com.steven.nightlybudget.domain.AppState
+import com.steven.nightlybudget.domain.BudgetItem
+import com.steven.nightlybudget.domain.Settings
+import com.steven.nightlybudget.domain.Shift
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** The document is hand-written JSON: a new field is only real once it survives encode and decode. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class BudgetStoreFieldsTest {
+
+    @Test
+    fun milesOnAShiftSurviveARoundTrip() {
+        val state = AppState(
+            shifts = listOf(
+                Shift(id = "s1", date = "2026-03-02", uberCents = 5_000L, milesTenths = 423),
+                Shift(id = "s2", date = "2026-03-03", lyftCents = 4_000L),
+            ),
+        )
+        val reloaded = BudgetStore.decode(BudgetStore.encode(state))
+        assertEquals(423, reloaded.shifts.first { it.id == "s1" }.milesTenths)
+        assertEquals(0, reloaded.shifts.first { it.id == "s2" }.milesTenths)
+    }
+
+    @Test
+    fun theOdometerThePayingAccountAndTheFloorSurviveARoundTrip() {
+        val state = AppState(
+            shifts = listOf(
+                Shift(
+                    id = "s1",
+                    date = "2026-03-02",
+                    milesTenths = 42,
+                    odometerTenths = 148_230,
+                ),
+            ),
+            items = listOf(
+                BudgetItem(
+                    id = "b1",
+                    name = "Rent",
+                    amountCents = 120_000L,
+                    payingAccount = Account.BANK,
+                ),
+                BudgetItem(id = "b2", name = "Phone", amountCents = 5_000L),
+            ),
+            settings = Settings(nightFloorCents = 2_500L),
+        )
+        val reloaded = BudgetStore.decode(BudgetStore.encode(state))
+        assertEquals(148_230, reloaded.shifts.single().odometerTenths)
+        assertEquals(Account.BANK, reloaded.items.first { it.id == "b1" }.payingAccount)
+        assertEquals(2_500L, reloaded.settings.nightFloorCents)
+        // A bill that never named an account stays unnamed rather than being given one.
+        assertEquals(null, reloaded.items.first { it.id == "b2" }.payingAccount)
+    }
+
+    @Test
+    fun setAsideStaysOffUnlessItWasTurnedOn() {
+        val on = AppState(settings = Settings(setAsideEnabled = true))
+        assertTrue(BudgetStore.decode(BudgetStore.encode(on)).settings.setAsideEnabled)
+
+        // Off is the documented default, so an older document must not switch envelopes on.
+        assertFalse(BudgetStore.decode(BudgetStore.encode(AppState())).settings.setAsideEnabled)
+    }
+
+    @Test
+    fun thePaceAlertSurvivesARoundTripAndDefaultsToOff() {
+        val on = AppState(settings = Settings(paceAlertEnabled = true, paceAlertHour = 22))
+        val reloaded = BudgetStore.decode(BudgetStore.encode(on))
+        assertTrue(reloaded.settings.paceAlertEnabled)
+        assertEquals(22, reloaded.settings.paceAlertHour)
+
+        // An older document has neither key: the alert must stay off rather than start nagging.
+        val old = BudgetStore.decode(BudgetStore.encode(AppState()))
+        assertFalse(old.settings.paceAlertEnabled)
+        assertEquals(21, old.settings.paceAlertHour)
+    }
+}

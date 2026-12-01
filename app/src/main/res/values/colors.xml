@@ -1,0 +1,18 @@
+<resources>
+    <color name="window_background">#FFFDF8F0</color>
+    <color name="ic_launcher_background">#FF14181F</color>
+    <color name="widget_surface">#FFF4EBDD</color>
+    <color name="widget_on_surface">#FF1D1B16</color>
+    <color name="widget_on_surface_variant">#FF4E4536</color>
+    <color name="widget_primary">#FF9B4B00</color>
+
+    <!-- The widget's ink palette, the same four values the hero card is drawn with: the marigold that
+         carries the figure, the paper-white on the ink, the muted grey of a label, the teal the bills
+         wear, and the hairline that separates them. Kept here rather than repeated as hex in each
+         layout, so the card and its two halves cannot drift apart. -->
+    <color name="widget_accent">#FFFFC24B</color>
+    <color name="widget_on_ink">#FFFBF6EC</color>
+    <color name="widget_muted">#FFADB6C4</color>
+    <color name="widget_teal">#FF63D8CB</color>
+    <color name="widget_divider">#24FBF6EC</color>
+</resources>

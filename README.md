@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/icon.png" width="88" height="88" alt="Gig Budget app icon">
+</p>
+
 # Gig Budget
 
 [![CI](https://github.com/saappleg/GigBudget/actions/workflows/ci.yml/badge.svg)](https://github.com/saappleg/GigBudget/actions/workflows/ci.yml)
@@ -80,6 +84,7 @@ bash scripts/cloud/android-emulator-setup.sh
 | `.../reminders` | notification shade card, widget, tile, alarms |
 | `app/src/test` | 546 unit tests over the engine, store and rendered screens |
 | `CHANGELOG.md` | every release, its versionCode, and what changed |
+| `docs/` | the download page GitHub Pages serves, and the app icon and social preview it uses |
 
 ## License
 

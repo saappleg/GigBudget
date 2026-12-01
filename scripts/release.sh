@@ -35,7 +35,7 @@ AAB=$(ls app/build/outputs/bundle/release/*.aab | head -1)
 BT=$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1)
 
 echo "== signature =="
-"$BT/apksigner" verify --print-certs "$APK" | grep -E 'Signer #1 certificate (DN|SHA-256)'
+"$BT/apksigner" verify --print-certs "$APK" | grep -E 'certificate (DN|SHA-256 digest)'
 
 mkdir -p dist
 OUT_APK=dist/GigBudget-$VERSION-build$CODE.apk

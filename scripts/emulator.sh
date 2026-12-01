@@ -12,13 +12,20 @@ LOG=${LOG:-$HOME/emu.log}
 case "${1:-start}" in
   start)
     mkdir -p "$ANDROID_AVD_HOME"
-    if pgrep -f "qemu-system-x86_64.*$AVD" >/dev/null; then
+    if pgrep -f "qemu-system-.*$AVD" >/dev/null; then
       echo "already running"
       exit 0
     fi
-    setsid nohup emulator -avd "$AVD" -no-window -no-audio -no-snapshot \
-      -no-boot-anim -gpu swiftshader_indirect -memory 2048 -cores 2 \
-      -partition-size 4096 -no-metrics > "$LOG" 2>&1 &
+    # setsid does not exist on macOS; plain nohup detaches there just as well.
+    if command -v setsid >/dev/null 2>&1; then
+      setsid nohup emulator -avd "$AVD" -no-window -no-audio -no-snapshot \
+        -no-boot-anim -gpu swiftshader_indirect -memory 2048 -cores 2 \
+        -partition-size 4096 -no-metrics > "$LOG" 2>&1 &
+    else
+      nohup emulator -avd "$AVD" -no-window -no-audio -no-snapshot \
+        -no-boot-anim -gpu swiftshader_indirect -memory 2048 -cores 2 \
+        -partition-size 4096 -no-metrics > "$LOG" 2>&1 &
+    fi
     echo "starting $AVD (log: $LOG)"
     ;;
   wait)

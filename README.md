@@ -11,15 +11,16 @@ bash scripts/verify.sh          # build, run the unit suite, install on the emul
 ```
 
 That is the whole loop. Evidence lands in `reports/` (Gradle log, JUnit XML, test count) and the
-APK is copied to `dist/GigBudget-latest-debug.apk`, so `./gradlew clean` never destroys the proof
-that the suite passed.
+APK is copied to `dist/GigBudget-<version>-build<code>-debug.apk`, and the intermediates are cleaned
+at the end, so the worktree sits at about 38 MB instead of 255 MB.
 
 Individual pieces:
 
 ```bash
 bash scripts/emulator.sh start | wait | shot FILE | stop
-bash scripts/build-and-install.sh            # build + install only
 ```
+
+`verify.sh` is the only build entry point; it does the build, the suite and the install.
 
 `scripts/env.sh` is sourced by all of them and finds the SDK and a JDK 21 wherever they live
 (`~/Library/Android/sdk` on macOS, `~/android-sdk` on Linux).

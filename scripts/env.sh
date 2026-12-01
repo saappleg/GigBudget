@@ -9,11 +9,15 @@
 #
 # Nothing here lands in the repo, so a checkout stays small.
 
+sdk_is_usable() { [ -n "${1:-}" ] && [ -d "$1/platform-tools" ]; }
+
 # ---------------------------------------------------------------- Android SDK
-# Respect an explicit ANDROID_HOME, otherwise take the first that looks real.
-if [ -z "${ANDROID_HOME:-}" ] || [ ! -d "${ANDROID_HOME:-/nonexistent}/platform-tools" ]; then
+# An explicit ANDROID_HOME wins if it looks real; otherwise the first known
+# location that does. Falling back to the usual macOS path keeps the error the
+# user sees ("SDK location not found") pointing at the right place.
+if ! sdk_is_usable "${ANDROID_HOME:-}"; then
   for candidate in "$HOME/Library/Android/sdk" "$HOME/android-sdk"; do
-    if [ -d "$candidate/platform-tools" ]; then
+    if sdk_is_usable "$candidate"; then
       ANDROID_HOME=$candidate
       break
     fi
@@ -39,8 +43,8 @@ fi
 
 # ------------------------------------------------------------- emulator glue
 # The headless Linux box has no root and no X11, so the libraries the emulator
-# links against are unpacked here (see fix-emulator-libs.sh). On macOS there is
-# nothing to do.
+# links against are unpacked here (see cloud/fix-emulator-libs.sh). On macOS
+# there is nothing to do.
 if [ -d "$HOME/tools/libs/usr/lib/x86_64-linux-gnu" ]; then
   export LD_LIBRARY_PATH=$ANDROID_HOME/emulator/lib64:$HOME/tools/libs/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}
 fi
@@ -57,12 +61,18 @@ else
 fi
 export AVD=${AVD:-$DEFAULT_AVD}
 
-# adb refuses to act when it can see more than one device, and a restarted adb
-# server can briefly list a stale emulator next to the live one. Pin the single
-# attached emulator so every script talks to the same one.
+# ----------------------------------------------------------------- adb target
+# adb refuses to act when it can see more than one device. These scripts target
+# the headless emulator, so pin that one; a phone on the desk is left alone, and
+# with only one device attached the pin follows it.
 if [ -z "${ANDROID_SERIAL:-}" ] && command -v adb >/dev/null 2>&1; then
-  only=$(adb devices 2>/dev/null | awk '$2 == "device" { print $1 }')
-  if [ -n "$only" ] && [ "$(printf '%s\n' "$only" | wc -l)" -eq 1 ]; then
-    export ANDROID_SERIAL=$only
+  attached=$(adb devices 2>/dev/null | awk '$2 == "device" { print $1 }')
+  if [ -n "$attached" ]; then
+    emulator_serial=$(printf '%s\n' "$attached" | grep -m1 '^emulator-' || true)
+    if [ -n "$emulator_serial" ]; then
+      export ANDROID_SERIAL=$emulator_serial
+    elif [ "$(printf '%s\n' "$attached" | wc -l)" -eq 1 ]; then
+      export ANDROID_SERIAL=$attached
+    fi
   fi
 fi

@@ -40,6 +40,11 @@ The same thing happens in Actions when a `v*` tag is pushed:
 `.github/workflows/release.yml` decodes the keystore from four repository secrets and attaches the
 artifacts to a **draft** release.
 
+The keystore is the update path: Android only installs an update signed by the same key. `release.jks`
+and its passwords are deliberately outside git, so keep a copy somewhere you will still have it in
+five years. Losing it means the next build is a fresh install, with the data backup/restore that
+implies.
+
 | Secret | What it is |
 | --- | --- |
 | `KEYSTORE_BASE64` | the keystore, base64-encoded (`base64 -i release.jks | pbcopy`) |

@@ -33,8 +33,12 @@ fi
 
 APK=$(find app/build/outputs -type f -name '*.apk' -print -quit)
 [ -z "$APK" ] && { echo "no APK built" >&2; exit 1; }
-cp "$APK" dist/GigBudget-latest-debug.apk
-echo "== apk $(du -h "$APK" | cut -f1) -> dist/GigBudget-latest-debug.apk =="
+# Name the copy after the build so the right file is obvious in a folder full of APKs.
+VERSION=$(grep -m1 'versionName = ' app/build.gradle.kts | sed 's/.*"\(.*\)".*/\1/')
+CODE=$(grep -m1 'versionCode = ' app/build.gradle.kts | tr -dc '0-9')
+OUT=dist/GigBudget-$VERSION-build$CODE-debug.apk
+cp "$APK" "$OUT"
+echo "== apk $(du -h "$APK" | cut -f1) -> $OUT =="
 
 echo "== emulator =="
 bash scripts/emulator.sh start

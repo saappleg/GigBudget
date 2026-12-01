@@ -275,17 +275,7 @@ fun BudgetApp(
     // Drawn behind the whole Scaffold so the centred column on a wide screen has paper to its left
     // and right instead of a hard edge where the column starts.
     BoxWithConstraints(
-        modifier = modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        MaterialTheme.colorScheme.surfaceContainerLow,
-                        MaterialTheme.colorScheme.background,
-                        MaterialTheme.colorScheme.background,
-                    ),
-                ),
-            ),
+        modifier = modifier.fillMaxSize(),
     ) {
         // One column on every screen. Above 680dp the bar, the page and the nav capsule move in
         // together, so a tablet gets this layout with margins rather than a title pinned to the far
@@ -384,13 +374,15 @@ fun BudgetApp(
                         MaterialTheme.colorScheme.surfaceContainerHigh
                     },
                     tonalElevation = if (glass) 0.dp else 3.dp,
-                    shadowElevation = 8.dp,
+                    // A shadow under a translucent pane reads as a grey smear on the page rather
+                    // than depth: the hairline is what separates glass from what it covers.
+                    shadowElevation = if (glass) 0.dp else 8.dp,
                     modifier = Modifier
                         .clip(capsule)
                         .chromeGlass(hazeState)
                         .then(
                             if (glass) {
-                                Modifier.chromePane(capsule, glassChromeTint(0.46f))
+                                Modifier.chromePane(capsule, glassChromeTint(0.72f))
                             } else {
                                 Modifier
                             },
@@ -439,6 +431,21 @@ fun BudgetApp(
             modifier = Modifier.fillMaxSize().hazeSource(hazeState),
             contentAlignment = Alignment.TopCenter,
         ) {
+            // The page's own field is part of what the bars sample, not something behind them. The
+            // source used to start below this wash, so a dock sitting over empty paper blurred
+            // nothing at all and read as a flat tint; with the wash inside the source, the glass
+            // has the page's real colour underneath it even when no card is in view.
+            Box(
+                modifier = Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(
+                        listOf(
+                            MaterialTheme.colorScheme.surfaceContainerLow,
+                            MaterialTheme.colorScheme.background,
+                            MaterialTheme.colorScheme.background,
+                        ),
+                    ),
+                ),
+            )
             // One column of content on any screen: on a tablet or an unfolded phone the cards stop
             // growing at 680dp and centre, instead of a hero figure stretched across the table.
             AnimatedContent(

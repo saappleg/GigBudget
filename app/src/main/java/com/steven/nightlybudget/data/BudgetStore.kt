@@ -23,6 +23,9 @@ import com.steven.nightlybudget.domain.Recurrence
 import com.steven.nightlybudget.domain.Blank
 import com.steven.nightlybudget.domain.Settings
 import com.steven.nightlybudget.domain.Shift
+import com.steven.nightlybudget.domain.ThemeMode
+import com.steven.nightlybudget.domain.Tier
+import com.steven.nightlybudget.domain.ProFeature
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -482,6 +485,10 @@ object BudgetStore {
             put("nightFloorCents", state.settings.nightFloorCents)
             put("taxPercent", state.settings.taxPercent)
             put("enabledPlatforms", JSONArray(state.settings.enabledPlatforms.map { it.name }))
+            put("themeMode", state.settings.themeMode.name)
+            put("tier", state.settings.tier.name)
+            put("unlockedFeatures", JSONArray(state.settings.unlockedFeatures.map { it.name }))
+            put("trialEndsAtMillis", state.settings.trialEndsAtMillis)
         })
         put("goals", JSONArray().apply {
             state.goals.forEach { goal ->
@@ -743,6 +750,20 @@ object BudgetStore {
                     runCatching { Account.valueOf(array.optString(index, "")) }.getOrNull()
                 }.filter { it.gig }.toSet()
             } ?: Account.GIGS.toSet(),
+            // A file saved before these existed follows the phone and is on the free tier, which is
+            // how every budget read when it was written.
+            themeMode = runCatching {
+                ThemeMode.valueOf(settingsJson.optString("themeMode", ThemeMode.SYSTEM.name))
+            }.getOrDefault(ThemeMode.SYSTEM),
+            tier = runCatching {
+                Tier.valueOf(settingsJson.optString("tier", Tier.FREE.name))
+            }.getOrDefault(Tier.FREE),
+            unlockedFeatures = settingsJson.optJSONArray("unlockedFeatures")?.let { array ->
+                (0 until array.length()).mapNotNull { index ->
+                    runCatching { ProFeature.valueOf(array.optString(index, "")) }.getOrNull()
+                }.toSet()
+            } ?: emptySet(),
+            trialEndsAtMillis = settingsJson.optLong("trialEndsAtMillis", 0L).coerceAtLeast(0L),
         )
 
         val skippedJson = json.optJSONArray("skipped") ?: JSONArray()

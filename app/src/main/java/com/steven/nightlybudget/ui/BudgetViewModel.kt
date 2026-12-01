@@ -17,6 +17,8 @@ import com.steven.nightlybudget.domain.Payout
 import com.steven.nightlybudget.domain.Policy
 import com.steven.nightlybudget.domain.Quest
 import com.steven.nightlybudget.domain.Shift
+import com.steven.nightlybudget.domain.ThemeMode
+import com.steven.nightlybudget.domain.Tier
 import kotlinx.coroutines.flow.StateFlow
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -36,6 +38,10 @@ class BudgetViewModel(private val repository: BudgetRepository) : ViewModel(), A
     override fun setAllowances(gasCents: Long, foodCents: Long) = repository.setAllowances(gasCents, foodCents)
 
     override fun setCutoffHour(hour: Int) = repository.setCutoffHour(hour)
+
+    override fun setThemeMode(mode: ThemeMode) = repository.setThemeMode(mode)
+
+    override fun setTier(tier: Tier) = repository.setTier(tier)
 
     override fun setShiftMinutes(minutes: Int) = repository.setShiftMinutes(minutes)
 

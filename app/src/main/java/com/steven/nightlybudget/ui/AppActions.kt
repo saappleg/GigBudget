@@ -10,6 +10,8 @@ import com.steven.nightlybudget.domain.Payout
 import com.steven.nightlybudget.domain.Policy
 import com.steven.nightlybudget.domain.Quest
 import com.steven.nightlybudget.domain.Shift
+import com.steven.nightlybudget.domain.ThemeMode
+import com.steven.nightlybudget.domain.Tier
 import java.time.DayOfWeek
 import java.time.LocalDate
 
@@ -21,6 +23,13 @@ interface AppActions {
     fun transfer(from: Account, to: Account, cents: Long): Boolean
     fun setAllowances(gasCents: Long, foodCents: Long)
     fun setCutoffHour(hour: Int)
+
+    /** Light, dark, or follow the phone. */
+    fun setThemeMode(mode: ThemeMode)
+
+    /** The paid tier; until billing is connected the Settings switch writes it. */
+    fun setTier(tier: Tier)
+
     fun setShiftMinutes(minutes: Int)
     fun setShiftStartHour(hour: Int)
 
@@ -234,6 +243,8 @@ object NoopActions : AppActions {
     override fun transfer(from: Account, to: Account, cents: Long): Boolean = false
     override fun setAllowances(gasCents: Long, foodCents: Long) = Unit
     override fun setCutoffHour(hour: Int) = Unit
+    override fun setThemeMode(mode: ThemeMode) = Unit
+    override fun setTier(tier: Tier) = Unit
     override fun setShiftMinutes(minutes: Int) = Unit
     override fun setShiftStartHour(hour: Int) = Unit
     override fun setShiftStartTime(minuteOfDay: Int) = Unit

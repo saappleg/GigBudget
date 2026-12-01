@@ -30,6 +30,8 @@ import com.steven.nightlybudget.domain.SetAside
 import com.steven.nightlybudget.domain.Repeat
 import com.steven.nightlybudget.domain.Shift
 import com.steven.nightlybudget.domain.ShiftClock
+import com.steven.nightlybudget.domain.ThemeMode
+import com.steven.nightlybudget.domain.Tier
 import com.steven.nightlybudget.domain.Shifts
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -353,6 +355,18 @@ class BudgetRepository internal constructor(private val context: Context) {
 
     fun setCutoffHour(hour: Int) = update { state ->
         state.copy(settings = state.settings.copy(nightCutoffHour = hour.coerceIn(0, 12)))
+    }
+
+    fun setThemeMode(mode: ThemeMode) = update { state ->
+        state.copy(settings = state.settings.copy(themeMode = mode))
+    }
+
+    /**
+     * The paid tier, until billing replaces it. Writing it here keeps every entitlement read
+     * pointing at one field, so the purchase flow later has one thing to set.
+     */
+    fun setTier(tier: Tier) = update { state ->
+        state.copy(settings = state.settings.copy(tier = tier))
     }
 
     fun setShiftMinutes(minutes: Int) = update { state ->

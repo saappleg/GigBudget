@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.steven.nightlybudget.domain.ThemeMode
 
 /**
  * Marigold on warm paper, Material 3 Expressive: a vivid burnt-marigold primary, a dusty olive
@@ -239,6 +240,20 @@ fun shadeColors(context: Context): ShadeColors {
         accentDeep = scheme.onPrimaryContainer.toArgb(),
     )
 }
+
+/**
+ * The one place the three-way setting becomes a boolean. Kept pure so the matrix can be tested
+ * without a composition or a device.
+ */
+fun resolveDark(mode: ThemeMode, systemDark: Boolean): Boolean = when (mode) {
+    ThemeMode.SYSTEM -> systemDark
+    ThemeMode.LIGHT -> false
+    ThemeMode.DARK -> true
+}
+
+/** The theme as the app asks for it: the setting, applied to what the phone is doing. */
+@Composable
+fun darkThemeFor(mode: ThemeMode): Boolean = resolveDark(mode, isSystemInDarkTheme())
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable

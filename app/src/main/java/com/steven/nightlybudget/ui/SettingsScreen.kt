@@ -68,6 +68,9 @@ import com.steven.nightlybudget.domain.Coach
 import com.steven.nightlybudget.domain.CsvExport
 import com.steven.nightlybudget.domain.Dates
 import com.steven.nightlybudget.domain.Money
+import com.steven.nightlybudget.domain.ProFeature
+import com.steven.nightlybudget.domain.ThemeMode
+import com.steven.nightlybudget.domain.Tier
 import com.steven.nightlybudget.reminders.Reminders
 import com.steven.nightlybudget.reminders.TonightTileService
 import com.steven.nightlybudget.widget.WidgetUpdater
@@ -118,7 +121,7 @@ fun SettingsScreen(
 
     // One group open at a time. The screen used to draw every card at once, so finding the Gemini key
     // or a restore point meant scrolling past the shift timer and the widget tools to reach it.
-    var openSection by rememberSaveable { mutableStateOf<String?>("shift") }
+    var openSection by rememberSaveable { mutableStateOf<String?>("look") }
 
     // Turning an alert on is the moment the driver expects it to work. The permission used to be
     // asked for only at launch, and only if a setting was already on — so switching the reminder on
@@ -225,6 +228,138 @@ fun SettingsScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        item(key = "look-header") {
+            CollapsibleHeader(
+                title = "Appearance",
+                summary = when (state.settings.themeMode) {
+                    ThemeMode.SYSTEM -> "Follows the phone"
+                    ThemeMode.LIGHT -> "Always light"
+                    ThemeMode.DARK -> "Always dark"
+                },
+                open = openSection == "look",
+                onToggle = { openSection = if (openSection == "look") null else "look" },
+            )
+        }
+        if (openSection == "look") {
+            item(key = "look") {
+                PanelCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text("Light or dark", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "The app follows the phone unless you choose one here. A fixed choice " +
+                                "keeps the screen in the mode that suits the cab, whatever the " +
+                                "phone switches to at sunset.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ThemeMode.entries.forEach { mode ->
+                                FilterChip(
+                                    selected = state.settings.themeMode == mode,
+                                    onClick = { actions.setThemeMode(mode) },
+                                    label = {
+                                        Text(
+                                            when (mode) {
+                                                ThemeMode.SYSTEM -> "Phone"
+                                                ThemeMode.LIGHT -> "Light"
+                                                ThemeMode.DARK -> "Dark"
+                                            },
+                                        )
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item(key = "options-header") {
+            CollapsibleHeader(
+                title = "Plan & options",
+                summary = if (state.settings.tier == Tier.PRO) {
+                    "Pro · every option included"
+                } else {
+                    "Free · ${ProFeature.entries.size} options to unlock"
+                },
+                open = openSection == "options",
+                onToggle = { openSection = if (openSection == "options") null else "options" },
+            )
+        }
+        if (openSection == "options") {
+            item(key = "options") {
+                PanelCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            if (state.settings.tier == Tier.PRO) "Gig Budget Pro" else "Gig Budget Free",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Text(
+                            "Every paid surface reads one entitlement, so an option added here " +
+                                "appears in the app's gates without another switch.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        ProFeature.entries.forEach { feature ->
+                            val granted = state.settings.entitlements.grants(feature)
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(feature.title, style = MaterialTheme.typography.bodyLarge)
+                                    Text(
+                                        feature.blurb,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Text(
+                                    if (granted) "Included" else "Pro",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (granted) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Preview Pro", style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    "Stands in for a purchase until billing is connected. It " +
+                                        "changes this device's document only.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Switch(
+                                checked = state.settings.tier == Tier.PRO,
+                                modifier = Modifier.semantics {
+                                    contentDescription = "Preview Pro"
+                                },
+                                onCheckedChange = { pro ->
+                                    actions.setTier(if (pro) Tier.PRO else Tier.FREE)
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         item(key = "gigs-header") {
             CollapsibleHeader(
                 title = "Gig apps",

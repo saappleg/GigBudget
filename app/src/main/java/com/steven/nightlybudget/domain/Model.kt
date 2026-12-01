@@ -558,6 +558,9 @@ data class GigBlock(
         get() = if (!completed) 0 else actualMinutes - estimatedMinutes
 }
 
+/** Which palette the app paints with. SYSTEM follows the phone; the other two override it. */
+enum class ThemeMode { SYSTEM, LIGHT, DARK }
+
 data class Settings(
     val gasAllowanceCents: Long = 3000L,
     val foodAllowanceCents: Long = 3000L,
@@ -669,6 +672,17 @@ data class Settings(
      * without touching a night already logged on it.
      */
     val enabledPlatforms: Set<Account> = Account.GIGS.toSet(),
+    /** Light, dark, or whatever the phone is doing. */
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    /**
+     * The paid tier. Stored here until billing is wired: the switch in Settings writes it, and the
+     * entitlement read below is the only place any screen asks whether an option is available.
+     */
+    val tier: Tier = Tier.FREE,
+    /** Features unlocked outright by a promo or a lifetime purchase, independent of [tier]. */
+    val unlockedFeatures: Set<ProFeature> = emptySet(),
+    /** When a trial ends, in epoch millis. 0 means there is no trial running. */
+    val trialEndsAtMillis: Long = 0L,
 ) {
     /** The scheduled start as minutes after midnight, whichever field is carrying it. */
     val startMinuteOfDay: Int
@@ -688,6 +702,10 @@ data class Settings(
     /** "6:00 PM – 11:00 PM", with the end on the next calendar day when it wraps. */
     val shiftWindowLabel: String
         get() = "${Dates.clockLabel(shiftStartTime)} – ${Dates.clockLabel(shiftEndTime)}"
+
+    /** What every gated surface reads instead of asking about purchases itself. */
+    val entitlements: Entitlements
+        get() = Entitlements(tier, unlockedFeatures, trialEndsAtMillis)
 }
 
 /**

@@ -31,12 +31,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -53,6 +55,7 @@ import com.steven.nightlybudget.reminders.Reminders
 import com.steven.nightlybudget.ui.BudgetApp
 import com.steven.nightlybudget.ui.BudgetViewModel
 import com.steven.nightlybudget.ui.theme.NightlyBudgetTheme
+import com.steven.nightlybudget.ui.theme.darkThemeFor
 import com.steven.nightlybudget.widget.NightTicker
 import com.steven.nightlybudget.widget.WidgetUpdater
 import java.io.File
@@ -126,13 +129,23 @@ class MainActivity : ComponentActivity() {
         readIntent(intent)
 
         setContent {
-            NightlyBudgetTheme {
-                val viewModel: BudgetViewModel = viewModel(
-                    factory = BudgetViewModel.factory(applicationContext),
-                )
-                val state by viewModel.state.collectAsStateWithLifecycle()
-                val saveError by viewModel.saveError.collectAsStateWithLifecycle()
+            val viewModel: BudgetViewModel = viewModel(
+                factory = BudgetViewModel.factory(applicationContext),
+            )
+            val state by viewModel.state.collectAsStateWithLifecycle()
+            val saveError by viewModel.saveError.collectAsStateWithLifecycle()
+            val dark = darkThemeFor(state.settings.themeMode)
+            // The system bar icons follow the app's palette, not the phone's: forcing light on a
+            // dark phone would otherwise leave white icons over paper. `enableEdgeToEdge` set the
+            // system default once; this keeps it true when the setting changes in-app.
+            SideEffect {
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !dark
+                    isAppearanceLightNavigationBars = !dark
+                }
+            }
 
+            NightlyBudgetTheme(darkTheme = dark) {
                 var recovery by remember { mutableStateOf(recoveryOffer) }
                 var unlocked by remember { mutableStateOf(false) }
                 var leftAt by remember { mutableStateOf(0L) }

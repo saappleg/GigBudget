@@ -60,7 +60,11 @@ android {
         }
         release {
             signingConfig = signingConfigs.findByName("release")
-            isMinifyEnabled = false
+            // A Play upload should not be a 37 MB unminified APK. R8 with the default optimize
+            // rules; the libraries this app uses (Compose, Haze, Glance, ML Kit) ship their own
+            // consumer rules, and the launch + screens are checked after shrinking.
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }

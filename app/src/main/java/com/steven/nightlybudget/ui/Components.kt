@@ -503,7 +503,10 @@ fun SecureBudgetField(
             )
         }
         if (supportingText != null) {
-            CompositionLocalProvider(LocalContentColor provides colours.onSurfaceVariant) {
+            // M3 paints supporting text with the error colour when the field is in error; this
+            // field is drawn by hand, so it has to say so itself.
+            val tone = if (isError) colours.error else colours.onSurfaceVariant
+            CompositionLocalProvider(LocalContentColor provides tone) {
                 Box(Modifier.padding(start = 16.dp, top = 4.dp)) { supportingText() }
             }
         }

@@ -1,5 +1,5 @@
 #!/bin/bash
-# The Android emulator links against libX11/libxcb even in -no-window mode.
+# CLOUD ONLY: the emulator links against libX11/libxcb even in -no-window mode.
 # This box has no root, so resolve the exact package paths from Ubuntu's
 # Packages index and unpack the .deb files into $HOME/tools/libs.
 set -uo pipefail

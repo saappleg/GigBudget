@@ -1,5 +1,6 @@
 #!/bin/bash
-# Provision a headless Android emulator on a Debian/Ubuntu cloud box with no root.
+# CLOUD ONLY: provisions a headless emulator on a Debian/Ubuntu box with no root.
+# Not needed on a machine that already has an Android SDK (see README).
 #
 #   bash scripts/android-emulator-setup.sh
 #
@@ -43,7 +44,7 @@ sdkmanager --install \
   "build-tools;36.0.0" "build-tools;35.0.0" "emulator" "$IMAGE" >/dev/null
 
 # ----------------------------------------------- emulator's X11 dependencies
-bash scripts/fix-emulator-libs.sh
+bash scripts/cloud/fix-emulator-libs.sh
 
 # ------------------------------------------------------------------ AVD
 mkdir -p "$ANDROID_AVD_HOME"

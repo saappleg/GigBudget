@@ -1,5 +1,5 @@
 #!/bin/bash
-# Headless emulator control for this VM.
+# Headless emulator control.
 #   bash scripts/emulator.sh start     boot the AVD in the background
 #   bash scripts/emulator.sh wait      block until Android reports boot_completed
 #   bash scripts/emulator.sh shot FILE screenshot to FILE (default .emu/screen.png)
@@ -9,6 +9,10 @@ cd "$(dirname "$0")/.." || exit 1
 . scripts/env.sh
 LOG=${LOG:-$HOME/emu.log}
 
+# One place for the launch flags, used by both the setsid and the nohup path.
+LAUNCH=(-avd "$AVD" -no-window -no-audio -no-snapshot -no-boot-anim
+        -gpu swiftshader_indirect -memory 2048 -cores 2 -partition-size 4096 -no-metrics)
+
 case "${1:-start}" in
   start)
     mkdir -p "$ANDROID_AVD_HOME"
@@ -16,15 +20,11 @@ case "${1:-start}" in
       echo "already running"
       exit 0
     fi
-    # setsid does not exist on macOS; plain nohup detaches there just as well.
+    # setsid exists on Linux, not on macOS; nohup alone detaches on both.
     if command -v setsid >/dev/null 2>&1; then
-      setsid nohup emulator -avd "$AVD" -no-window -no-audio -no-snapshot \
-        -no-boot-anim -gpu swiftshader_indirect -memory 2048 -cores 2 \
-        -partition-size 4096 -no-metrics > "$LOG" 2>&1 &
+      setsid nohup emulator "${LAUNCH[@]}" > "$LOG" 2>&1 &
     else
-      nohup emulator -avd "$AVD" -no-window -no-audio -no-snapshot \
-        -no-boot-anim -gpu swiftshader_indirect -memory 2048 -cores 2 \
-        -partition-size 4096 -no-metrics > "$LOG" 2>&1 &
+      nohup emulator "${LAUNCH[@]}" > "$LOG" 2>&1 &
     fi
     echo "starting $AVD (log: $LOG)"
     ;;

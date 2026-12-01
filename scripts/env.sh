@@ -56,3 +56,13 @@ else
   DEFAULT_AVD=gigbudget_36
 fi
 export AVD=${AVD:-$DEFAULT_AVD}
+
+# adb refuses to act when it can see more than one device, and a restarted adb
+# server can briefly list a stale emulator next to the live one. Pin the single
+# attached emulator so every script talks to the same one.
+if [ -z "${ANDROID_SERIAL:-}" ] && command -v adb >/dev/null 2>&1; then
+  only=$(adb devices 2>/dev/null | awk '$2 == "device" { print $1 }')
+  if [ -n "$only" ] && [ "$(printf '%s\n' "$only" | wc -l)" -eq 1 ]; then
+    export ANDROID_SERIAL=$only
+  fi
+fi

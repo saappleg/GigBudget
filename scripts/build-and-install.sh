@@ -4,8 +4,8 @@
 #   bash scripts/build-and-install.sh                      # assembleDebug + install + launch
 #   bash scripts/build-and-install.sh testDebugUnitTest    # extra Gradle tasks
 #
-# Assumes scripts/android-emulator-setup.sh has run and the AVD is booted
-# (bash scripts/emulator.sh start && bash scripts/emulator.sh wait).
+# For the full build + test + install + launch loop with kept evidence, use
+# scripts/verify.sh instead.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/env.sh
@@ -23,10 +23,12 @@ fi
 echo "built: $APK ($(du -h "$APK" | cut -f1))"
 
 adb wait-for-device
-adb install -r "$APK"
+# --no-streaming: the streaming path stalled for minutes on this emulator.
+adb install -r --no-streaming "$APK"
+adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS 2>/dev/null || true
 adb shell am force-stop "$PKG" || true
-adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 >/dev/null
-sleep 4
+adb shell am start -n "$PKG/.MainActivity" >/dev/null
+sleep 8
 
 bash scripts/emulator.sh shot .emu/app.png
 adb shell dumpsys window | grep -m1 mCurrentFocus || true

@@ -30,3 +30,6 @@ keystore/
 .emu/
 *.log
 *.hprof
+
+# Verification evidence (kept on disk, not in git)
+reports/

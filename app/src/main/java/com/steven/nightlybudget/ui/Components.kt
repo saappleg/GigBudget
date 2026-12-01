@@ -1,6 +1,5 @@
 package com.steven.nightlybudget.ui
 
-import android.content.ClipData
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
@@ -97,7 +96,6 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.ClipEntry
 
 fun LocalDate.toUtcMillis(): Long = atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
 
@@ -331,10 +329,6 @@ fun InlineLoading(
  * type size. The caller keeps the Material parameter names, so a field is readable at the call site.
  */
 @OptIn(ExperimentalMaterial3Api::class)
-/** The clipboard takes a ClipEntry now; this is the plain-text one every copy button posts. */
-internal fun textEntry(label: String, text: String): ClipEntry =
-    ClipEntry(ClipData.newPlainText(label, text))
-
 /** The label that sits above a field, in the form's own micro-label type. */
 @Composable
 private fun FieldLabel(label: @Composable (() -> Unit)) {
@@ -342,6 +336,34 @@ private fun FieldLabel(label: @Composable (() -> Unit)) {
     CompositionLocalProvider(LocalContentColor provides colours.onSurfaceVariant) {
         ProvideTextStyle(MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium)) {
             Box(Modifier.padding(start = 4.dp, bottom = 5.dp)) { label() }
+        }
+    }
+}
+
+/**
+ * Label above, field, supporting line below — the arrangement every field in the app shares.
+ * Supporting text keeps the type and the error colour Material's own text fields give it, so a
+ * hand-drawn field and an OutlinedTextField read the same.
+ */
+@Composable
+private fun FieldShell(
+    modifier: Modifier = Modifier,
+    label: @Composable (() -> Unit)? = null,
+    supportingText: @Composable (() -> Unit)? = null,
+    isError: Boolean = false,
+    content: @Composable () -> Unit,
+) {
+    val colours = MaterialTheme.colorScheme
+    Column(modifier = modifier.fillMaxWidth()) {
+        if (label != null) FieldLabel(label)
+        content()
+        if (supportingText != null) {
+            val tone = if (isError) colours.error else colours.onSurfaceVariant
+            CompositionLocalProvider(LocalContentColor provides tone) {
+                ProvideTextStyle(MaterialTheme.typography.bodySmall) {
+                    Box(Modifier.padding(start = 16.dp, top = 4.dp)) { supportingText() }
+                }
+            }
         }
     }
 }
@@ -373,8 +395,12 @@ fun BudgetField(
     val colours = MaterialTheme.colorScheme
     // The label above the box, rather than a floating label that jumps to the border as soon as a
     // digit is typed. Asked for in the field's own type so a form scans as a list of labelled values.
-    Column(modifier = modifier.fillMaxWidth()) {
-        if (label != null) FieldLabel(label)
+    FieldShell(
+        modifier = modifier,
+        label = label,
+        supportingText = supportingText,
+        isError = isError,
+    ) {
         OutlinedTextField(
             value = value,
             onValueChange = onValueChange,
@@ -414,7 +440,6 @@ fun BudgetField(
             },
             leadingIcon = leadingIcon,
             trailingIcon = trailingIcon,
-            supportingText = supportingText,
             isError = isError,
             singleLine = singleLine,
             maxLines = maxLines,
@@ -464,8 +489,12 @@ fun SecureBudgetField(
     val colours = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    Column(modifier = modifier.fillMaxWidth()) {
-        if (label != null) FieldLabel(label)
+    FieldShell(
+        modifier = modifier,
+        label = label,
+        supportingText = supportingText,
+        isError = isError,
+    ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -501,14 +530,6 @@ fun SecureBudgetField(
                 // never appear on screen, which is what the old masked field guaranteed.
                 textObfuscationMode = TextObfuscationMode.Hidden,
             )
-        }
-        if (supportingText != null) {
-            // M3 paints supporting text with the error colour when the field is in error; this
-            // field is drawn by hand, so it has to say so itself.
-            val tone = if (isError) colours.error else colours.onSurfaceVariant
-            CompositionLocalProvider(LocalContentColor provides tone) {
-                Box(Modifier.padding(start = 16.dp, top = 4.dp)) { supportingText() }
-            }
         }
     }
 }

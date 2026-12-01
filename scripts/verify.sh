@@ -38,8 +38,10 @@ print(f"{tests} tests, {failures} failures, {errors} errors, {skipped} skipped")
 raise SystemExit(1 if (failures or errors) else 0)
 PY
 
-APK=$(find app/build/outputs -type f -name '*.apk' -print -quit)
-[ -z "$APK" ] && { echo "no APK built" >&2; exit 1; }
+# The debug APK specifically: a release build in the same tree is unsigned and would fail to
+# install with INSTALL_PARSE_FAILED_NO_CERTIFICATES.
+APK=$(find app/build/outputs/apk/debug -type f -name '*.apk' -print -quit)
+[ -z "$APK" ] && { echo "no debug APK built" >&2; exit 1; }
 # Name the copy after the build so the right file is obvious in a folder of APKs.
 VERSION=$(grep -m1 'versionName = ' app/build.gradle.kts | sed 's/.*"\(.*\)".*/\1/')
 CODE=$(grep -m1 'versionCode = ' app/build.gradle.kts | tr -dc '0-9')

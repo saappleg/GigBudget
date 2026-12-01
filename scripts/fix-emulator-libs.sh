@@ -35,5 +35,4 @@ for p in $WANT; do
     && echo "OK   $p"
 done
 
-export LD_LIBRARY_PATH=$HOME/android-sdk/emulator/lib64:$LIBS/usr/lib/x86_64-linux-gnu:$LD_LIBRARY_PATH
-"$HOME"/android-sdk/emulator/emulator -version 2>&1 | head -3
+echo "X11 libraries ready in $LIBS"

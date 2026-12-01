@@ -1,0 +1,854 @@
+package com.steven.nightlybudget.domain
+
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+
+enum class Account(val label: String, val gig: Boolean = false) {
+    CASH("Cash"),
+    BANK("Bank"),
+    UBER("Uber", gig = true),
+    LYFT("Lyft", gig = true),
+    DOORDASH("DoorDash", gig = true),
+    SPARK("Walmart Spark", gig = true),
+    FLEX("Amazon Flex", gig = true),
+    ;
+
+    companion object {
+        /** Every earning app, in the order the app offers them wherever a driver picks one. */
+        val GIGS = listOf(UBER, LYFT, DOORDASH, SPARK, FLEX)
+
+        /** The app a piece of pasted screen text names, or null when it names none of them. */
+        fun fromText(text: String): Account? {
+            val lower = text.lowercase()
+            return when {
+                "lyft" in lower -> LYFT
+                "doordash" in lower || "door dash" in lower -> DOORDASH
+                "walmart" in lower || "spark" in lower -> SPARK
+                "amazon flex" in lower || ("amazon" in lower && "flex" in lower) -> FLEX
+                "uber" in lower -> UBER
+                else -> null
+            }
+        }
+    }
+}
+
+/** What a car cost was for. Tyres and insurance are the two that arrive without warning. */
+enum class CarCostKind(val label: String) {
+    REPAIR("Repair"),
+    TYRES("Tyres"),
+    SERVICE("Service"),
+    INSURANCE("Insurance"),
+    REGISTRATION("Registration"),
+    OTHER("Other"),
+}
+
+enum class Recurrence(val label: String) {
+    ONE_TIME("One time"),
+    DAILY("Daily"),
+    WEEKLY("Weekly"),
+    BIWEEKLY("Every 2 weeks"),
+    MONTHLY("Monthly"),
+    /** Registration, insurance, an inspection: the bills that wreck a week once or twice a year. */
+    QUARTERLY("Every 3 months"),
+    YEARLY("Yearly"),
+    SEMIMONTHLY("Twice a month"),
+}
+
+data class BudgetItem(
+    val id: String,
+    val name: String,
+    val amountCents: Long,
+    /** Payment date (yyyy-MM-dd). Null marks an open goal that does not affect the nightly target. */
+    val dueDate: String? = null,
+    val recurrence: Recurrence = Recurrence.ONE_TIME,
+    /** Virtual envelope for the current occurrence. Never subtracted from real balances. */
+    val setAsideCents: Long = 0L,
+    /**
+     * Money already handed over for the payment due now, in cents. A $450 rent paid $200 on the 1st
+     * and the rest on the 3rd is one bill part paid, not two bills: what is left is what the nightly
+     * number spreads and what the cash flow expects to leave, and the payment is finished when this
+     * reaches [currentAmountCents].
+     */
+    val paidTowardCents: Long = 0L,
+    val closed: Boolean = false,
+    val lastPaidDate: String? = null,
+    /** The whole amount is earned on this one night instead of spread. Null means spread. */
+    val pinnedNight: String? = null,
+    /** Days after [dueDate] the bill can still be paid before it counts as late. */
+    val graceDays: Int = 0,
+    /** The last date a repeat may land on (yyyy-MM-dd). Null means it never stops on a date. */
+    val repeatUntil: String? = null,
+    /** How many payments in total, counting the one that is due now. Null means no count limit. */
+    val repeatCount: Int? = null,
+    /** How many of [repeatCount] have already been paid, so a count limit knows when it is spent. */
+    val repeatPaid: Int = 0,
+    /**
+     * The time of day the payment actually leaves (HH:mm). Null means the whole day is the due date,
+     * which is how every bill behaved before times existed.
+     */
+    val dueTime: String? = null,
+    /** Held back from the nightly target without being deleted, for a suspended service. */
+    val paused: Boolean = false,
+    /** A one-off amount for the payment due now; the run keeps [amountCents] after it is paid. */
+    val onceAmountCents: Long? = null,
+    /**
+     * Starts funding tonight even when the payment is more than a week out. A big bill is otherwise
+     * held back until its own week, so one night never has to carry it; this says the driver would
+     * rather spread it from now on, and it then divides over every night until it is due.
+     */
+    val countNow: Boolean = false,
+    /**
+     * The account this bill is paid from. Null means it has not been said, so the money is read as a
+     * single pot. Naming it is what lets the cash-flow reading warn before that account dips, which a
+     * total across all four accounts cannot see.
+     */
+    val payingAccount: Account? = null,
+) {
+    /** The amount this particular payment asks for: the one-off amount, or the bill's own. */
+    val currentAmountCents: Long get() = onceAmountCents?.coerceAtLeast(0L) ?: amountCents
+    /** What is still owed on the payment due now, after anything already paid toward it. */
+    val amountDueCents: Long get() = (currentAmountCents - paidTowardCents).coerceAtLeast(0L)
+    /** True when part of the payment due now has already left an account. */
+    val partPaid: Boolean get() = paidTowardCents > 0L
+    val remainingCents: Long get() = (amountDueCents - setAsideCents).coerceAtLeast(0L)
+    /**
+     * Nothing left to reserve. A part-paid bill whose amount was edited down to what was paid has
+     * nothing left owed and counts as covered, so it can still be settled instead of sticking.
+     */
+    val funded: Boolean get() = remainingCents == 0L && (amountDueCents > 0L || partPaid)
+    val due: LocalDate? get() = Dates.parse(dueDate)
+    val dueClock: LocalTime? get() = Dates.parseTime(dueTime)
+    /** The exact moment the payment leaves, or null when only the day is known. */
+    val dueAt: LocalDateTime? get() = due?.atTime(dueClock ?: LocalTime.MAX)
+    val pinned: LocalDate? get() = Dates.parse(pinnedNight)
+    /** The last day the bill can be paid once its grace period is counted. */
+    val graceUntil: LocalDate? get() = due?.plusDays(graceDays.coerceAtLeast(0).toLong())
+    val progress: Float get() = Money.percent(setAsideCents, amountDueCents)
+    /** "Sat, Nov 22 at 9:30 PM", or just the day when no time was set. */
+    val dueLabel: String
+        get() {
+            val day = due?.let { Dates.short(it) } ?: "no due date"
+            val clock = dueClock ?: return day
+            return "$day at ${Dates.clockLabel(clock)}"
+        }
+
+    /**
+     * When this payment became late. A 9:30 PM car payment is not late at one in the morning, which is
+     * what a date-only due date would claim.
+     */
+    fun lateSince(now: LocalDateTime): LocalDateTime? {
+        val at = dueAt ?: return null
+        return if (at.isBefore(now)) at else null
+    }
+}
+
+/**
+ * One fare typed by hand, with the clock time it was earned. A night is still stored as totals — this
+ * is the detail behind them, and it is what lets the app say which hours of the night actually paid.
+ * [atMinute] is minutes after midnight, or -1 when the driver did not record a time.
+ */
+data class FareEntry(
+    val id: String,
+    val atMinute: Int = -1,
+    val platform: Account = Account.UBER,
+    val cents: Long = 0L,
+    val tipCents: Long = 0L,
+) {
+    val time: LocalTime? get() = if (atMinute in 0..1439) LocalTime.of(atMinute / 60, atMinute % 60) else null
+    val totalCents: Long get() = cents + tipCents
+}
+
+/** One labelled cost on a night: a toll, parking, a car wash — or a meal logged on its own. */
+data class NightCost(
+    val label: String,
+    val cents: Long,
+    /**
+     * The account the money came out of. Null is the night's one other account, which is how a cost
+     * typed into the shift dialog is charged; a spend logged as it happened names its own, so a toll
+     * paid in cash and a phone top-up from the bank never get charged to each other's account.
+     */
+    val account: Account? = null,
+)
+
+/**
+ * A ride the passenger paid in cash.
+ *
+ * Uber never moves this money into the platform balance: the passenger hands it over, and Uber's cut
+ * comes out of the balance instead — which is why a cash ride can leave the Uber balance negative
+ * until card trips pay it back.
+ *
+ * Three figures, because the phone shows three: [fareCents] is what Uber charged the passenger,
+ * [cashCents] is what was handed over (the fare plus any tip), and [uberCents] is what Uber says the
+ * trip earned. A $12.95 fare paid with $13.00 and credited at $7.07 is a $0.05 tip in the hand and a
+ * $5.88 cut out of the balance — the tip is not commissionable, so it is not part of the cut.
+ */
+data class CashRide(
+    val id: String,
+    /** What Uber charged the passenger, before any tip. */
+    val fareCents: Long = 0L,
+    /** What the passenger actually handed over, tip included. */
+    val cashCents: Long,
+    /**
+     * What Uber says the trip earned the driver, after its cut — or 0 when only the money in the
+     * hand was logged. Uber takes its cut out of the next payout instead, so nothing is owed here.
+     */
+    val uberCents: Long = 0L,
+) {
+    /** Logged as the cash alone: the hand was recorded and Uber's side is left to the payout. */
+    val cashOnly: Boolean get() = uberCents <= 0L
+
+    /** The fare, or the cash on a ride logged before fares were kept separate. */
+    val passengerFareCents: Long get() = if (fareCents > 0L) fareCents else cashCents
+
+    /** What the hand held beyond the fare. A passenger who pays short is no tip, not a negative one. */
+    val tipCents: Long get() = if (cashOnly) 0L else (cashCents - passengerFareCents).coerceAtLeast(0L)
+
+    /**
+     * What Uber takes out of the platform balance: its own cut of the fare, and never the tip. A
+     * cash-only ride takes nothing — Uber subtracts it from a later payout, which is why logging
+     * just the cash in the hand keeps the balances balanced on its own.
+     */
+    val feeCents: Long get() = if (cashOnly) 0L else (passengerFareCents - uberCents).coerceAtLeast(0L)
+
+    /** What the ride paid the driver: the earnings Uber shows plus the tip, or simply the hand. */
+    val earnedCents: Long get() = if (cashOnly) cashCents else uberCents + tipCents
+}
+
+/**
+ * Something the driver is building toward rather than something owed. A goal never goes late and
+ * never joins the nightly target: it is read from the nights worked since it was started, so the
+ * progress is what actually happened rather than what was hoped for.
+ */
+data class Goal(
+    val id: String,
+    val name: String,
+    val targetCents: Long,
+    /** The day it should be reached (yyyy-MM-dd). Null means no date in mind. */
+    val byDate: String? = null,
+    /** The night the count starts from (yyyy-MM-dd), so progress is only the work since then. */
+    val startedOn: String = "",
+    /**
+     * Spread the rest of this goal over the nights before its date and add it to the nightly number,
+     * like a bill that can never be late. Off by default: a goal is a want, not an obligation.
+     */
+    val countInTarget: Boolean = false,
+    /** The day it was finished or used up (yyyy-MM-dd). Null while it is still being built. */
+    val closedOn: String? = null,
+) {
+    val due: LocalDate? get() = Dates.parse(byDate)
+    val closed: Boolean get() = closedOn != null
+}
+
+data class Shift(
+    val id: String,
+    /** The night the shift started, which may differ from the calendar day it ended. */
+    val date: String,
+    val uberCents: Long = 0L,
+    val lyftCents: Long = 0L,
+    /** Tips from each platform, kept apart so the split and the tip total both stay exact. */
+    val uberTipsCents: Long = 0L,
+    val lyftTipsCents: Long = 0L,
+    /**
+     * Earnings and tips for the apps beyond Uber and Lyft, keyed by their account. Those two keep
+     * their own fields because every saved night already has them; this map is what lets DoorDash,
+     * Walmart Spark and Amazon Flex join a night without a new field for every app.
+     */
+    val gigCents: Map<Account, Long> = emptyMap(),
+    val gigTipsCents: Map<Account, Long> = emptyMap(),
+    val gasCents: Long = 0L,
+    val foodCents: Long = 0L,
+    /**
+     * Tolls, parking and anything else the night cost that is neither fuel nor food. One field rather
+     * than three: a driver types it once from the receipt and it lands on the night it belongs to.
+     */
+    val otherCents: Long = 0L,
+    val gasAccount: Account = Account.LYFT,
+    val foodAccount: Account = Account.BANK,
+    /**
+     * Meals logged one at a time, each with the account it was paid from. A dinner off the bank and
+     * a coffee from cash used to share one account field, so the second meal left the first one's
+     * balance while the screen named the account the driver picked.
+     */
+    val foodItems: List<NightCost> = emptyList(),
+    val otherAccount: Account = Account.BANK,
+    val note: String = "",
+    /** Miles driven on the night, in tenths of a mile. 0 when the driver did not record it. */
+    val milesTenths: Int = 0,
+    /**
+     * Minutes actually worked, as the shift timer counted them (breaks already removed). 0 when the
+     * driver did not record it, which is how every night saved before this field existed reads.
+     */
+    val minutes: Int = 0,
+    /**
+     * Minutes after midnight the night started, or -1 when the driver did not record it. With
+     * [minutes] this gives the window the night ran in, which is what makes "which hours pay" a
+     * reading rather than a guess.
+     */
+    val startMinute: Int = -1,
+    /** Fares typed one at a time, each with the time it was earned. Detail behind the totals. */
+    val fares: List<FareEntry> = emptyList(),
+    /** The other costs itemised, when the driver listed them instead of typing one figure. */
+    val otherItems: List<NightCost> = emptyList(),
+    /** Rides the passenger paid in cash: the money went into a pocket, Uber's cut into a hole. */
+    val cashRides: List<CashRide> = emptyList(),
+    /**
+     * The odometer the night ended on, in tenths of a mile. 0 when the driver did not read the dash.
+     * With the previous reading it is the only honest way to know how far the night actually went;
+     * [milesTenths] is what was measured (or typed) and stays the figure every reading uses.
+     */
+    val odometerTenths: Int = 0,
+    /** Tips handed over in person, which never reach a platform balance. */
+    val cashTipsCents: Long = 0L,
+    /** A correction to what a platform paid, positive or negative, kept on the night it was made. */
+    val adjustmentCents: Long = 0L,
+    /** What the adjustment was for, so a negative number is never a mystery later. */
+    val adjustmentNote: String = "",
+) {
+    /** What one app put on the night, whichever app it is. */
+    fun earningsFor(platform: Account): Long = when (platform) {
+        Account.UBER -> uberCents
+        Account.LYFT -> lyftCents
+        else -> gigCents[platform] ?: 0L
+    }
+
+    /** What one app's tips came to, kept apart from its fares. */
+    fun tipsFor(platform: Account): Long = when (platform) {
+        Account.UBER -> uberTipsCents
+        Account.LYFT -> lyftTipsCents
+        else -> gigTipsCents[platform] ?: 0L
+    }
+
+    val tipsCents: Long get() = Account.GIGS.sumOf { tipsFor(it) } + cashTipsCents
+    /**
+     * Everything the night brought in. Cash tips never reach a platform balance, and an adjustment can
+     * be negative, so both are part of what the night paid rather than a separate running total.
+     */
+    val earningsCents: Long
+        get() = Account.GIGS.sumOf { earningsFor(it) + tipsFor(it) } +
+            cashTipsCents + cashRideCents + adjustmentCents
+    val expensesCents: Long get() = gasCents + foodCents + otherCents
+
+    /**
+     * The night's food money split by the account it came out of. Each meal logged on its own names
+     * its own account; a figure typed into the shift dialog is the single [foodAccount]. Whatever
+     * the itemised meals do not account for still comes from [foodAccount], so an older night, or
+     * one edited with the whole figure in the form, charges exactly once.
+     */
+    val foodCharges: List<Pair<Account, Long>>
+        get() {
+            val claimed = foodItems
+                .filter { it.cents > 0L }
+                .map { (it.account ?: foodAccount) to it.cents }
+            val rest = (foodCents - claimed.sumOf { it.second }).coerceAtLeast(0L)
+            return if (rest > 0L) claimed + (foodAccount to rest) else claimed
+        }
+
+    /** What the cash rides earned the driver, which counts toward the night like any other fare. */
+    val cashRideCents: Long get() = cashRides.sumOf { it.earnedCents }
+
+    /** Tips handed over with those rides, which are cash and never a platform balance. */
+    val cashRideTipCents: Long get() = cashRides.sumOf { it.tipCents }
+
+    /** What the passengers handed over, which never touched a platform balance. */
+    val cashCollectedCents: Long get() = cashRides.sumOf { it.cashCents }
+
+    /** What Uber takes out of the balance for those rides — the reason it can read negative. */
+    val cashRideFeeCents: Long get() = cashRides.sumOf { it.feeCents }
+
+    /**
+     * A row that holds costs and nothing driven: a meal logged on its own, before that night's
+     * earnings were written. Every night count in the app reads takings, so a row like this is
+     * never a night worked — but its cost is still real, and stays on the week.
+     */
+    val costOnly: Boolean
+        get() = earningsCents == 0L && minutes == 0 && milesTenths == 0 && fares.isEmpty()
+
+    /** What the night actually paid per worked hour, or 0 when no hours were recorded. */
+    val perHourCents: Long get() = if (minutes <= 0) 0L else earningsCents * 60L / minutes
+
+    /** The clock time the night started, or null when it was not recorded. */
+    val startClock: LocalTime?
+        get() = if (startMinute in 0..1439) LocalTime.of(startMinute / 60, startMinute % 60) else null
+
+    /** Minutes after midnight the night ended, or -1 when either end of the window is unknown. */
+    val endMinute: Int
+        get() = if (startMinute !in 0..1439 || minutes <= 0) -1 else (startMinute + minutes) % 1_440
+
+    /** "9:10 PM – 2:40 AM", or null when the night has no window. */
+    val windowLabel: String?
+        get() {
+            val start = startClock ?: return null
+            if (minutes <= 0) return Dates.clockLabel(start)
+            val end = LocalTime.of(endMinute / 60, endMinute % 60)
+            return "${Dates.clockLabel(start)} – ${Dates.clockLabel(end)}"
+        }
+
+    /**
+     * The other costs as rows. A night logged before costs were itemised still shows its one figure,
+     * labelled the way the dialog labels it, so nothing is hidden behind an empty list.
+     */
+    val otherDetail: List<NightCost>
+        get() = when {
+            otherItems.isNotEmpty() -> otherItems
+            otherCents > 0L -> listOf(NightCost("Tolls & parking", otherCents))
+            else -> emptyList()
+        }
+
+    /** Fares that carry a clock time, which is what the hour-of-night reading needs. */
+    val timedFares: List<FareEntry> get() = fares.filter { it.atMinute in 0..1439 }
+}
+
+/**
+ * One trip to the pump: what went in, what it cost and, if the driver wrote it down, the odometer.
+ * This is a plain log. The app never assumes the tank was filled to the top, so it derives no
+ * miles-per-gallon or cost-per-mile: only the receipt's own numbers are kept.
+ */
+data class FillUp(
+    val id: String,
+    val date: String,
+    /** Odometer after filling, in tenths of a mile. 0 when the driver did not record it. */
+    val odometerTenths: Int = 0,
+    /** Gallons that went in, in thousandths, so 8.312 gal is 8312. */
+    val gallonsThousandths: Int,
+    val costCents: Long,
+    val account: Account = Account.BANK,
+    /**
+     * The driver filled the tank to the top. Only two of these, with odometers, make a real
+     * miles-per-gallon reading: anything else would be a guess, which is why it is off by default.
+     */
+    val fullTank: Boolean = false,
+) {
+    val pricePerGallonCents: Long
+        get() = if (gallonsThousandths <= 0) 0L else costCents * 1000 / gallonsThousandths
+}
+
+/**
+ * One thing the car needed: a repair, a set of tyres, the insurance renewal. Kept as a dated row
+ * rather than folded into one yearly estimate, so the per-mile cost of the car can be measured
+ * instead of assumed.
+ */
+data class CarCost(
+    val id: String,
+    val date: String,
+    val label: String,
+    val cents: Long,
+    val kind: CarCostKind = CarCostKind.OTHER,
+) {
+    val day: LocalDate? get() = Dates.parse(date)
+}
+
+/**
+ * One platform payout as it actually landed in an account. Fares are what the app recorded; this is
+ * what the platform sent, which is the only way the two can be checked against each other.
+ */
+data class Payout(
+    val id: String,
+    val date: String,
+    val platform: Account = Account.UBER,
+    val cents: Long = 0L,
+) {
+    val day: LocalDate? get() = Dates.parse(date)
+    val valid: Boolean get() = cents > 0L && platform.gig
+}
+
+/**
+ * One offer as it appeared on the phone: money, distance, the time it eats and the pickup leg.
+ * Whether it was taken or declined is the training data behind the offer floor.
+ */
+data class Offer(
+    val id: String,
+    val date: String,
+    /** The platform that sent it. Offers only ever come from Uber or Lyft. */
+    val platform: Account = Account.UBER,
+    val payoutCents: Long = 0L,
+    /** Trip distance in tenths of a mile (7.4 mi is 74), so nothing is stored as a float. */
+    val milesTenths: Int = 0,
+    /** Accept-to-drop-off minutes, with the pickup leg included. */
+    val minutes: Int = 0,
+    val pickupMinutes: Int = 0,
+    val accepted: Boolean = false,
+    /**
+     * Miles driven back empty after the drop-off, in tenths. A long trip that ends far from where the
+     * driver works is only worth what it pays over this leg too, and the ping never shows it.
+     */
+    val returnMilesTenths: Int = 0,
+    /** Minutes that empty drive back cost. 0 when the driver did not record it. */
+    val returnMinutes: Int = 0,
+) {
+    val perMileCents: Long get() = if (milesTenths <= 0) 0L else payoutCents * 10L / milesTenths
+    val perHourCents: Long get() = if (minutes <= 0) 0L else payoutCents * 60L / minutes
+
+    /** True when the driver recorded a drive back that no fare covers. */
+    val hasReturnLeg: Boolean get() = returnMilesTenths > 0 || returnMinutes > 0
+
+    /** Every mile the offer really costs: the trip and the empty leg after it. */
+    val totalMilesTenths: Int get() = milesTenths + returnMilesTenths
+
+    /** What the payout came to over every mile driven, which is what the trip actually paid. */
+    val realPerMileCents: Long
+        get() = if (totalMilesTenths <= 0) 0L else payoutCents * 10L / totalMilesTenths
+
+    /** What the payout came to over every minute spent, the drive back included. */
+    val realPerHourCents: Long
+        get() = if (minutes + returnMinutes <= 0) 0L else payoutCents * 60L / (minutes + returnMinutes)
+
+    val valid: Boolean
+        get() = payoutCents > 0L && milesTenths > 0 && minutes > 0 && pickupMinutes in 0..minutes &&
+            returnMilesTenths >= 0 && returnMinutes >= 0
+}
+
+/**
+ * One Spark or Flex block as it was offered and as it actually went.
+ *
+ * A delivery block is not a ride: the app quotes a pay figure and a time before the driver takes it,
+ * and both can be wrong by the end — the store takes longer than it said, or the pay comes in above
+ * the original offer. [estimatedMinutes] is the app's own estimate, [actualMinutes] is what the block
+ * really took, and [originalOfferCents] is what the offer was before any adjustment. Keeping all
+ * four is the only way to read the rate the driver actually earned instead of the one the screen
+ * promised.
+ */
+data class GigBlock(
+    val id: String,
+    val date: String,
+    val platform: Account = Account.SPARK,
+    /** The pay on the first offer, before Walmart or Amazon raised it. 0 when it was not recorded. */
+    val originalOfferCents: Long = 0L,
+    /** What the block is going to pay — the figure the driver accepted. */
+    val payoutCents: Long = 0L,
+    /** The time the offer said the block would take. */
+    val estimatedMinutes: Int = 0,
+    /** The time it actually took. 0 until the driver comes back and enters it. */
+    val actualMinutes: Int = 0,
+) {
+    val day: java.time.LocalDate? get() = Dates.parse(date)
+
+    val valid: Boolean
+        get() = payoutCents > 0L && estimatedMinutes in 1..1_440 &&
+            actualMinutes in 0..1_440 && originalOfferCents >= 0L &&
+            (platform == Account.SPARK || platform == Account.FLEX)
+
+    /** True once the real time is in, which is when the actual rate means anything. */
+    val completed: Boolean get() = actualMinutes > 0
+
+    /** What the offer's estimate came to per hour. */
+    val quotedPerHourCents: Long
+        get() = if (estimatedMinutes <= 0) 0L else payoutCents * 60L / estimatedMinutes
+
+    /** What the original offer would have paid per hour on the same estimate. */
+    val originalPerHourCents: Long
+        get() = if (estimatedMinutes <= 0 || originalOfferCents <= 0L) 0L
+        else originalOfferCents * 60L / estimatedMinutes
+
+    /** What the block really paid per hour, and 0 until the real time is entered. */
+    val actualPerHourCents: Long
+        get() = if (!completed) 0L else payoutCents * 60L / actualMinutes
+
+    /** Actual minus quoted: negative is the part the estimate overstated. */
+    val gapPerHourCents: Long
+        get() = if (!completed) 0L else actualPerHourCents - quotedPerHourCents
+
+    /** How much pay came on top of the original offer. */
+    val raisedCents: Long
+        get() = if (originalOfferCents <= 0L) 0L else payoutCents - originalOfferCents
+
+    /** Minutes the block ran past the app's estimate; negative when it finished early. */
+    val minutesOverEstimate: Int
+        get() = if (!completed) 0 else actualMinutes - estimatedMinutes
+}
+
+data class Settings(
+    val gasAllowanceCents: Long = 3000L,
+    val foodAllowanceCents: Long = 3000L,
+    /** How long a typical night runs. The coach reads a nightly target as an hourly floor. */
+    val shiftMinutes: Int = 300,
+    /** The hour a typical shift starts, used for the live pace through the shift. */
+    val shiftStartHour: Int = 18,
+    /**
+     * Minutes after midnight the usual shift starts. -1 means the older whole-hour [shiftStartHour]
+     * is still the answer, so a budget saved before minute-precision existed reads the same. The UI
+     * writes this for any time of day, including a shift that starts after noon or before dawn.
+     */
+    val shiftStartMinuteOfDay: Int = -1,
+    val drivingDays: Set<DayOfWeek> = setOf(
+        DayOfWeek.MONDAY,
+        DayOfWeek.TUESDAY,
+        DayOfWeek.WEDNESDAY,
+        DayOfWeek.THURSDAY,
+        DayOfWeek.FRIDAY,
+        DayOfWeek.SATURDAY,
+    ),
+    /** A shift logged before this hour belongs to the previous day. */
+    val nightCutoffHour: Int = 4,
+    /**
+     * The weekday each platform pays out, which is also when a driver's week starts. The weekly
+     * summary and the history charts are aligned to this day, not to Monday.
+     */
+    val payoutDay: DayOfWeek = DayOfWeek.MONDAY,
+    /** Nightly reminder notification. */
+    val remindersEnabled: Boolean = true,
+    /** False until first-run setup has been completed on this device. */
+    val onboarded: Boolean = false,
+    /**
+     * The offer floor: the numbers an offer has to clear before it is worth taking. The coach
+     * recommends them, the driver applies them, and every logged offer is checked against them.
+     */
+    val autoAcceptEnabled: Boolean = false,
+    val minPerMileCents: Long = 120L,
+    val minPerHourCents: Long = 2200L,
+    val maxPickupMinutes: Int = 8,
+    /** The lowest share of offers the coach may accept when it searches for a better floor. */
+    val minAcceptancePercent: Int = 60,
+    /**
+     * A second notification inside the shift, sent only when the night is behind pace. The evening
+     * reminder says what to earn; this one says what is left and what the rest of the night needs.
+     */
+    val paceAlertEnabled: Boolean = false,
+    val paceAlertHour: Int = 21,
+    /** The ongoing "tonight's floor" notification, more reliable than a widget while driving. */
+    val liveNotificationEnabled: Boolean = true,
+    /** The last time balances were checked against reality, in epoch millis. 0 means never. */
+    val lastReconciledMillis: Long = 0L,
+    /** Require the phone's own lock before the budget is shown. */
+    val securityLockEnabled: Boolean = false,
+    /**
+     * Envelope bookkeeping: reserving money for a bill before it is paid, and holding Mark paid
+     * until the bill is fully funded. Off by default, because the nightly number works without it;
+     * the reserved amounts stay in the document, so turning it on later brings them back.
+     */
+    val setAsideEnabled: Boolean = false,
+    /**
+     * Hold platform money back until a payout actually lands. Off by default: with it off, a logged
+     * fare raises the money on hand immediately, which is how the app has always read.
+     */
+    val pendingEnabled: Boolean = false,
+    /**
+     * Minutes the app may sit in the background before the lock gate comes back. 0 locks the moment
+     * the app is left, which is what the gate did before this setting existed.
+     */
+    val autoLockMinutes: Int = 0,
+    /**
+     * The car is electric, so a mile is priced from the charger rather than the pump. Off by default:
+     * every night logged before this setting existed was a gas night.
+     */
+    val electricVehicle: Boolean = false,
+    /** What a kilowatt-hour costs at the charger, in cents. 0 leaves the per-mile figure blank. */
+    val kwhRateCents: Long = 0L,
+    /** Efficiency in tenths of a mile per kWh, so 3.4 mi/kWh is 34. */
+    val milesPerKwhTenths: Int = 30,
+    /**
+     * A rental car's included miles for one pay week, in tenths of a mile. 0 means no rental, which
+     * is why nothing is shown until the driver enters it.
+     */
+    val rentalMilesTenths: Int = 0,
+    /** What each mile beyond the allowance costs, in cents. 0 means the overage is not priced. */
+    val rentalOverageCents: Long = 0L,
+    /**
+     * What the car costs in a year beyond fuel — maintenance, tyres, insurance, washes — and the miles
+     * it covers in that year. Together they price a mile of wear, which is what a night really costs.
+     */
+    val carYearlyCents: Long = 0L,
+    val carYearlyMilesTenths: Int = 0,
+    /**
+     * What an hour of the night is worth to the driver, in cents. 0 leaves the night ungraded. It is
+     * kept apart from [minPerHourCents], which is the floor for taking an offer: this one grades a
+     * night already worked, so a week with small bills cannot read as a good week at any rate.
+     */
+    val nightFloorCents: Long = 0L,
+    /**
+     * The share of earnings held back for tax, as a percentage. 0 leaves the envelope off, which is
+     * how the app reads until the driver says otherwise; it is the driver's own rate, never a bracket
+     * the app guessed at.
+     */
+    val taxPercent: Int = 0,
+    /**
+     * The gig apps this driver actually works. Every app starts on, so a budget saved before
+     * this setting existed keeps reading the same; cash and the bank are always shown because
+     * they are where the money sits, not jobs. Switching an app off hides it from the pickers
+     * without touching a night already logged on it.
+     */
+    val enabledPlatforms: Set<Account> = Account.GIGS.toSet(),
+) {
+    /** The scheduled start as minutes after midnight, whichever field is carrying it. */
+    val startMinuteOfDay: Int
+        get() = if (shiftStartMinuteOfDay in 0..1_439) shiftStartMinuteOfDay
+        else shiftStartHour.coerceIn(0, 23) * 60
+
+    val shiftStartTime: LocalTime
+        get() = LocalTime.of(startMinuteOfDay / 60, startMinuteOfDay % 60)
+
+    /** The scheduled end, wrapping past midnight for an evening shift. */
+    val shiftEndMinuteOfDay: Int
+        get() = (startMinuteOfDay + shiftMinutes.coerceIn(60, 720)) % 1_440
+
+    val shiftEndTime: LocalTime
+        get() = LocalTime.of(shiftEndMinuteOfDay / 60, shiftEndMinuteOfDay % 60)
+
+    /** "6:00 PM – 11:00 PM", with the end on the next calendar day when it wraps. */
+    val shiftWindowLabel: String
+        get() = "${Dates.clockLabel(shiftStartTime)} – ${Dates.clockLabel(shiftEndTime)}"
+}
+
+/**
+ * A platform quest or bonus: a number of rides for a fixed bonus. It is tracked, not guessed at —
+ * the driver enters the offer as the app shows it, and the bonus per remaining ride is what makes
+ * an otherwise thin offer worth taking.
+ */
+data class Quest(
+    val id: String,
+    val title: String,
+    val platform: Account = Account.UBER,
+    val ridesTarget: Int,
+    val ridesDone: Int = 0,
+    val bonusCents: Long = 0L,
+    val expires: String? = null,
+) {
+    val remainingRides: Int get() = (ridesTarget - ridesDone).coerceAtLeast(0)
+    val done: Boolean get() = remainingRides == 0 && ridesTarget > 0
+    val perRideBonusCents: Long get() = if (remainingRides > 0) bonusCents / remainingRides else 0L
+    val due: LocalDate? get() = Dates.parse(expires)
+}
+
+/** One recorded change to real account balances. Positive values are credits, negative values debits. */
+data class MoneyActivity(
+    val id: String,
+    val recordedAtMillis: Long,
+    val description: String,
+    val changes: Map<Account, Long>,
+    /** The bill this movement belongs to, so a bill can show its own payment history. */
+    val itemId: String? = null,
+)
+
+data class AppState(
+    val balances: Map<Account, Long> = emptyMap(),
+    val items: List<BudgetItem> = emptyList(),
+    val shifts: List<Shift> = emptyList(),
+    val offers: List<Offer> = emptyList(),
+    /** Spark and Flex blocks, with the app's quote and the time the block really took. */
+    val blocks: List<GigBlock> = emptyList(),
+    val fillUps: List<FillUp> = emptyList(),
+    val skipped: Set<String> = emptySet(),
+    val settings: Settings = Settings(),
+    val activity: List<MoneyActivity> = emptyList(),
+    val quests: List<Quest> = emptyList(),
+    /** What the driver is building toward, kept apart from the bills that are owed. */
+    val goals: List<Goal> = emptyList(),
+    /** What the car has actually cost: repairs, tyres, insurance, the items a yearly figure hides. */
+    val carCosts: List<CarCost> = emptyList(),
+    /** Platform payouts as they landed, so the nights can be checked against what was sent. */
+    val payouts: List<Payout> = emptyList(),
+    /**
+     * Platform money earned but not paid out yet, per account. Only counted when pending money is
+     * switched on, and only ever cleared by marking a payout as landed.
+     */
+    val pending: Map<Account, Long> = emptyMap(),
+    /** Epoch millis the current shift started at, or null when no shift is running. */
+    val activeShiftStartedAt: Long? = null,
+    /**
+     * How long the running shift was started for, in minutes. 0 falls back to the Settings figure, so
+     * a night the clock has not started keeps reading the plan. It is the timer's own length: a
+     * driver who starts a six-hour night is not promised twelve hours of earning.
+     */
+    val activeShiftMinutes: Int = 0,
+    /** Epoch millis the break in progress began at, or null when the clock is running. */
+    val activeBreakStartedAt: Long? = null,
+    /** Break time already banked during this shift, so paused minutes never count as hours. */
+    val activeBreakMillis: Long = 0L,
+    /**
+     * Minutes the last finished shift ran, kept until the night is logged. Ending the clock used to
+     * throw the hours away, so "End shift" then "Log shift" arrived with no hours to prefill.
+     */
+    val lastShiftMinutes: Int = 0,
+    /** When the last finished shift started, so its window survives "End shift" too. */
+    val lastShiftStartedAtMillis: Long = 0L,
+    /**
+     * Dates the driver chose to drive even though they are not usual nights. The weekly pattern is
+     * the plan; this is the week as it actually happened, one date at a time.
+     */
+    val drivenAnyway: Set<String> = emptySet(),
+    /**
+     * Dates the driver planned off in advance. They are not nights, and unlike a bad night they are
+     * not a debt: a week that was meant to be off carries nothing into the one after it.
+     */
+    val timeOff: Set<String> = emptySet(),
+) {
+    fun balance(account: Account): Long = balances[account] ?: 0L
+    fun totalBalance(): Long = Account.entries.sumOf { balance(it) }
+
+    /** The earning apps turned on, in the app's fixed order. */
+    fun platforms(): List<Account> = Account.GIGS.filter { it in settings.enabledPlatforms }
+
+    /** Cash and bank, then each gig app the driver uses, in the order every picker shows them. */
+    fun visibleAccounts(): List<Account> = listOf(Account.CASH, Account.BANK) + platforms()
+    fun pendingBalance(account: Account): Long = pending[account] ?: 0L
+    /** Platform money that has been earned but has not landed yet. Inert unless switched on. */
+    fun pendingTotal(): Long =
+        if (!settings.pendingEnabled) 0L else Account.entries.sumOf { pendingBalance(it) }
+    /** Envelopes only count while set-aside is on; off, they are inert bookkeeping. */
+    fun reservedForItems(): Long =
+        if (!settings.setAsideEnabled) 0L
+        else items.filter { !it.closed && !it.paused }.sumOf { it.setAsideCents }
+
+    fun unassigned(): Long =
+        (totalBalance() - pendingTotal() - reservedForItems()).coerceAtLeast(0L)
+
+    /**
+     * What a bill still has to earn: what is owed on the payment due now, less anything reserved for
+     * it. Off, an old envelope never shrinks the bill — but money already paid toward it always does.
+     */
+    fun remainingFor(item: BudgetItem): Long =
+        if (!settings.setAsideEnabled) item.amountDueCents else item.remainingCents
+
+    /**
+     * Everything the week still has to earn: what is owed on every open payment, after whatever has
+     * been paid toward it and any money reserved for it. It is the figure the balances screen shows
+     * beside the money, so a cost that has already been paid is not still being asked for.
+     */
+    fun neededForEverything(): Long = items
+        .filter { !it.closed && !it.paused }
+        .sumOf { remainingFor(it) }
+
+    /**
+     * Gas money spent on one day. A day with a pump receipt is described by the receipt, so a rough
+     * gas figure typed into a shift is not added on top of it — that would spend the same money twice.
+     */
+    fun spentGasOn(date: String): Long {
+        val receipts = fillUps.filter { it.date == date }.sumOf { it.costCents }
+        if (receipts > 0L) return receipts
+        return shifts.filter { it.date == date }.sumOf { it.gasCents }
+    }
+
+    /** The same rule as [spentGasOn], summed over a range of days. */
+    fun spentGasBetween(start: LocalDate, end: LocalDate): Long {
+        val days = LinkedHashSet<String>()
+        shifts.forEach { shift ->
+            val date = Dates.parse(shift.date) ?: return@forEach
+            if (!date.isBefore(start) && !date.isAfter(end)) days += shift.date
+        }
+        fillUps.forEach { fill ->
+            val date = Dates.parse(fill.date) ?: return@forEach
+            if (!date.isBefore(start) && !date.isAfter(end)) days += fill.date
+        }
+        return days.sumOf { spentGasOn(it) }
+    }
+    fun spentFoodOn(date: String): Long = shifts.filter { it.date == date }.sumOf { it.foodCents }
+
+    /** Tolls, parking and other night costs dated on one day. */
+    fun spentOtherOn(date: String): Long = shifts.filter { it.date == date }.sumOf { it.otherCents }
+
+    /** The same for a range of days, both ends included. */
+    fun spentOtherBetween(start: LocalDate, end: LocalDate): Long = shifts.sumOf { shift ->
+        val date = Dates.parse(shift.date) ?: return@sumOf 0L
+        if (date.isBefore(start) || date.isAfter(end)) 0L else shift.otherCents
+    }
+}
+
+/**
+ * A fresh install holds nothing but defaults: no balances, no bills, no shifts, no fill-ups. The
+ * onboarding steps ask for the driver's own numbers, so a copy of the app handed to someone else
+ * never starts with another driver's finances in it.
+ */
+object Blank {
+    fun state(): AppState = AppState()
+}

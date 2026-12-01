@@ -1,0 +1,148 @@
+package com.steven.nightlybudget.data
+
+import android.content.Context
+import com.steven.nightlybudget.domain.Account
+import com.steven.nightlybudget.domain.AppState
+import com.steven.nightlybudget.domain.Dates
+import com.steven.nightlybudget.domain.Money
+import com.steven.nightlybudget.domain.SetAside
+import com.steven.nightlybudget.domain.Nudges
+import com.steven.nightlybudget.domain.TargetEngine
+import com.steven.nightlybudget.domain.Tonight
+import java.time.LocalDateTime
+
+/**
+ * A plain-text snapshot of the numbers, for the times a screenshot would have to do.
+ *
+ * Every bug reported against this app so far arrived as a picture of the notification shade. The
+ * figures that picture shows are computed, so they can be printed instead — with the plan they came
+ * from and the logs that explain a surprise. Nothing here is private that the app does not already
+ * show on screen: no Gemini key, no notes, no balances beyond the four the driver sees.
+ */
+object Diagnostics {
+    fun snapshot(
+        context: Context,
+        state: AppState,
+        now: LocalDateTime = LocalDateTime.now(),
+    ): String {
+        // The same night the hero, the shade, the widget and the tile are showing. This read the
+        // calendar date, so between midnight and the cut-off a report taken at 1:42 AM described the
+        // night after the one on the screen: the split of a bill over two nights instead of three,
+        // and a target the driver could not find anywhere in the app. Both dates are printed when
+        // they differ, so a report taken in those hours still says when it was taken.
+        val today = Dates.nightDate(state.settings.nightCutoffHour, now)
+        val calendar = now.toLocalDate()
+        val number = Tonight.of(state, today, onBreak = state.activeBreakStartedAt != null)
+        val plan = TargetEngine.compute(state, today)
+        val next = plan.nextShift
+        val nudge = Nudges.balanceCheck(state, today)
+
+        return buildString {
+            appendLine("Gig Budget diagnostics")
+            appendLine("taken ${now.withSecond(0).withNano(0)}")
+            appendLine()
+            appendLine("— tonight —")
+            append("date ${Dates.key(today)}")
+            if (today != calendar) append(" · calendar ${Dates.key(calendar)}")
+            appendLine(" · cutoff ${state.settings.nightCutoffHour}h")
+            appendLine("target ${Money.format(number.targetCents)}")
+            appendLine("covered ${Money.format(number.coveredCents)}")
+            appendLine("remaining ${Money.format(number.remainingCents)}")
+            appendLine("per hour ${Money.format(number.perHourCents)} · ${number.leftLabel}")
+            appendLine("worked ${number.workedMinutes}m of ${number.shiftMinutes}m")
+            appendLine("logged tonight ${Money.format(number.earnedCents)}")
+            appendLine("in hand ${Money.format(number.inHandCents)}")
+            appendLine("pending ${Money.format(number.pendingCents)}")
+            appendLine()
+            appendLine("— shade —")
+            appendLine("title ${number.title}")
+            appendLine("body ${number.detail}")
+            appendLine("subtext ${number.split}")
+            appendLine()
+            appendLine("— balances —")
+            Account.entries.forEach { account ->
+                append(account.label)
+                append(' ')
+                append(Money.format(state.balance(account)))
+                if (state.pendingBalance(account) > 0L) {
+                    append(" (pending ")
+                    append(Money.format(state.pendingBalance(account)))
+                    append(')')
+                }
+                appendLine()
+            }
+            appendLine("unassigned ${Money.format(state.unassigned())}")
+            appendLine(
+                "set aside ${Money.format(state.reservedForItems())} of " +
+                    "${Money.format(SetAside.backing(state))} in the accounts",
+            )
+            appendLine("set-aside ${if (state.settings.setAsideEnabled) "on" else "off"} · " +
+                "pending ${if (state.settings.pendingEnabled) "on" else "off"}")
+            appendLine()
+            appendLine("— the night —")
+            if (next == null) {
+                appendLine("no scheduled night")
+            } else {
+                appendLine("${if (next.date == today) "tonight" else "next"} " +
+                    "${Dates.short(next.date)} · due ${Money.format(next.dueCents)} · " +
+                    "allowance ${Money.format(next.allowanceCents)}")
+                // In due-date order, with the date printed: the report has to let a driver check
+                // that the bill leaving first is the one the night is earning for.
+                next.funded.forEach { share ->
+                    append("  ${share.itemName} ${Money.format(share.cents)}")
+                    share.dueDate?.let { due ->
+                        append(" · due ${Dates.short(due)}")
+                        share.dueTime?.let { clock -> append(" at ${Dates.clockLabel(clock)}") }
+                    }
+                    if (share.coveredCents > 0L) {
+                        append(" · ${Money.format(share.coveredCents)} covered")
+                    }
+                    appendLine()
+                }
+            }
+            appendLine("bills due after ${Dates.short(plan.windowEnd)}: ${Money.format(plan.laterCents)}")
+            appendLine()
+            appendLine("— open bills —")
+            state.items.filter { !it.closed }.forEach { item ->
+                append(item.name)
+                append(" · ")
+                append(item.recurrence.label)
+                append(" · ")
+                append(item.dueLabel)
+                append(" · ")
+                append(Money.format(item.currentAmountCents))
+                if (item.paused) append(" · paused")
+                if (item.onceAmountCents != null) append(" · one time")
+                if (item.setAsideCents > 0L) {
+                    // With set-aside switched off the envelope is inert bookkeeping — every screen
+                    // hides it and the set-aside total reads $0.00. Printing "reserved" here made a
+                    // report taken with it off claim $195 held while the line above said nothing
+                    // was; say what the figure is instead of contradicting the total.
+                    append(if (state.settings.setAsideEnabled) " · reserved " else " · kept (set-aside off) ")
+                    append(Money.format(item.setAsideCents))
+                }
+                appendLine()
+            }
+            appendLine()
+            appendLine("— nudges —")
+            appendLine(
+                if (nudge == null) "none"
+                else "balances: last checked ${nudge.daysSince?.let { "$it days ago" } ?: "never"}" +
+                    (nudge.pendingCents.takeIf { it > 0L }?.let {
+                        " · pending ${Money.format(it)} lands " +
+                            (nudge.arrivesOn?.let { day -> Dates.short(day) } ?: "soon")
+                    } ?: ""),
+            )
+            appendLine(
+                "missed night: " +
+                    (Nudges.missedNight(state, today)?.let { Dates.short(it) } ?: "none"),
+            )
+            appendLine()
+            appendLine("— problem log —")
+            appendLine(AppLog.tail(context, 12) ?: "empty")
+            appendLine()
+            appendLine("— widget log —")
+            appendLine(WidgetLog.last(context) ?: "empty")
+        }
+    }
+}

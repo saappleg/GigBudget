@@ -1,0 +1,137 @@
+package com.steven.nightlybudget.domain
+
+import java.time.LocalDate
+
+/** One payment date on the way, and what the accounts read after it has been paid. */
+data class ProjectedDay(
+    val date: LocalDate,
+    val billsCents: Long,
+    val balanceCents: Long,
+    /** Money known to land that day: only a payout already earned, never a night still to come. */
+    val arrivesCents: Long = 0L,
+)
+
+/** One account carried through the bills that name it as the one they are paid from. */
+data class AccountProjection(
+    val account: Account,
+    val startCents: Long,
+    val days: List<ProjectedDay>,
+) {
+    val short: ProjectedDay? get() = days.firstOrNull { it.balanceCents < 0L }
+
+    /** What this account holds on [date]: the last movement before it, or where it started. */
+    fun balanceOn(date: LocalDate): Long =
+        days.lastOrNull { !it.date.isAfter(date) }?.balanceCents ?: startCents
+}
+
+/**
+ * The money in the accounts carried forward through the bills already on the books.
+ *
+ * The nightly number answers "what must I earn tonight"; this answers "will I make the rent", which
+ * is a different question and the one that keeps a driver up. It is deliberately pessimistic: only
+ * money actually held counts, nothing is assumed about the nights still to come, and pending platform
+ * money is not spendable until it lands. [low] is the tightest point on the way, which is where a
+ * week goes wrong if it is going to.
+ *
+ * Two things it can now see that a single total cannot. A bill that names its paying account is read
+ * against that account alone — rent leaving the bank while a platform balance covers the total is how
+ * a payment bounces — and money that is already earned and only waiting for its payout day arrives on
+ * that date instead of being invisible.
+ */
+data class CashProjection(
+    val startCents: Long,
+    val days: List<ProjectedDay>,
+    /** Only accounts worth reading: one that pays a named bill, or holds money while one does. */
+    val accounts: List<AccountProjection> = emptyList(),
+    /** Pending money counted as landing, and the day it lands. 0 and null when nothing is waiting. */
+    val arrivalsCents: Long = 0L,
+    val arrivalsOn: LocalDate? = null,
+) {
+    /** The day the accounts are at their lowest, i.e. right after the heaviest payment on the way. */
+    val low: ProjectedDay? get() = days.minByOrNull { it.balanceCents }
+
+    /** The first day the known bills take the accounts below zero. */
+    val short: ProjectedDay? get() = days.firstOrNull { it.balanceCents < 0L }
+
+    private val dips: List<Pair<AccountProjection, ProjectedDay>>
+        get() = accounts.mapNotNull { run -> run.short?.let { day -> run to day } }
+
+    /** The first named account the bills take below zero. */
+    val dipped: AccountProjection? get() = dips.minByOrNull { it.second.date }?.first
+
+    val dipDay: ProjectedDay? get() = dips.minByOrNull { it.second.date }?.second
+
+    /** The fullest other account on the day of the dip, which is where a transfer could come from. */
+    val dipCover: AccountProjection? get() {
+        val day = dipDay ?: return null
+        val dippedAccount = dipped?.account ?: return null
+        return accounts
+            .filter { it.account != dippedAccount }
+            .map { run -> run to run.balanceOn(day.date) }
+            .filter { it.second > 0L }
+            .maxByOrNull { it.second }
+            ?.first
+    }
+}
+
+object Projection {
+    /**
+     * Reads the month ahead against the money on hand. The payments come from [Horizon], so this can
+     * never disagree with the list on Plan about what is due or when.
+     */
+    fun read(
+        state: AppState,
+        horizon: HorizonReading,
+        today: LocalDate = LocalDate.now(),
+    ): CashProjection {
+        // Only money that is waiting for a payout counts as landing: with pending switched off the
+        // platform balances are already spendable, so counting them twice would invent money.
+        val waiting = if (state.settings.pendingEnabled) state.pending else emptyMap()
+        val arrivals = Account.entries.sumOf { waiting[it] ?: 0L }
+        val arrivesOn = if (arrivals > 0L) Nudges.nextPayoutDay(state, today) else null
+
+        val byDate = horizon.rows.groupBy { it.date }
+        // The payout day is a day on the way even when nothing is due on it, so it has to be walked:
+        // a reading that only visits payment dates can never credit the money before the payment.
+        val dates = (byDate.keys + listOfNotNull(arrivesOn)).distinct().sorted()
+        var running = state.totalBalance()
+        val days = dates.map { date ->
+            val bills = byDate[date]?.sumOf { it.cents } ?: 0L
+            val arriving = if (date == arrivesOn) arrivals else 0L
+            running += arriving - bills
+            ProjectedDay(date = date, billsCents = bills, balanceCents = running, arrivesCents = arriving)
+        }
+
+        // A bill that names its account is read against that account alone. A bill that names none is
+        // left in the pool: guessing an account would put a red number on the wrong row.
+        val named = state.items.filter { it.payingAccount != null }.associateBy { it.id }
+        val anyNamed = named.isNotEmpty()
+        val accounts = Account.entries.mapNotNull accountLoop@{ account ->
+            val own = horizon.rows.filter { row -> named[row.itemId]?.payingAccount == account }
+            val waitingHere = waiting[account] ?: 0L
+            // An account is worth showing if it pays a named bill, or if it holds money while some
+            // bill is named elsewhere — that is the account a transfer would come from.
+            if (own.isEmpty() && waitingHere <= 0L && !(anyNamed && state.balance(account) > 0L)) {
+                return@accountLoop null
+            }
+            val ownByDate = own.groupBy { it.date }
+            var balance = state.balance(account)
+            val accountDays = dates.mapNotNull dayLoop@{ date ->
+                val bills = ownByDate[date]?.sumOf { it.cents } ?: 0L
+                val arriving = if (date == arrivesOn) waitingHere else 0L
+                if (bills <= 0L && arriving <= 0L) return@dayLoop null
+                balance += arriving - bills
+                ProjectedDay(date = date, billsCents = bills, balanceCents = balance, arrivesCents = arriving)
+            }
+            AccountProjection(account = account, startCents = state.balance(account), days = accountDays)
+        }
+
+        return CashProjection(
+            startCents = state.totalBalance(),
+            days = days,
+            accounts = accounts,
+            arrivalsCents = arrivals,
+            arrivalsOn = arrivesOn,
+        )
+    }
+}

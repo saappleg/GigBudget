@@ -1,0 +1,1402 @@
+package com.steven.nightlybudget.data
+
+import android.content.Context
+import com.steven.nightlybudget.reminders.Reminders
+import com.steven.nightlybudget.reminders.TonightTileService
+import com.steven.nightlybudget.widget.WidgetUpdater
+import com.steven.nightlybudget.domain.MoneyActivity
+import com.steven.nightlybudget.domain.Quest
+import com.steven.nightlybudget.reminders.LiveTonight
+import java.util.UUID
+import com.steven.nightlybudget.domain.Account
+import com.steven.nightlybudget.domain.AppState
+import com.steven.nightlybudget.domain.Blank
+import com.steven.nightlybudget.domain.BudgetItem
+import com.steven.nightlybudget.domain.CarCost
+import com.steven.nightlybudget.domain.CashRide
+import com.steven.nightlybudget.domain.Dates
+import com.steven.nightlybudget.domain.Demo
+import com.steven.nightlybudget.domain.FareEntry
+import com.steven.nightlybudget.domain.FillUp
+import com.steven.nightlybudget.domain.Goal
+import com.steven.nightlybudget.domain.Offer
+import com.steven.nightlybudget.domain.Payout
+import com.steven.nightlybudget.domain.Money
+import com.steven.nightlybudget.domain.NightCost
+import com.steven.nightlybudget.domain.Policy
+import com.steven.nightlybudget.domain.QuickLog
+import com.steven.nightlybudget.domain.Recurrence
+import com.steven.nightlybudget.domain.SetAside
+import com.steven.nightlybudget.domain.Repeat
+import com.steven.nightlybudget.domain.Shift
+import com.steven.nightlybudget.domain.ShiftClock
+import com.steven.nightlybudget.domain.Shifts
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.LocalTime
+
+class BudgetRepository internal constructor(private val context: Context) {
+
+    // Set-aside claims are read against the money that is really in the accounts, including a
+    // document written before that rule existed.
+    private val _state = MutableStateFlow(SetAside.fit(BudgetStore.load(context)))
+    val state: StateFlow<AppState> = _state.asStateFlow()
+    private val _saveError = MutableStateFlow<String?>(null)
+    val saveError: StateFlow<String?> = _saveError.asStateFlow()
+    fun clearSaveError() { _saveError.value = null }
+
+    /**
+     * The one-step undo behind the money moves. Marking a bill paid, landing a payout, reconciling
+     * or saving balances all change real accounts in one gesture; the document from just before the
+     * gesture is kept here so a mis-tap can be put back without opening a restore point.
+     */
+    private data class MoneyMove(val label: String, val before: AppState)
+
+    @Volatile
+    private var lastMoneyMove: MoneyMove? = null
+
+    /** What an Undo would reverse, or null when there is nothing to put back. */
+    fun moneyUndoLabel(): String? = lastMoneyMove?.label
+
+    /**
+     * Puts the document back the way it was before the last money move. Any other write drops the
+     * step first, so this can never quietly roll back a night that was logged afterwards.
+     */
+    fun undoMoneyMove(): String? {
+        val move = lastMoneyMove ?: return null
+        lastMoneyMove = null
+        if (!commit(move.before)) return null
+        return move.label
+    }
+
+    private fun rememberMoneyMove(label: String, before: AppState) {
+        lastMoneyMove = MoneyMove(label, before)
+    }
+
+    fun update(
+        description: String = "Balance adjustment",
+        recordActivity: Boolean = true,
+        /** Set when the movement belongs to one bill, so that bill can show its own history. */
+        itemId: String? = null,
+        transform: (AppState) -> AppState,
+    ) {
+        // Anything else that writes makes the last money move no longer the last thing that happened.
+        lastMoneyMove = null
+        val previous = _state.value
+        // Money that leaves an account has to leave the envelopes with it, or a bill reads as
+        // funded by money that is gone and the week comes up short. Every write goes through here,
+        // so a withdrawal, a spend the app did not see and a balance typed down all trim in one
+        // place.
+        val transformed = transform(previous)
+        var next = SetAside.fit(transformed)
+        if (next == previous) return
+        val changes = Account.entries.associateWith { next.balance(it) - previous.balance(it) }
+            .filterValues { it != 0L }
+        // The fit above can take money out of a bill's envelope without an account moving at all.
+        // That used to be silent: the bill simply stopped being funded. Every trim now gets its own
+        // line, named after the bill, so the plan never changes behind the driver's back.
+        val trimmed = if (next === transformed) emptyList() else next.items.mapNotNull { item ->
+            val held = transformed.items.firstOrNull { it.id == item.id }?.setAsideCents ?: 0L
+            val cut = held - item.setAsideCents
+            if (cut > 0L) item to cut else null
+        }
+        val events = buildList {
+            if (recordActivity && changes.isNotEmpty()) {
+                add(MoneyActivity(
+                    id = UUID.randomUUID().toString(),
+                    recordedAtMillis = System.currentTimeMillis(),
+                    description = description,
+                    changes = changes,
+                    itemId = itemId,
+                ))
+            }
+            trimmed.forEach { (item, cut) ->
+                add(MoneyActivity(
+                    id = UUID.randomUUID().toString(),
+                    recordedAtMillis = System.currentTimeMillis(),
+                    description = "${Money.format(cut)} came out of ${item.name}: the accounts no " +
+                        "longer cover what was held for it",
+                    changes = emptyMap(),
+                    itemId = item.id,
+                ))
+            }
+        }
+        if (events.isNotEmpty()) next = next.copy(activity = events + previous.activity)
+        if (!BudgetStore.save(context, next)) {
+            _saveError.value = "Could not save this change. Your previous budget is safe. Free some storage and try again."
+            AppLog.record(context, "save", "write refused; previous document kept")
+            return
+        }
+        _saveError.value = null
+        _state.value = next
+        // A trim is a change to the plan even though no balance moved, so it is put back with the
+        // same one-step undo as a mis-tapped payment.
+        if (trimmed.isNotEmpty()) rememberMoneyMove("Set-aside trimmed to the money on hand", previous)
+        WidgetUpdater.request(context)
+        TonightTileService.refresh(context)
+        LiveTonight.sync(context, next)
+        if (next.settings.remindersEnabled != previous.settings.remindersEnabled ||
+            next.settings.startMinuteOfDay != previous.settings.startMinuteOfDay) {
+            Reminders.sync(
+                context,
+                next.settings.remindersEnabled,
+                next.settings.startMinuteOfDay,
+            )
+        }
+        if (next.settings.paceAlertEnabled != previous.settings.paceAlertEnabled ||
+            next.settings.paceAlertHour != previous.settings.paceAlertHour ||
+            next.settings.remindersEnabled != previous.settings.remindersEnabled) {
+            Reminders.syncPace(
+                context,
+                next.settings.paceAlertEnabled,
+                next.settings.paceAlertHour,
+            )
+        }
+        if (next.settings.remindersEnabled != previous.settings.remindersEnabled ||
+            next.settings.nightCutoffHour != previous.settings.nightCutoffHour) {
+            Reminders.syncRollover(
+                context,
+                next.settings.remindersEnabled,
+                next.settings.nightCutoffHour,
+            )
+        }
+    }
+
+    /**
+     * Re-posts the shade and asks the launcher for a fresh widget. Nothing is written: every figure
+     * is derived from the document, so the only thing that can be stale is when it was last worked
+     * out. The caller re-reads the date; this makes the other surfaces follow it.
+     */
+    fun refreshNight() {
+        val state = _state.value
+        val night = Dates.nightDate(state.settings.nightCutoffHour)
+        // A manual refresh is rare enough to belong in the problem log: a repeat of a stale figure
+        // can then be read off the phone instead of guessed at.
+        AppLog.record(
+            context,
+            "refresh",
+            "manual · night ${Dates.key(night)} · ${Dates.timeKey(LocalTime.now())}",
+        )
+        WidgetUpdater.request(context)
+        TonightTileService.refresh(context)
+        LiveTonight.sync(context, state)
+        Reminders.syncPace(context, state.settings.paceAlertEnabled, state.settings.paceAlertHour)
+    }
+
+    fun setBalance(account: Account, cents: Long) = update { state ->
+        state.copy(balances = state.balances + (account to cents))
+    }
+
+    fun setBalances(values: Map<Account, Long>) {
+        val before = _state.value
+        update { state ->
+            val updated = state.balances.toMutableMap()
+            values.forEach { (account, cents) -> updated[account] = cents }
+            state.copy(balances = updated)
+        }
+        if (_state.value !== before) rememberMoneyMove("Balances saved", before)
+    }
+
+    /**
+     * The car's own costs: what a mile of energy costs and what a rental week's included miles are.
+     * Both are the driver's own numbers; nothing here is inferred from the fuel log.
+     */
+    fun setVehicle(
+        electric: Boolean,
+        kwhRateCents: Long,
+        milesPerKwhTenths: Int,
+        rentalMilesTenths: Int,
+        rentalOverageCents: Long,
+        carYearlyCents: Long = 0L,
+        carYearlyMilesTenths: Int = 0,
+    ) = update(recordActivity = false) { state ->
+        state.copy(
+            settings = state.settings.copy(
+                electricVehicle = electric,
+                kwhRateCents = kwhRateCents.coerceIn(0L, 10_000L),
+                milesPerKwhTenths = milesPerKwhTenths.coerceIn(1, 200),
+                rentalMilesTenths = rentalMilesTenths.coerceIn(0, 200_000),
+                rentalOverageCents = rentalOverageCents.coerceIn(0L, 10_000L),
+                carYearlyCents = carYearlyCents.coerceIn(0L, 10_000_000L),
+                carYearlyMilesTenths = carYearlyMilesTenths.coerceIn(0, 2_000_000),
+            ),
+        )
+    }
+
+    /**
+     * What an hour of the night is worth to the driver. Kept apart from the offer floor: this one
+     * grades a night already worked, so a week with small bills cannot read as a good week at any rate.
+     */
+    fun setNightFloor(cents: Long) = update(recordActivity = false) { state ->
+        state.copy(settings = state.settings.copy(nightFloorCents = cents.coerceIn(0L, 50_000L)))
+    }
+
+    /** The share of earnings held back for tax. 0 turns the envelope off. */
+    fun setTaxPercent(percent: Int) = update(recordActivity = false) { state ->
+        state.copy(settings = state.settings.copy(taxPercent = percent.coerceIn(0, 40)))
+    }
+
+    /** One thing the car needed, kept as a dated row so the upkeep becomes a measurement. */
+    fun addCarCost(cost: CarCost) = update(recordActivity = false) { state ->
+        if (cost.cents <= 0L || Dates.parse(cost.date) == null) return@update state
+        state.copy(
+            carCosts = (state.carCosts + cost.copy(
+                label = cost.label.trim().ifBlank { cost.kind.label },
+            )).sortedByDescending { it.date },
+        )
+    }
+
+    fun deleteCarCost(id: String) = update(recordActivity = false) { state ->
+        state.copy(carCosts = state.carCosts.filterNot { it.id == id })
+    }
+
+    /**
+     * A payout as it landed. This is a record of transfer, not a balance change: the platform money
+     * already moved when the night was logged, so recording the payout twice would invent money.
+     */
+    fun addPayout(payout: Payout) = update(recordActivity = false) { state ->
+        if (!payout.valid || Dates.parse(payout.date) == null) return@update state
+        state.copy(payouts = (state.payouts + payout).sortedByDescending { it.date })
+    }
+
+    fun deletePayout(id: String) = update(recordActivity = false) { state ->
+        state.copy(payouts = state.payouts.filterNot { it.id == id })
+    }
+
+    /**
+     * Makes a bill's standing amount the price it has actually been paid at. The payment history is
+     * the evidence; the amount is what every target downstream divides.
+     */
+    fun adoptPaidAmount(itemId: String, cents: Long) = update(recordActivity = false) { state ->
+        if (cents <= 0L) return@update state
+        state.copy(
+            items = state.items.map { item ->
+                if (item.id != itemId) item
+                else item.copy(
+                    amountCents = cents,
+                    setAsideCents = item.setAsideCents.coerceAtMost(cents),
+                )
+            },
+        )
+    }
+
+    /** A goal is a reading of the nights since it started, so nothing is reserved when it is added. */
+    fun addGoal(goal: Goal) = update(recordActivity = false) { state ->
+        state.copy(
+            goals = state.goals + goal.copy(
+                name = goal.name.trim().ifBlank { "Goal" },
+                targetCents = goal.targetCents.coerceAtLeast(0L),
+                startedOn = goal.startedOn.ifBlank { Dates.key(LocalDate.now()) },
+            ),
+        )
+    }
+
+    fun updateGoal(goal: Goal) = update(recordActivity = false) { state ->
+        state.copy(
+            goals = state.goals.map { existing ->
+                if (existing.id != goal.id) existing
+                else goal.copy(
+                    name = goal.name.trim().ifBlank { existing.name },
+                    targetCents = goal.targetCents.coerceAtLeast(0L),
+                    startedOn = goal.startedOn.ifBlank { existing.startedOn },
+                )
+            },
+        )
+    }
+
+    fun deleteGoal(id: String) = update(recordActivity = false) { state ->
+        state.copy(goals = state.goals.filterNot { it.id == id })
+    }
+
+    /**
+     * Finishes a goal or reopens it. A closed goal stops asking for money but keeps its history, so
+     * the plan stays about what is still being built instead of filling up with things already bought.
+     */
+    fun closeGoal(id: String, closed: Boolean = true) = update(recordActivity = false) { state ->
+        state.copy(
+            goals = state.goals.map { goal ->
+                if (goal.id != id) goal
+                else goal.copy(
+                    closedOn = if (closed) Dates.key(LocalDate.now()) else null,
+                )
+            },
+        )
+    }
+
+    /** Records a payout or cash movement without changing total money or earned income. */
+    fun transfer(from: Account, to: Account, cents: Long): Boolean {
+        var applied = false
+        update("Transfer · ${from.label} → ${to.label}") { state ->
+            if (from == to || cents <= 0L || cents > state.balance(from)) return@update state
+            val destination = runCatching { Math.addExact(state.balance(to), cents) }.getOrNull()
+                ?: return@update state
+            applied = true
+            state.copy(balances = state.balances + mapOf(
+                from to (state.balance(from) - cents),
+                to to destination,
+            ))
+        }
+        return applied && _saveError.value == null
+    }
+
+    fun setAllowances(gasCents: Long, foodCents: Long) = update { state ->
+        state.copy(
+            settings = state.settings.copy(
+                gasAllowanceCents = gasCents.coerceAtLeast(0L),
+                foodAllowanceCents = foodCents.coerceAtLeast(0L),
+            ),
+        )
+    }
+
+    fun setCutoffHour(hour: Int) = update { state ->
+        state.copy(settings = state.settings.copy(nightCutoffHour = hour.coerceIn(0, 12)))
+    }
+
+    fun setShiftMinutes(minutes: Int) = update { state ->
+        state.copy(settings = state.settings.copy(shiftMinutes = minutes.coerceIn(60, 720)))
+    }
+
+    fun setShiftStartHour(hour: Int) = update { state ->
+        val safe = hour.coerceIn(0, 23)
+        state.copy(
+            settings = state.settings.copy(
+                shiftStartHour = safe,
+                shiftStartMinuteOfDay = safe * 60,
+            ),
+        )
+    }
+
+    /** The scheduled start, at any hour and minute of the day. */
+    fun setShiftStartTime(minuteOfDay: Int) = update { state ->
+        val safe = minuteOfDay.coerceIn(0, 1_439)
+        state.copy(
+            settings = state.settings.copy(
+                shiftStartHour = safe / 60,
+                shiftStartMinuteOfDay = safe,
+            ),
+        )
+    }
+
+    /**
+     * The scheduled end. The length is what the rest of the app reads, so an end earlier than the
+     * start is the next morning (10:00 PM to 2:00 AM is four hours, not twenty). A length under an
+     * hour is rounded up to one; over twelve is capped, which is the same range the timer uses.
+     */
+    fun setShiftEndTime(minuteOfDay: Int) = update { state ->
+        val end = minuteOfDay.coerceIn(0, 1_439)
+        val start = state.settings.startMinuteOfDay
+        val crossed = (end - start + 1_440) % 1_440
+        val minutes = when {
+            crossed == 0 -> state.settings.shiftMinutes
+            crossed < 60 -> 60
+            crossed > 720 -> 720
+            else -> crossed
+        }
+        state.copy(settings = state.settings.copy(shiftMinutes = minutes))
+    }
+
+    fun toggleDrivingDay(day: DayOfWeek) = update { state ->
+        val days = state.settings.drivingDays
+        // At least one night must stay scheduled or every target has nowhere to land.
+        val updated = if (day in days) (days - day).ifEmpty { days } else days + day
+        state.copy(settings = state.settings.copy(drivingDays = updated))
+    }
+
+    fun setDrivingDays(days: Set<DayOfWeek>) = update { state ->
+        // At least one night must stay scheduled or every target has nowhere to land.
+        val updated = if (days.isEmpty()) state.settings.drivingDays else days
+        state.copy(settings = state.settings.copy(drivingDays = updated))
+    }
+
+    fun setPayoutDay(day: DayOfWeek) = update { state ->
+        state.copy(settings = state.settings.copy(payoutDay = day))
+    }
+
+    fun setRemindersEnabled(enabled: Boolean) = update { state ->
+        state.copy(settings = state.settings.copy(remindersEnabled = enabled))
+    }
+
+    fun markOnboarded() {
+        update { state -> state.copy(settings = state.settings.copy(onboarded = true)) }
+        // Setup finishes with the same repair pass the health check offers, so a fresh install has its
+        // widget, shade, tile and alarms wired from the first night rather than from the first bug.
+        runCatching { SelfCheck.repair(context, _state.value) }
+    }
+
+    fun logOffer(offer: Offer) = update { state ->
+        state.copy(offers = (state.offers + offer).sortedByDescending { it.date })
+    }
+
+    fun deleteOffer(id: String) = update { state ->
+        state.copy(offers = state.offers.filterNot { it.id == id })
+    }
+
+    /** A Spark or Flex block as offered, and later as it actually went. */
+    fun logBlock(block: com.steven.nightlybudget.domain.GigBlock) = update { state ->
+        if (!block.valid) return@update state
+        // Newest first even when several blocks share a date: the card shows the most recent four,
+        // and appending then sorting stably would put the newest one after the older blocks of the
+        // same day.
+        state.copy(blocks = (listOf(block) + state.blocks).sortedByDescending { it.date })
+    }
+
+    fun updateBlock(block: com.steven.nightlybudget.domain.GigBlock) = update { state ->
+        if (!block.valid || state.blocks.none { it.id == block.id }) return@update state
+        state.copy(
+            blocks = state.blocks.map { if (it.id == block.id) block else it }
+                .sortedByDescending { it.date },
+        )
+    }
+
+    fun deleteBlock(id: String) = update { state ->
+        state.copy(blocks = state.blocks.filterNot { it.id == id })
+    }
+
+    /**
+     * Records a tank of gas. The cost leaves the chosen account like any other expense and counts as
+     * that night's gas spend, so the nightly allowance reflects what was actually paid at the pump.
+     *
+     * No floor: a tank paid from an account that did not hold it is a real overdraft, and clamping it
+     * at zero made the difference vanish from the money while the pump log still counted the whole
+     * cost — which is the one thing that stops the two sides reconciling.
+     */
+    fun logFillUp(fillUp: FillUp) = update("Fill-up logged · ${fillUp.date}") { state ->
+        state.copy(
+            balances = state.balances + (fillUp.account to
+                (state.balance(fillUp.account) - fillUp.costCents)),
+            fillUps = (state.fillUps + fillUp).sortedByDescending { it.date },
+        )
+    }
+
+    fun deleteFillUp(id: String) = update("Fill-up removed") { state ->
+        val removed = state.fillUps.firstOrNull { it.id == id } ?: return@update state
+        state.copy(
+            balances = state.balances + (removed.account to
+                (state.balance(removed.account) + removed.costCents)),
+            fillUps = state.fillUps.filterNot { it.id == id },
+        )
+    }
+
+    /** Writes a recommended offer floor into the settings the app checks offers against. */
+    fun applyOfferPolicy(policy: Policy) = update { state ->
+        state.copy(
+            settings = state.settings.copy(
+                minPerMileCents = policy.minPerMileCents.coerceIn(0L, 1_000L),
+                minPerHourCents = policy.minPerHourCents.coerceIn(0L, 20_000L),
+                maxPickupMinutes = policy.maxPickupMinutes.coerceIn(0, 60),
+            ),
+        )
+    }
+
+    fun setAutoAcceptEnabled(enabled: Boolean) = update { state ->
+        state.copy(settings = state.settings.copy(autoAcceptEnabled = enabled))
+    }
+
+    fun setMinAcceptancePercent(percent: Int) = update { state ->
+        state.copy(settings = state.settings.copy(minAcceptancePercent = percent.coerceIn(10, 100)))
+    }
+
+    /** Writes a named restore point from the current document, for a deliberate checkpoint. */
+    fun saveRestorePoint(reason: String): Boolean {
+        val name = BudgetStore.snapshot(context, _state.value, reason)
+        return name != null
+    }
+
+    /** Restores a whole document from a backup. Refuses empty or unreadable payloads. */
+    fun setPaceAlertEnabled(enabled: Boolean) = update { state ->
+        state.copy(settings = state.settings.copy(paceAlertEnabled = enabled))
+    }
+
+    fun setPaceAlertHour(hour: Int) = update { state ->
+        state.copy(settings = state.settings.copy(paceAlertHour = hour.coerceIn(0, 23)))
+    }
+
+    fun replaceAll(incoming: AppState): Boolean {
+        if (incoming.balances.isEmpty() && incoming.items.isEmpty()) return false
+        update(recordActivity = false) { incoming.copy(settings = incoming.settings.copy(onboarded = true)) }
+        return _saveError.value == null
+    }
+
+    /** Accepts what the driver actually sees, and records the difference as one money move. */
+    fun reconcile(actual: Map<Account, Long>) {
+        val before = _state.value
+        update("Reconciled to real balances") { state ->
+            state.copy(
+                balances = Account.entries.associateWith { actual[it] ?: state.balance(it) },
+                settings = state.settings.copy(lastReconciledMillis = System.currentTimeMillis()),
+            )
+        }
+        if (_state.value !== before) rememberMoneyMove("Reconciled to real balances", before)
+    }
+
+    /**
+     * Starts the clock. [minutes] is how long tonight runs, and it is what the hourly figures divide
+     * while the clock is going; null takes the Settings figure as the default.
+     */
+    fun startShift(minutes: Int? = null) = update(recordActivity = false) { state ->
+        if (state.activeShiftStartedAt != null) state
+        else state.copy(
+            activeShiftStartedAt = System.currentTimeMillis(),
+            activeShiftMinutes = (minutes ?: state.settings.shiftMinutes).coerceIn(60, 720),
+            activeBreakStartedAt = null,
+            activeBreakMillis = 0L,
+            // A fresh clock replaces whatever the last night left behind.
+            lastShiftMinutes = 0,
+            lastShiftStartedAtMillis = 0L,
+        )
+    }
+
+    /**
+     * Stops the clock and keeps its minutes. Ending a shift used to throw the hours away, so the
+     * night logged straight afterwards arrived with nothing to prefill.
+     */
+    fun stopShift() = update(recordActivity = false) { state ->
+        val worked = ShiftClock.workingMinutes(state, System.currentTimeMillis()).toInt()
+        state.copy(
+            activeShiftStartedAt = null,
+            activeBreakStartedAt = null,
+            activeBreakMillis = 0L,
+            lastShiftMinutes = ShiftClock.settledMinutes(worked),
+            // The window is kept too: "End shift" then "Log shift" should arrive with the start
+            // time the clock actually saw, not a blank the driver has to remember.
+            lastShiftStartedAtMillis = state.activeShiftStartedAt ?: 0L,
+        )
+    }
+
+    /** Pauses the shift clock. The break keeps ticking until [endBreak] so the timer can show it. */
+    fun startBreak() = update(recordActivity = false) { state ->
+        if (state.activeShiftStartedAt == null || state.activeBreakStartedAt != null) state
+        else state.copy(activeBreakStartedAt = System.currentTimeMillis())
+    }
+
+    /** Hands the paused minutes to the shift's break total and starts the clock again. */
+    fun endBreak() = update(recordActivity = false) { state ->
+        val began = state.activeBreakStartedAt ?: return@update state
+        val spent = (System.currentTimeMillis() - began).coerceAtLeast(0L)
+        state.copy(
+            activeBreakStartedAt = null,
+            activeBreakMillis = state.activeBreakMillis + spent,
+        )
+    }
+
+    fun addQuest(quest: Quest) = update(recordActivity = false) { state ->
+        state.copy(quests = state.quests + quest.copy(title = quest.title.trim().ifBlank { "Quest" }))
+    }
+
+    fun updateQuest(quest: Quest) = update(recordActivity = false) { state ->
+        state.copy(
+            quests = state.quests.map { existing ->
+                if (existing.id != quest.id) existing
+                else quest.copy(ridesDone = quest.ridesDone.coerceIn(0, quest.ridesTarget))
+            },
+        )
+    }
+
+    fun deleteQuest(id: String) = update(recordActivity = false) { state ->
+        state.copy(quests = state.quests.filterNot { it.id == id })
+    }
+
+    fun setLiveNotificationEnabled(enabled: Boolean) = update(recordActivity = false) { state ->
+        state.copy(settings = state.settings.copy(liveNotificationEnabled = enabled))
+    }
+
+    fun setSecurityLockEnabled(enabled: Boolean) = update(recordActivity = false) { state ->
+        state.copy(settings = state.settings.copy(securityLockEnabled = enabled))
+    }
+
+    /** How long the app may sit in the background before the lock gate returns. 0 is immediately. */
+    fun setAutoLockMinutes(minutes: Int) = update(recordActivity = false) { state ->
+        state.copy(settings = state.settings.copy(autoLockMinutes = minutes.coerceIn(0, 60)))
+    }
+
+    /**
+     * Turns the virtual envelopes on or off. Reserved amounts are kept either way, so this is a
+     * preference, not a reset: off, the nightly number asks for the whole bill from the balances.
+     */
+    fun setSetAsideEnabled(enabled: Boolean) = update(recordActivity = false) { state ->
+        state.copy(settings = state.settings.copy(setAsideEnabled = enabled))
+    }
+
+    fun setPendingEnabled(enabled: Boolean) = update(recordActivity = false) { state ->
+        state.copy(settings = state.settings.copy(pendingEnabled = enabled))
+    }
+
+    /**
+     * Shows or hides one gig app. The nights already logged on it are kept, and its balance stays in
+     * the document; this only decides which apps the driver is offered from now on.
+     */
+    fun setPlatformEnabled(platform: Account, enabled: Boolean) = update(recordActivity = false) { state ->
+        if (!platform.gig) return@update state
+        val platforms = if (enabled) {
+            state.settings.enabledPlatforms + platform
+        } else {
+            state.settings.enabledPlatforms - platform
+        }
+        state.copy(settings = state.settings.copy(enabledPlatforms = platforms))
+    }
+
+    /**
+     * The payout arrived. Platform money that was waiting stops being pending, which is the only
+     * thing that releases it back into the unassigned balance.
+     */
+    fun markPayoutLanded() {
+        val before = _state.value
+        update("Payout landed") { state ->
+            if (state.pending.isEmpty()) return@update state
+            state.copy(pending = emptyMap())
+        }
+        if (_state.value !== before) rememberMoneyMove("Payout landed", before)
+    }
+
+    /**
+     * Holds a bill out of the nightly number. Pausing gives its envelope back first: a bill that is
+     * out of the picture must not keep a claim on money the rest of the budget needs, and a hold
+     * left behind would be invisible to the reserved total while still blocking the accounts.
+     */
+    fun setPaused(itemId: String, paused: Boolean) {
+        val before = _state.value
+        update(recordActivity = false) { state ->
+            state.copy(items = state.items.map {
+                if (it.id != itemId) it
+                else if (paused) it.copy(paused = true, setAsideCents = 0L)
+                else it.copy(paused = false)
+            })
+        }
+        val held = before.items.firstOrNull { it.id == itemId }?.setAsideCents ?: 0L
+        val released = if (paused) held else 0L
+        if (released > 0L) {
+            val name = before.items.firstOrNull { it.id == itemId }?.name ?: "a bill"
+            rememberMoneyMove("Paused $name · ${Money.format(released)} released", before)
+        }
+    }
+
+    /**
+     * Moves a repeat past the payment due now without taking or spending anything. A skipped payment
+     * still counts against the bill's own limit, so a 12-payment run never turns into 13.
+     */
+    fun skipOccurrence(itemId: String) {
+        val before = _state.value
+        var released = 0L
+        update(recordActivity = false) { state ->
+            state.copy(
+                items = state.items.map { item ->
+                    // A payment already part made cannot be skipped: the money that went over would
+                    // have nowhere to land, so the bill stays until it is covered or edited.
+                    if (item.id != itemId || item.recurrence == Recurrence.ONE_TIME || item.partPaid) {
+                        item
+                    } else {
+                        val due = item.due ?: return@map item
+                        val next = Dates.advance(due, item.recurrence) ?: return@map item
+                        val paidCount = item.repeatPaid + 1
+                        val end = Repeat.endsOn(item)
+                        val total = Repeat.total(item)
+                        val spent = (end != null && next.isAfter(end)) ||
+                            (total != null && paidCount >= total)
+                        if (spent) {
+                            // Skipping the last payment settles the bill, so its envelope has to go
+                            // back with it: a closed bill's hold is not counted as reserved, and
+                            // leaving it there would hide money that is still in the accounts — the
+                            // same hole pausing a bill had.
+                            released = item.setAsideCents
+                            item.copy(
+                                closed = true,
+                                paused = false,
+                                onceAmountCents = null,
+                                setAsideCents = 0L,
+                            )
+                        } else {
+                            item.copy(
+                                dueDate = Dates.key(next),
+                                repeatPaid = paidCount,
+                                onceAmountCents = null,
+                            )
+                        }
+                    }
+                },
+            )
+        }
+        val name = before.items.firstOrNull { it.id == itemId }?.name
+        if (released > 0L && name != null) {
+            rememberMoneyMove("Skipped $name · ${Money.format(released)} released", before)
+        }
+    }
+
+    /** A one-off amount for the payment due now; the rest of the run keeps its own amount. */
+    fun setOnceAmount(itemId: String, cents: Long?) = update(recordActivity = false) { state ->
+        state.copy(
+            items = state.items.map { item ->
+                if (item.id != itemId) item
+                else {
+                    val amount = cents?.takeIf { value -> value > 0L }
+                    item.copy(
+                        onceAmountCents = amount,
+                        // The amount must never be smaller than what has already been paid toward
+                        // it, or the bill would owe a negative amount and could never settle.
+                        paidTowardCents = item.paidTowardCents.coerceAtMost(amount ?: item.amountCents),
+                    )
+                }
+            },
+        )
+    }
+
+    /** Replaces the document with sample figures. The previous one is snapshotted first. */
+    fun loadDemo(): Boolean {
+        BudgetStore.snapshot(context, _state.value, "before-demo")
+        return commit(Demo.state())
+    }
+
+    /** Returns the app to an empty install, keeping a restore point of what was there. */
+    fun clearAll(): Boolean {
+        BudgetStore.snapshot(context, _state.value, "before-clear")
+        return commit(Blank.state())
+    }
+
+    fun restoreSnapshot(name: String): Boolean {
+        val restored = BudgetStore.readSnapshot(context, name) ?: return false
+        val safety = BudgetStore.snapshot(context, _state.value, "before-restore")
+        BudgetStore.rememberUndo(context, safety)
+        return commit(restored.copy(settings = restored.settings.copy(onboarded = true)))
+    }
+
+    /**
+     * Imports a backup the way a restore works: the document on screen is kept first, and the driver
+     * can put it back with one tap. Importing used to be the only destructive path with no undo.
+     */
+    fun importBackup(incoming: AppState): Boolean {
+        val safety = BudgetStore.snapshot(context, _state.value, "before-import")
+        BudgetStore.rememberUndo(context, safety)
+        return replaceAll(incoming)
+    }
+
+    /** Puts back the document that was there before the last restore or import. */
+    fun undoLastRestore(): Boolean {
+        val (name, _) = BudgetStore.undoPoint(context) ?: return false
+        val previous = BudgetStore.readSnapshot(context, name) ?: return false
+        BudgetStore.rememberUndo(context, null)
+        return commit(previous.copy(settings = previous.settings.copy(onboarded = true)))
+    }
+
+    private fun commit(next: AppState): Boolean {
+        lastMoneyMove = null
+        val fitted = SetAside.fit(next)
+        if (!BudgetStore.save(context, fitted)) {
+            _saveError.value = "Could not save this change. Your previous budget is safe."
+            return false
+        }
+        _saveError.value = null
+        _state.value = fitted
+        WidgetUpdater.request(context)
+        TonightTileService.refresh(context)
+        LiveTonight.sync(context, fitted)
+        Reminders.sync(
+            context,
+            fitted.settings.remindersEnabled,
+            fitted.settings.startMinuteOfDay,
+        )
+        Reminders.syncPace(context, fitted.settings.paceAlertEnabled, fitted.settings.paceAlertHour)
+        Reminders.syncRollover(
+            context,
+            fitted.settings.remindersEnabled,
+            fitted.settings.nightCutoffHour,
+        )
+        return true
+    }
+
+    fun setSkipped(date: LocalDate, skipped: Boolean) = update { state ->
+        val key = Dates.key(date)
+        state.copy(skipped = if (skipped) state.skipped + key else state.skipped - key)
+    }
+
+    /**
+     * Adds or removes one date from the week as it is actually driven, without touching the weekly
+     * pattern. A rest day taken for one Sunday should not make every Sunday a driving night.
+     */
+    fun setDrivenAnyway(date: LocalDate, driven: Boolean) = update { state ->
+        val key = Dates.key(date)
+        state.copy(
+            drivenAnyway = if (driven) state.drivenAnyway + key else state.drivenAnyway - key,
+            // Adding a date back is a decision to drive it, so it also lifts a skip on that date.
+            skipped = if (driven) state.skipped - key else state.skipped,
+        )
+    }
+
+    /**
+     * A range the driver has planned not to drive. Every date inside it stops being a night, and the
+     * week it covers is not carried into the next one as a gap — a holiday is a decision, not a miss.
+     * Capped at a year so a mistyped year cannot fill the document with dates.
+     */
+    fun setTimeOff(from: LocalDate, to: LocalDate, off: Boolean) = update(recordActivity = false) { state ->
+        val start = if (to.isBefore(from)) to else from
+        val end = if (to.isBefore(from)) from else to
+        val keys = generateSequence(start) { it.plusDays(1) }
+            .take(400)
+            .takeWhile { !it.isAfter(end) }
+            .map { Dates.key(it) }
+            .toSet()
+        state.copy(timeOff = if (off) state.timeOff + keys else state.timeOff - keys)
+    }
+
+    /**
+     * An expense that is not a bill: a name and an amount, owed by [dueDate] rather than on a payment
+     * date with its own repeat, grace period and envelope. An expense already paid is written as
+     * settled in the same gesture, so the money leaves the account it came from and the week stops
+     * asking for something that is gone — which is what a paid cost entered as a bill kept doing.
+     */
+    fun addExpense(
+        name: String,
+        cents: Long,
+        dueDate: LocalDate,
+        paidFrom: Account? = null,
+        paidOn: LocalDate = LocalDate.now(),
+    ) {
+        if (cents <= 0L) return
+        val label = name.trim().take(60).ifBlank { "Expense" }
+        if (paidFrom == null) {
+            addItem(
+                BudgetItem(
+                    id = UUID.randomUUID().toString(),
+                    name = label,
+                    amountCents = cents,
+                    dueDate = Dates.key(dueDate),
+                    recurrence = Recurrence.ONE_TIME,
+                ),
+            )
+            return
+        }
+        val before = _state.value
+        var applied = false
+        update("Expense paid · $label") { state ->
+            // A payment never records money that did not leave an account.
+            if (state.balance(paidFrom) < cents) return@update state
+            applied = true
+            state.copy(
+                balances = state.balances + (paidFrom to state.balance(paidFrom) - cents),
+                items = state.items + BudgetItem(
+                    id = UUID.randomUUID().toString(),
+                    name = label,
+                    amountCents = cents,
+                    dueDate = Dates.key(dueDate),
+                    recurrence = Recurrence.ONE_TIME,
+                    paidTowardCents = cents,
+                    closed = true,
+                    lastPaidDate = Dates.key(paidOn),
+                ),
+            )
+        }
+        if (applied) rememberMoneyMove("Expense paid · $label", before)
+    }
+
+    fun addItem(item: BudgetItem) = update { state ->
+        state.copy(items = state.items + item.copy(name = item.name.trim().ifBlank { "Untitled item" }))
+    }
+
+    fun updateItem(item: BudgetItem) = update { state ->
+        state.copy(
+            items = state.items.map { existing ->
+                if (existing.id != item.id) existing
+                else item.copy(
+                    name = item.name.trim().ifBlank { existing.name },
+                    amountCents = item.amountCents.coerceAtLeast(0L),
+                    setAsideCents = item.setAsideCents.coerceIn(0L, item.amountCents.coerceAtLeast(0L)),
+                    // Same rule as the one-off amount: an edit never leaves more paid than the bill
+                    // is worth.
+                    paidTowardCents = item.paidTowardCents.coerceAtMost(
+                        item.onceAmountCents?.coerceAtLeast(0L) ?: item.amountCents.coerceAtLeast(0L),
+                    ),
+                )
+            },
+        )
+    }
+
+    fun deleteItem(id: String) = update { state ->
+        state.copy(items = state.items.filterNot { it.id == id })
+    }
+
+    /** Reserves unassigned money into an item's virtual envelope. Real balances are untouched. */
+    fun reserve(itemId: String, cents: Long) {
+        val before = _state.value
+        update { state ->
+            val available = state.unassigned()
+            state.copy(
+                items = state.items.map { item ->
+                    // A paused or settled bill is out of the picture, so its envelope is not counted
+                    // as reserved. Holding money in one would make it invisible and let it be held
+                    // for a second bill, so the hold is refused rather than quietly lost.
+                    if (item.id != itemId || item.closed || item.paused) item
+                    else {
+                        val add = cents.coerceAtLeast(0L).coerceAtMost(minOf(item.remainingCents, available))
+                        item.copy(setAsideCents = item.setAsideCents + add)
+                    }
+                },
+            )
+        }
+        val was = before.items.firstOrNull { it.id == itemId }?.setAsideCents ?: 0L
+        val now = _state.value.items.firstOrNull { it.id == itemId }?.setAsideCents ?: 0L
+        val name = before.items.firstOrNull { it.id == itemId }?.name
+        if (now > was && name != null) {
+            rememberMoneyMove("Held ${Money.format(now - was)} for $name", before)
+        }
+    }
+
+    /**
+     * Lets money out of a bill's envelope and back to unassigned, so it can be held for something
+     * else. [cents] is how much to give back, up to what is actually held — the whole envelope when
+     * it is left out. Nothing in the accounts moves: a hold is a label on money that is already
+     * there, and releasing it only takes the label back.
+     */
+    fun releaseReservation(itemId: String, cents: Long = Long.MAX_VALUE) {
+        val before = _state.value
+        update { state ->
+            state.copy(
+                items = state.items.map { item ->
+                    if (item.id != itemId) item
+                    else item.copy(
+                        setAsideCents = (item.setAsideCents - cents.coerceAtLeast(0L)).coerceAtLeast(0L),
+                    )
+                },
+            )
+        }
+        val was = before.items.firstOrNull { it.id == itemId }?.setAsideCents ?: 0L
+        val now = _state.value.items.firstOrNull { it.id == itemId }?.setAsideCents ?: 0L
+        val name = before.items.firstOrNull { it.id == itemId }?.name
+        if (now < was && name != null) {
+            rememberMoneyMove("Released ${Money.format(was - now)} from $name", before)
+        }
+    }
+
+    /**
+     * Records a payment against the payment due now. The money may be any part of what is still
+     * owed: a $450 rent paid in two halves is one bill part paid, not a second bill. Only what has
+     * left an account is recorded, the bill keeps its due date until the whole amount is covered,
+     * and the nightly number, the month ahead and the cash flow all read the remainder meanwhile.
+     */
+    fun markPaid(itemId: String, allocations: Map<Account, Long>, paidOn: LocalDate): Boolean {
+        var applied = false
+        val before = _state.value
+        val itemName = _state.value.items.firstOrNull { it.id == itemId }?.name ?: "Bill"
+        update("Payment · $itemName", itemId = itemId) { state ->
+            val item = state.items.firstOrNull { it.id == itemId } ?: return@update state
+            val total = allocations.values.sum()
+            // The one-off amount, less whatever has already been paid toward it. With set-aside on,
+            // paying waits until the occurrence is fully reserved; with it off there is no envelope,
+            // so the money leaves the accounts directly.
+            val owed = item.amountDueCents
+            // More than is owed, or from an account that does not hold it, is refused rather than
+            // clamped: a bill never records money that did not leave. A bill whose price was edited
+            // down to what was already paid owes nothing, and settles with an empty split.
+            if (total > owed) return@update state
+            if (total <= 0L && owed > 0L) return@update state
+            // Set aside first is the rule while a payment is still ahead. On the day it is due (or
+            // after) money that really left has to be recordable even when the envelope did not
+            // cover the whole bill — refusing it made the app's own rule stronger than reality.
+            val payableNow = item.funded || item.due?.let { !it.isAfter(paidOn) } == true
+            if (state.settings.setAsideEnabled && !payableNow) return@update state
+            if (allocations.any { (account, cents) -> cents < 0L || cents > state.balance(account) }) return@update state
+
+            val balances = state.balances.toMutableMap()
+            allocations.forEach { (account, cents) ->
+                balances[account] = (balances[account] ?: 0L) - cents
+            }
+
+            // What was reserved for the money just paid goes with it; the rest of the envelope stays
+            // reserved for whatever is still owed on the same bill.
+            val paid = item.copy(setAsideCents = (item.setAsideCents - total).coerceAtLeast(0L))
+            val advanced = if (total >= owed) {
+                advanceAfterPayment(paid, paidOn)
+            } else {
+                paid.copy(paidTowardCents = item.paidTowardCents + total)
+            }
+            applied = true
+            state.copy(
+                balances = balances,
+                items = state.items.map { if (it.id == itemId) advanced else it },
+            )
+        }
+        if (applied && _saveError.value == null) rememberMoneyMove("Payment · $itemName", before)
+        return applied && _saveError.value == null
+    }
+
+    /**
+     * Moves a bill past the occurrence that has just been paid in full: a one-time bill settles, and
+     * a repeat takes its next date — or settles when this was the last payment it allows. The
+     * one-off amount belongs to the payment just made, so it is cleared either way.
+     */
+    private fun advanceAfterPayment(item: BudgetItem, paidOn: LocalDate): BudgetItem {
+        val settled = item.copy(
+            setAsideCents = 0L,
+            paidTowardCents = 0L,
+            lastPaidDate = Dates.key(paidOn),
+            onceAmountCents = null,
+        )
+        if (item.recurrence == Recurrence.ONE_TIME) return settled.copy(closed = true)
+        val due = item.due ?: paidOn
+        val paidCount = item.repeatPaid + 1
+        val nextDue = Repeat.nextAfter(due, item, paidCount)
+        // The payment just made was the last one the bill allows, by count or by date: it joins the
+        // settled list instead of asking for a date the driver ruled out.
+        return if (nextDue == null) {
+            settled.copy(closed = true, repeatPaid = paidCount)
+        } else {
+            settled.copy(dueDate = Dates.key(nextDue), repeatPaid = paidCount)
+        }
+    }
+
+    /**
+     * Saves a night. A night that is already logged is replaced, not added beside itself: its old
+     * figures are backed out of the balances first, so saving the dialog twice leaves one row for
+     * the night and the right money in the accounts.
+     */
+    fun logShift(shift: Shift) {
+        val replacing = _state.value.shifts.any { it.date == shift.date && it.id != shift.id }
+        update(if (replacing) "Shift replaced · ${shift.date}" else "Shift logged · ${shift.date}") { state ->
+            // Food can be logged on its own before the night is written, which leaves a row holding
+            // costs and no takings. Writing that night must not throw the cost away, so the row is
+            // carried onto the night unless the dialog already brought costs of its own.
+            val costOnly = state.shifts.firstOrNull {
+                it.date == shift.date && it.id != shift.id && it.costOnly
+            }?.takeIf { shift.foodCents == 0L && shift.gasCents == 0L && shift.otherCents == 0L }
+            val incoming = costOnly?.let { row ->
+                shift.copy(
+                    gasCents = row.gasCents,
+                    gasAccount = row.gasAccount,
+                    foodCents = row.foodCents,
+                    foodAccount = row.foodAccount,
+                    // The meals and spends carry the accounts they were paid from, so they have to
+                    // come across with the night or their money would be charged to the wrong one.
+                    foodItems = row.foodItems,
+                    otherCents = row.otherCents,
+                    otherAccount = row.otherAccount,
+                    otherItems = row.otherItems,
+                )
+            } ?: shift
+            val merged = Shifts.upsert(state.shifts, incoming)
+            val previous = merged.replaced
+            state.copy(
+                balances = applyShift(
+                    if (previous == null) state.balances else applyShift(state.balances, previous, -1),
+                    incoming,
+                    1,
+                ),
+                pending = applyPending(
+                    if (previous == null) state.pending else applyPending(state.pending, previous, -1),
+                    incoming,
+                    1,
+                ),
+                shifts = merged.shifts,
+                // The night is saved, so the finished clock has done its job.
+                lastShiftMinutes = 0,
+                lastShiftStartedAtMillis = 0L,
+            )
+        }
+    }
+
+    /** Imports several nights from one screenshot in a single write, so balances move once. */
+    fun logShifts(shifts: List<Shift>) = update("Earnings imported · ${shifts.size} nights") { state ->
+        if (shifts.isEmpty()) return@update state
+        var next = state
+        shifts.forEach { shift ->
+            val merged = Shifts.upsert(next.shifts, shift)
+            val previous = merged.replaced
+            next = next.copy(
+                balances = applyShift(
+                    if (previous == null) next.balances else applyShift(next.balances, previous, -1),
+                    shift,
+                    1,
+                ),
+                pending = applyPending(
+                    if (previous == null) next.pending else applyPending(next.pending, previous, -1),
+                    shift,
+                    1,
+                ),
+                shifts = merged.shifts,
+            )
+        }
+        next
+    }
+
+    /**
+     * A single fare logged from the notification. It is added to tonight's shift rather than
+     * replacing it, so a night of rides builds up one fare at a time.
+     */
+    fun quickLog(
+        platform: Account,
+        cents: Long,
+        tipCents: Long = 0L,
+        /** The night the fare belongs to. Null means the night running now. */
+        night: LocalDate? = null,
+        /** Minutes after midnight the fare was earned, or -1 when the time is not recorded. */
+        atMinute: Int = -1,
+    ) {
+        if (cents <= 0L && tipCents <= 0L) return
+        // Before the cut-off hour a fare still belongs to the night that started yesterday, unless
+        // the driver picked a date on the pad.
+        val nightDate = night ?: Dates.nightDate(_state.value.settings.nightCutoffHour)
+        val date = Dates.key(nightDate)
+        val fare = FareEntry(
+            id = UUID.randomUUID().toString(),
+            atMinute = atMinute.coerceIn(-1, 1_439),
+            platform = platform,
+            cents = cents,
+            tipCents = tipCents,
+        )
+        val label = buildString {
+            if (cents > 0L) append("${Money.format(cents)} fare")
+            if (tipCents > 0L) {
+                if (isNotEmpty()) append(" + ")
+                append("${Money.format(tipCents)} tip")
+            }
+        }
+        update("${platform.label} · $label") { state ->
+            val addition = QuickLog.shiftFor(
+                date = date,
+                platform = platform,
+                cents = cents,
+                id = UUID.randomUUID().toString(),
+                tipCents = tipCents,
+                fare = fare,
+            )
+            val shifts = QuickLog.apply(
+                state.shifts,
+                date,
+                platform,
+                cents,
+                addition.id,
+                tipCents,
+                fare,
+            )
+            if (shifts == state.shifts) return@update state
+            state.copy(
+                balances = applyShift(state.balances, addition, 1),
+                pending = applyPending(state.pending, addition, 1),
+                shifts = shifts,
+            )
+        }
+    }
+
+    /** An edit may move a night onto a date that already has a row, so it merges the same way. */
+    fun updateShift(shift: Shift) = update("Shift corrected · ${shift.date}") { state ->
+        val previous = state.shifts.firstOrNull { it.id == shift.id } ?: return@update state
+        val merged = Shifts.upsert(state.shifts.filterNot { it.id == shift.id }, shift)
+        val sameDate = merged.replaced
+        var balances = applyShift(state.balances, previous, -1)
+        var pending = applyPending(state.pending, previous, -1)
+        if (sameDate != null) {
+            balances = applyShift(balances, sameDate, -1)
+            pending = applyPending(pending, sameDate, -1)
+        }
+        state.copy(
+            balances = applyShift(balances, shift, 1),
+            pending = applyPending(pending, shift, 1),
+            shifts = merged.shifts,
+        )
+    }
+
+    /**
+     * A meal bought during the night, logged on its own.
+     *
+     * Food had no way in but the shift dialog, and that dialog replaces the night it is opened for:
+     * a $12 dinner on a night already saved either wiped its earnings or, dated a day later, became
+     * a second night that was never driven. This writes the cost onto the row that already holds the
+     * night and leaves its takings, hours and fares untouched. A night with nothing logged yet gets a
+     * row carrying the cost alone, which no night count reads as a night worked.
+     */
+    fun logFood(cents: Long, account: Account = Account.BANK, night: LocalDate? = null) {
+        if (cents <= 0L) return
+        // Before the cut-off hour a late dinner still belongs to the night that started yesterday.
+        val date = Dates.key(night ?: Dates.nightDate(_state.value.settings.nightCutoffHour))
+        update("Food · ${Money.format(cents)}") { state ->
+            val existing = state.shifts.firstOrNull { it.date == date }
+            val cost = NightCost("Food", cents, account)
+            val row = existing?.copy(
+                foodCents = existing.foodCents + cents,
+                // Each meal keeps the account it was paid from, so a dinner off the bank and a
+                // coffee from cash both leave the balance the driver actually used.
+                foodItems = existing.foodItems + cost,
+                foodAccount = if (existing.foodCents > 0L) existing.foodAccount else account,
+            ) ?: Shift(
+                id = UUID.randomUUID().toString(),
+                date = date,
+                foodCents = cents,
+                foodAccount = account,
+                foodItems = listOf(cost),
+            )
+            state.copy(
+                balances = applyShift(
+                    if (existing == null) state.balances else applyShift(state.balances, existing, -1),
+                    row,
+                    1,
+                ),
+                shifts = if (existing == null) {
+                    (state.shifts + row).sortedByDescending { it.date }
+                } else {
+                    state.shifts.map { if (it.id == existing.id) row else it }
+                },
+            )
+        }
+    }
+
+    /**
+     * Anything paid for that is neither fuel nor food: a toll, parking, a car wash, a phone top-up.
+     * Fuel has its own receipt and food its own pad; without this the only way to record a spend was
+     * to type a new balance, which left the money unexplained and, with set-aside on, quietly took it
+     * out of a bill's envelope. This writes it onto the night it happened and charges it to the
+     * account it came from, so the week's spending, the net and the balances all read it at once.
+     */
+    fun logSpend(
+        label: String,
+        cents: Long,
+        account: Account = Account.BANK,
+        /** The night the money left. Null means tonight. */
+        night: LocalDate? = null,
+    ) {
+        if (cents <= 0L) return
+        val what = label.trim().take(40).ifBlank { "Spend" }
+        val date = Dates.key(night ?: Dates.nightDate(_state.value.settings.nightCutoffHour))
+        update("$what · ${Money.format(cents)}") { state ->
+            val existing = state.shifts.firstOrNull { it.date == date }
+            val cost = NightCost(what, cents, account)
+            val row = existing?.copy(
+                otherCents = existing.otherCents + cents,
+                otherItems = existing.otherItems + cost,
+            ) ?: Shift(
+                id = UUID.randomUUID().toString(),
+                date = date,
+                otherCents = cents,
+                otherItems = listOf(cost),
+            )
+            state.copy(
+                balances = applyShift(
+                    if (existing == null) state.balances else applyShift(state.balances, existing, -1),
+                    row,
+                    1,
+                ),
+                shifts = if (existing == null) {
+                    (state.shifts + row).sortedByDescending { it.date }
+                } else {
+                    state.shifts.map { if (it.id == existing.id) row else it }
+                },
+            )
+        }
+    }
+
+    /**
+     * A ride the passenger paid in cash.
+     *
+     * [cashCents] is the money in the hand, which is all this needs. [fareCents] and [uberCents]
+     * are optional and only describe Uber's side: with [uberCents] left at 0 nothing comes out of the
+     * Uber balance, because Uber takes its cut out of the next payout instead — the driver's own way
+     * of keeping the two sides balanced, and the balance they reconcile with their bank shows it.
+     */
+    fun logCashRide(
+        cashCents: Long,
+        fareCents: Long = 0L,
+        uberCents: Long = 0L,
+        night: LocalDate? = null,
+    ) {
+        if (cashCents <= 0L) return
+        val fare = if (fareCents > 0L) fareCents else cashCents
+        val date = Dates.key(night ?: Dates.nightDate(_state.value.settings.nightCutoffHour))
+        val ride = CashRide(
+            id = UUID.randomUUID().toString(),
+            fareCents = fare,
+            cashCents = cashCents,
+            uberCents = uberCents,
+        )
+        update("Cash ride · ${Money.format(cashCents)}") { state ->
+            val existing = state.shifts.firstOrNull { it.date == date }
+            val row = existing?.copy(cashRides = existing.cashRides + ride) ?: Shift(
+                id = UUID.randomUUID().toString(),
+                date = date,
+                cashRides = listOf(ride),
+            )
+            state.copy(
+                balances = applyShift(
+                    if (existing == null) state.balances else applyShift(state.balances, existing, -1),
+                    row,
+                    1,
+                ),
+                shifts = if (existing == null) {
+                    (state.shifts + row).sortedByDescending { it.date }
+                } else {
+                    state.shifts.map { if (it.id == existing.id) row else it }
+                },
+            )
+        }
+    }
+
+    fun deleteShift(id: String) = update("Shift removed") { state ->
+        val previous = state.shifts.firstOrNull { it.id == id } ?: return@update state
+        state.copy(
+            balances = applyShift(state.balances, previous, -1),
+            pending = applyPending(state.pending, previous, -1),
+            shifts = state.shifts.filterNot { it.id == id },
+        )
+    }
+
+    /**
+     * Platform earnings move in and out of pending with the shift they came from. Only the platform
+     * sides are touched: gas and food leave the accounts immediately and were never pending.
+     */
+    private fun applyPending(
+        pending: Map<Account, Long>,
+        shift: Shift,
+        sign: Int,
+    ): Map<Account, Long> {
+        val out = pending.toMutableMap()
+        fun bump(account: Account, cents: Long) {
+            if (cents <= 0L) return
+            out[account] = ((out[account] ?: 0L) + sign * cents).coerceAtLeast(0L)
+        }
+        Account.GIGS.forEach { platform ->
+            bump(platform, shift.earningsFor(platform) + shift.tipsFor(platform))
+        }
+        return out.filterValues { it > 0L }
+    }
+
+    private fun applyShift(balances: Map<Account, Long>, shift: Shift, sign: Int): Map<Account, Long> {
+        val out = balances.toMutableMap()
+        fun bump(account: Account, cents: Long) {
+            out[account] = (out[account] ?: 0L) + sign * cents
+        }
+        Account.GIGS.forEach { platform ->
+            bump(platform, shift.earningsFor(platform) + shift.tipsFor(platform))
+        }
+        // Cash tips land in a pocket, not in a platform balance, and an adjustment is a correction
+        // to money that already reached the bank.
+        bump(Account.CASH, shift.cashTipsCents)
+        bump(Account.BANK, shift.adjustmentCents)
+        bump(shift.gasAccount, -shift.gasCents)
+        // Food is charged per meal account, so the balance that paid is the one that shrinks.
+        shift.foodCharges.forEach { (account, cents) -> bump(account, -cents) }
+        // A spend logged as it happened carries its own account, so a toll paid in cash and a phone
+        // top-up from the bank are not charged to the night's other account instead. Whatever is
+        // left over — the flat figure a night saved before costs were itemised — still comes from it.
+        val claimed = shift.otherItems.filter { it.account != null }
+        claimed.forEach { cost -> bump(cost.account ?: shift.otherAccount, -cost.cents) }
+        bump(shift.otherAccount, -(shift.otherCents - claimed.sumOf { it.cents }).coerceAtLeast(0L))
+        // A cash ride: the passenger's money went into a pocket, and Uber's cut came out of the
+        // platform balance. That balance is allowed to go negative for it — the Uber app shows the
+        // same hole after a cash trip, and card trips fill it back in.
+        shift.cashRides.forEach { ride ->
+            bump(Account.CASH, ride.cashCents)
+            bump(Account.UBER, -ride.feeCents)
+        }
+        // No floor: an account that went below zero is showing a real overdraft — a tank paid from a
+        // bank that did not hold it, or Uber's cut on a cash ride — and clamping it at zero used to
+        // make the money vanish, so a bill could read as funded by cash that was never there.
+        return out
+    }
+
+    companion object {
+        @Volatile
+        private var instance: BudgetRepository? = null
+
+        fun get(context: Context): BudgetRepository =
+            instance ?: synchronized(this) {
+                instance ?: BudgetRepository(context.applicationContext).also { instance = it }
+            }
+    }
+}

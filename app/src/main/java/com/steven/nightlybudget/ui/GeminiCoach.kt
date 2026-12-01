@@ -22,7 +22,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.steven.nightlybudget.data.GeminiClient
 import com.steven.nightlybudget.data.GeminiKey
@@ -32,6 +31,7 @@ import com.steven.nightlybudget.domain.CoachPrompt
 import com.steven.nightlybudget.domain.TargetResult
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.text.input.rememberTextFieldState
 
 /**
  * A second opinion on tonight, from Gemini, with the driver's own key. Opt-in by construction: with
@@ -194,7 +194,7 @@ private fun GeminiKeyDialog(
     onClear: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var draft by remember { mutableStateOf("") }
+    val draft = rememberTextFieldState()
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Gemini API key") },
@@ -208,12 +208,9 @@ private fun GeminiKeyDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(12.dp))
-                BudgetField(
-                    value = draft,
-                    onValueChange = { draft = it },
+                SecureBudgetField(
+                    state = draft,
                     label = { Text("API key") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (current != null) {
@@ -223,7 +220,7 @@ private fun GeminiKeyDialog(
             }
         },
         confirmButton = {
-            TextButton(enabled = draft.isNotBlank(), onClick = { onSave(draft) }) { Text("Save") }
+            TextButton(enabled = draft.text.isNotBlank(), onClick = { onSave(draft.text.toString()) }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )

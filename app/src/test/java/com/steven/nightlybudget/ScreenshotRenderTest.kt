@@ -5,10 +5,12 @@ import android.graphics.Canvas
 import android.os.Looper
 import android.view.View
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.steven.nightlybudget.data.BudgetStore
 import com.steven.nightlybudget.domain.Account
 import com.steven.nightlybudget.domain.AppState
@@ -456,6 +458,50 @@ class ScreenshotRenderTest {
                 time = java.time.LocalTime.of(21, 30),
                 onSet = {},
                 onDismiss = {},
+            )
+        }
+    }
+
+    /**
+     * The passphrase prompt draws through SecureBudgetField now that Compose deprecated masking via
+     * VisualTransformation. Typed text has to render as dots, so the state starts with a passphrase
+     * already in it rather than empty.
+     */
+    @Test
+    fun renderSecureField() {
+        captureScreen("secure-field") {
+            val state = androidx.compose.runtime.remember {
+                androidx.compose.foundation.text.input.TextFieldState("hunter2 correct horse")
+            }
+            androidx.compose.foundation.layout.Column(
+                modifier = androidx.compose.ui.Modifier.padding(24.dp),
+                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
+            ) {
+                com.steven.nightlybudget.ui.SecureBudgetField(
+                    state = state,
+                    label = { androidx.compose.material3.Text("Passphrase") },
+                )
+                com.steven.nightlybudget.ui.SecureBudgetField(
+                    state = androidx.compose.runtime.remember {
+                        androidx.compose.foundation.text.input.TextFieldState("short")
+                    },
+                    label = { androidx.compose.material3.Text("Again") },
+                    isError = true,
+                    supportingText = { androidx.compose.material3.Text("The two do not match.") },
+                )
+            }
+        }
+    }
+
+    @Test
+    fun renderPassphraseDialog() {
+        captureDialog("passphrase-dialog") {
+            com.steven.nightlybudget.ui.PassphraseDialog(
+                title = "Seal the backup",
+                confirmLabel = "Seal",
+                hint = "Choose a passphrase. There is no way to recover it.",
+                onDismiss = {},
+                onSubmit = {},
             )
         }
     }

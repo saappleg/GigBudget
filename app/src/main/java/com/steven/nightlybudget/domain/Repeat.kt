@@ -55,7 +55,7 @@ object Repeat {
                 (end != null && (date.isAfter(end) || next.isAfter(end))) ||
                 (total != null && number >= total)
             out += RepeatOccurrence(number, date, last)
-            if (last || next == null) break
+            if (last) break
             date = next
             number += 1
         }

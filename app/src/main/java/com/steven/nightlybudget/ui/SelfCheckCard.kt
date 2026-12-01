@@ -20,23 +20,32 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalClipboardManager
+import android.content.ClipData
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.steven.nightlybudget.data.SelfCheck
 import com.steven.nightlybudget.data.SelfCheckItem
 import com.steven.nightlybudget.domain.AppState
+import kotlinx.coroutines.launch
 
 /**
  * The health check, shown where the other diagnostics live. It is the answer to "the shade stopped
  * updating": each line says what the phone is actually doing, and the ones Android lets the app
  * repair carry the settings page that repairs them.
  */
+
+/** The clipboard now takes a ClipEntry; this is the plain-text one. */
+private fun textEntry(label: String, text: String): ClipEntry =
+    ClipEntry(ClipData.newPlainText(label, text))
+
 @Composable
 fun SelfCheckCard(
     state: AppState,
@@ -44,7 +53,8 @@ fun SelfCheckCard(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
+    val clipboardScope = rememberCoroutineScope()
     var refresh by remember { mutableStateOf(0) }
     val items = remember(refresh, state) { SelfCheck.run(context, state) }
     val problems = items.count { it.state == SelfCheckItem.State.ATTENTION }
@@ -131,7 +141,7 @@ fun SelfCheckCard(
                 ) { Text("Check again", maxLines = 1) }
                 OutlinedButton(
                     onClick = {
-                        clipboard.setText(AnnotatedString(SelfCheck.report(context, state)))
+                        clipboardScope.launch { clipboard.setClipEntry(textEntry("Health check", SelfCheck.report(context, state))) }
                         onMessage("Health check copied")
                     },
                     modifier = Modifier.weight(1f),

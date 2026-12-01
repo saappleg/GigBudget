@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,8 +28,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicSecureTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.Card
@@ -83,7 +86,6 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.steven.nightlybudget.domain.Account
@@ -92,6 +94,7 @@ import com.steven.nightlybudget.domain.Money
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
+import androidx.compose.ui.graphics.SolidColor
 
 fun LocalDate.toUtcMillis(): Long = atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
 
@@ -346,7 +349,6 @@ fun BudgetField(
     textStyle: TextStyle = MaterialTheme.typography.bodyLarge,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
-    visualTransformation: VisualTransformation = VisualTransformation.None,
     shape: Shape = MaterialTheme.shapes.small,
     focusRequester: FocusRequester? = null,
 ) {
@@ -409,7 +411,6 @@ fun BudgetField(
             minLines = minLines,
             keyboardOptions = keyboardOptions,
             keyboardActions = keyboardActions,
-            visualTransformation = visualTransformation,
             shape = shape,
             colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = colours.surfaceContainerHigh,
@@ -427,6 +428,84 @@ fun BudgetField(
                 cursorColor = colours.primary,
             ),
         )
+    }
+}
+
+
+/**
+ * A password field drawn like the rest of the app.
+ *
+ * Compose deprecated [androidx.compose.ui.text.input.VisualTransformation] and points password
+ * inputs at [BasicSecureTextField], which does its own masking and cannot be handed to
+ * [BudgetField]'s OutlinedTextField. This puts that field inside the same shell — the label above,
+ * the tonal well, the border that lights on focus and turns red on an error — so a passphrase or an
+ * API key still looks like every other field in the app.
+ */
+@Composable
+fun SecureBudgetField(
+    state: TextFieldState,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    label: @Composable (() -> Unit)? = null,
+    supportingText: @Composable (() -> Unit)? = null,
+    isError: Boolean = false,
+    textStyle: TextStyle = MaterialTheme.typography.bodyLarge,
+    keyboardOptions: KeyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+    shape: Shape = MaterialTheme.shapes.small,
+) {
+    val colours = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    Column(modifier = modifier.fillMaxWidth()) {
+        if (label != null) {
+            CompositionLocalProvider(LocalContentColor provides colours.onSurfaceVariant) {
+                ProvideTextStyle(
+                    MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                ) {
+                    Box(Modifier.padding(start = 4.dp, bottom = 5.dp)) { label() }
+                }
+            }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .clip(shape)
+                .background(
+                    when {
+                        !enabled -> colours.surfaceContainerHigh.copy(alpha = 0.4f)
+                        isError -> colours.errorContainer.copy(alpha = 0.4f)
+                        focused -> colours.surfaceContainerHigh
+                        else -> colours.surfaceContainerHigh.copy(alpha = 0.72f)
+                    },
+                )
+                .border(
+                    width = 1.dp,
+                    color = when {
+                        isError -> colours.error
+                        focused -> colours.primary
+                        else -> colours.outlineVariant
+                    },
+                    shape = shape,
+                )
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            BasicSecureTextField(
+                state = state,
+                modifier = Modifier.fillMaxWidth(),
+                enabled = enabled,
+                textStyle = textStyle.copy(color = colours.onSurface),
+                keyboardOptions = keyboardOptions,
+                interactionSource = interaction,
+                cursorBrush = SolidColor(colours.primary),
+            )
+        }
+        if (supportingText != null) {
+            CompositionLocalProvider(LocalContentColor provides colours.onSurfaceVariant) {
+                Box(Modifier.padding(start = 16.dp, top = 4.dp)) { supportingText() }
+            }
+        }
     }
 }
 

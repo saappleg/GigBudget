@@ -21,8 +21,8 @@ android {
         // The on-device smoke suite: the only check that proves the real store, the real clock and a
         // real Compose tree work on the phone rather than only under Robolectric.
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 115
-        versionName = "11.49"
+        versionCode = 116
+        versionName = "11.50"
 
         ndk {
             // The bundled text recogniser ships native libraries; package only phone ABIs so the
@@ -101,9 +101,9 @@ dependencies {
     implementation("androidx.compose.material:material-icons-core:1.7.8")
     // Frosted chrome (material-3-frosted skill): real backdrop blur for the app bar and the nav
     // capsule, over the content that scrolls beneath them. All Haze artifacts share one version.
-    implementation("dev.chrisbanes.haze:haze:2.0.1")
-    implementation("dev.chrisbanes.haze:haze-blur:2.0.1")
-    implementation("dev.chrisbanes.haze:haze-blur-materials:2.0.1")
+    implementation("dev.chrisbanes.haze:haze:2.1.0")
+    implementation("dev.chrisbanes.haze:haze-blur:2.1.0")
+    implementation("dev.chrisbanes.haze:haze-blur-materials:2.1.0")
     implementation("androidx.glance:glance-appwidget:1.2.0")
     implementation("androidx.glance:glance-material3:1.2.0")
     // A widget the launcher forgot to redraw still follows the clock while the app is shut.

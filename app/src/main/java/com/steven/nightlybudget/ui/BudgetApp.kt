@@ -30,7 +30,7 @@ import androidx.compose.material.icons.filled.AccountBox
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -87,7 +87,7 @@ import java.time.LocalTime
 
 enum class Tab(val label: String, val icon: ImageVector) {
     TONIGHT("Tonight", Icons.Filled.Home),
-    ITEMS("Bills", Icons.Filled.List),
+    ITEMS("Bills", Icons.AutoMirrored.Filled.List),
     PLAN("Plan", Icons.Filled.DateRange),
     BALANCES("Money", Icons.Filled.AccountBox),
     HISTORY("Weeks", Icons.Filled.CheckCircle),
@@ -268,7 +268,7 @@ fun BudgetApp(
     val nextShiftLine = if (target.nextShift == null) {
         "No night planned"
     } else {
-        "Next shift ${Dates.relative(target.nextShift!!.date, today)}"
+        "Next shift ${Dates.relative(target.nextShift.date, today)}"
     }
 
     // The page's own field: a faint warm wash at the top gives the tonal cards something to sit on.

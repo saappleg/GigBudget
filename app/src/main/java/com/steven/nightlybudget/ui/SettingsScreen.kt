@@ -37,11 +37,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
+import android.content.ClipData
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -73,12 +76,18 @@ import com.steven.nightlybudget.reminders.TonightTileService
 import com.steven.nightlybudget.widget.WidgetUpdater
 import org.json.JSONObject
 import java.time.LocalTime
+import kotlinx.coroutines.launch
 
 /**
  * Everything that used to stretch Plan, Money and the walkthrough into long pages: shift timing,
  * alerts, privacy, restore points, exports and diagnostics. Daily screens stay about the night.
  */
 @OptIn(ExperimentalLayoutApi::class)
+
+/** The clipboard now takes a ClipEntry; this is the plain-text one. */
+private fun textEntry(label: String, text: String): ClipEntry =
+    ClipEntry(ClipData.newPlainText(label, text))
+
 @Composable
 fun SettingsScreen(
     state: AppState,
@@ -89,7 +98,8 @@ fun SettingsScreen(
     chromePadding: PaddingValues = PaddingValues(),
 ) {
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
+    val clipboardScope = rememberCoroutineScope()
     var showWalkthrough by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     var refresh by remember { mutableStateOf(0) }
@@ -1038,7 +1048,7 @@ fun SettingsScreen(
                                 val history = WidgetLog.full(context)
                                 if (history == null) onMessage("No widget log yet")
                                 else {
-                                    clipboard.setText(AnnotatedString(history))
+                                    clipboardScope.launch { clipboard.setClipEntry(textEntry("Widget log", history)) }
                                     onMessage("Widget log copied")
                                 }
                             },
@@ -1074,7 +1084,7 @@ fun SettingsScreen(
                                 val full = AppLog.full(context)
                                 if (full == null) onMessage("Nothing in the log")
                                 else {
-                                    clipboard.setText(AnnotatedString(full))
+                                    clipboardScope.launch { clipboard.setClipEntry(textEntry("Problem log", full)) }
                                     onMessage("Problem log copied")
                                 }
                             },
@@ -1107,9 +1117,11 @@ fun SettingsScreen(
                     Spacer(Modifier.height(8.dp))
                     OutlinedButton(
                         onClick = {
-                            clipboard.setText(
-                                AnnotatedString(Diagnostics.snapshot(context, state)),
-                            )
+                            clipboardScope.launch {
+                                clipboard.setClipEntry(
+                                    textEntry("Tonight's numbers", Diagnostics.snapshot(context, state)),
+                                )
+                            }
                             onMessage("Tonight's numbers copied")
                         },
                         modifier = Modifier.fillMaxWidth(),

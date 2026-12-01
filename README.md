@@ -12,7 +12,7 @@ bash scripts/verify.sh          # build, run the unit suite, install on the emul
 
 That is the whole loop. Evidence lands in `reports/` (Gradle log, JUnit XML, test count) and the
 APK is copied to `dist/GigBudget-<version>-build<code>-debug.apk`, and the intermediates are cleaned
-at the end, so the worktree sits at about 38 MB instead of 255 MB.
+at the end, so the worktree sits at about 56 MB — 37 of them the APK itself — instead of 255 MB.
 
 Individual pieces:
 
@@ -24,6 +24,32 @@ bash scripts/emulator.sh start | wait | shot FILE | stop
 
 `scripts/env.sh` is sourced by all of them and finds the SDK and a JDK 21 wherever they live
 (`~/Library/Android/sdk` on macOS, `~/android-sdk` on Linux).
+
+## Releasing
+
+A release is a signed APK, a signed AAB and a checksum file, built from a tag. Signing needs
+`keystore.properties` (copy `keystore.properties.example`), which points at a keystore that is never
+committed — `.gitignore` blocks both.
+
+```bash
+bash scripts/release.sh                 # signed APK + AAB + SHA256SUMS into dist/
+bash scripts/release.sh --publish       # ...and a draft GitHub release for the tag
+```
+
+The same thing happens in Actions when a `v*` tag is pushed:
+`.github/workflows/release.yml` decodes the keystore from four repository secrets and attaches the
+artifacts to a **draft** release.
+
+| Secret | What it is |
+| --- | --- |
+| `KEYSTORE_BASE64` | the keystore, base64-encoded (`base64 -i release.jks | pbcopy`) |
+| `KEYSTORE_PASSWORD` | the keystore password |
+| `KEY_ALIAS` | the key alias |
+| `KEY_PASSWORD` | the key password |
+
+Losing that key means the app can never be updated over itself again: Android refuses an update
+signed with a different key, so the old build has to be uninstalled first — and that takes the saved
+nights with it unless a sealed backup was exported.
 
 ## Cloud (Linux) provisioning
 
@@ -43,5 +69,5 @@ bash scripts/cloud/android-emulator-setup.sh
 | `.../data` | JSON store, backups, restore points |
 | `.../ui` | Compose screens, dialogs, theme |
 | `.../reminders` | notification shade card, widget, tile, alarms |
-| `app/src/test` | 531 unit tests over the engine, store and rendered screens |
+| `app/src/test` | 533 unit tests over the engine, store and rendered screens |
 | `CHANGELOG.md` | every release, its versionCode, and what changed |

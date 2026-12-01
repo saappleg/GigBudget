@@ -66,8 +66,13 @@ jobs:
           cp "$AAB" "out/GigBudget-$VERSION-build$CODE.aab"
           ( cd out && sha256sum ./* > SHA256SUMS.txt && cat SHA256SUMS.txt )
 
+      - name: Release notes from the changelog
+        # One source of truth: the CHANGELOG row is what the release body says.
+        run: python3 tools/release_notes.py "$VERSION" > out/RELEASE_NOTES.md
+
       - uses: softprops/action-gh-release@v2
         with:
           draft: true
+          body_path: out/RELEASE_NOTES.md
           fail_on_unmatched_files: true
           files: out/*

@@ -1,5 +1,9 @@
 # Gig Budget
 
+[![CI](https://github.com/saappleg/GigBudget/actions/workflows/ci.yml/badge.svg)](https://github.com/saappleg/GigBudget/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/saappleg/GigBudget?label=release)](https://github.com/saappleg/GigBudget/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 Android budgeting app for rideshare drivers: every bill becomes a per-shift target, split across
 the days you actually drive before it is due. Kotlin + Compose + Material 3, minSdk 26,
 compileSdk 37 (minor 2), targetSdk 36. Install id `com.steven.nightlybudget`.
@@ -74,5 +78,16 @@ bash scripts/cloud/android-emulator-setup.sh
 | `.../data` | JSON store, backups, restore points |
 | `.../ui` | Compose screens, dialogs, theme |
 | `.../reminders` | notification shade card, widget, tile, alarms |
-| `app/src/test` | 533 unit tests over the engine, store and rendered screens |
+| `app/src/test` | 546 unit tests over the engine, store and rendered screens |
 | `CHANGELOG.md` | every release, its versionCode, and what changed |
+
+## License
+
+MIT — see [LICENSE](LICENSE). The app is a budgeting aid, not financial advice, and comes with no
+warranty.
+
+## Security
+
+[SECURITY.md](SECURITY.md) is the private disclosure route, and says what is deliberately not in
+this repository: the release keystore and its passwords are untracked and read from repository
+secrets by the release workflow only.

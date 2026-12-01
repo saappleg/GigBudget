@@ -1,0 +1,32 @@
+# Build outputs
+build/
+.gradle/
+.kotlin/
+captures/
+.externalNativeBuild/
+.cxx/
+dist/
+archives/
+
+# Machine-local
+local.properties
+.idea/
+*.iml
+.DS_Store
+
+# Signing material
+keystore.properties
+keystore/
+*.jks
+*.keystore
+
+# Release artifacts: these are what filled the workspace last time
+*.apk
+*.aab
+*.ap_
+*.idsig
+
+# Emulator scratch and logs
+.emu/
+*.log
+*.hprof

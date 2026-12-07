@@ -101,8 +101,6 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
-    // Icons used to arrive with material3; the 1.4 line no longer pulls them in.
-    implementation("androidx.compose.material:material-icons-core:1.7.8")
     // Frosted chrome (material-3-frosted skill): real backdrop blur for the app bar and the nav
     // capsule, over the content that scrolls beneath them. All Haze artifacts share one version.
     implementation("dev.chrisbanes.haze:haze:2.1.0")

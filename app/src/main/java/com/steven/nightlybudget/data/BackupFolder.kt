@@ -81,10 +81,21 @@ object BackupFolder {
             "application/json",
             "nightly-budget-$stamp.json",
         ) ?: return false
-        resolver.openOutputStream(child)?.use { it.write(sealed.toByteArray()) } ?: return false
+        try {
+            resolver.openOutputStream(child)?.use { it.write(sealed.toByteArray()) }
+                ?: error("backup could not be written")
+            val written = resolver.openInputStream(child)?.use {
+                it.readBytes().toString(Charsets.UTF_8)
+            } ?: error("backup could not be read back")
+            val plain = BackupSeal.open(written, pass) ?: error("backup could not be opened")
+            BudgetStore.decode(org.json.JSONObject(plain))
+        } catch (error: Exception) {
+            runCatching { DocumentsContract.deleteDocument(resolver, child) }
+            throw error
+        }
         prefs(context).edit().putLong(KEY_LAST, System.currentTimeMillis()).apply()
         true
-    }.getOrDefault(false)
+    }.onFailure { AppLog.record(context, "weekly backup", it) }.getOrDefault(false)
 
     /** "3 days ago" for the Settings status line, or null when nothing has been written yet. */
     fun lastWrittenLabel(context: Context): String? {

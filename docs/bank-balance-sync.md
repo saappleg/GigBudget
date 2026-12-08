@@ -1,0 +1,44 @@
+# Plaid bank balance sync
+
+Gig Budget's bank connection uses Plaid Link on Android and a small private Cloudflare Worker for Plaid API calls. The Plaid API secret stays in the Worker; linked-item access tokens are encrypted in the app's private storage and are never included in budget exports or restore points.
+
+The first version is for a single owner's personal use. It calls Plaid only when you connect an institution or tap **Refresh balances**. It does not run background balance requests or fetch transaction history. Link includes Plaid's Transactions product as the companion for this personal-finance balance use case, but the Worker calls only `/accounts/balance/get` and never requests transaction history. Plaid's Trial plan can support up to 10 production Items for eligible new US/Canada developer accounts. On paid Production, Plaid's Balance product is billed per successful request and Transactions is billed monthly per active Item; the exact rates are shown in the Plaid Dashboard. Refreshes are deliberately user initiated.
+
+## Plaid dashboard setup
+
+1. Create a Plaid developer account and use the Sandbox API keys first.
+2. In Plaid Dashboard, register `com.steven.nightlybudget` under **Build → API → Allowed Android package names**.
+3. For real bank connections, request the free Trial plan if the account is eligible. Use its Production API keys and keep `PLAID_ENV` set to `production`. Sandbox uses mock accounts only.
+
+## Deploy the Worker
+
+Install Wrangler and log in to Cloudflare, then run these commands from `plaid-worker/`:
+
+```sh
+npm install --global wrangler
+wrangler login
+openssl rand -hex 32
+wrangler secret put PLAID_CLIENT_ID
+wrangler secret put PLAID_SECRET
+wrangler secret put APP_GATE_TOKEN
+wrangler deploy
+```
+
+When prompted, paste the corresponding Plaid credential or the random gate token. Keep the gate token private. Set the Worker environment in `wrangler.toml` before deploying:
+
+- `PLAID_ENV = "sandbox"` for fake test accounts.
+- `PLAID_ENV = "production"` for real accounts after Plaid grants Production/Trial access.
+
+The deployed Worker URL will look like `https://gig-budget-plaid.<your-account>.workers.dev`.
+
+## Connect in Gig Budget
+
+On **Money**, open **Bank balances → Set up secure connection**. Enter the Worker URL and the `APP_GATE_TOKEN` you created. Do not enter the Plaid `client_id` or `secret` in the app.
+
+Tap **Connect bank**, finish Plaid Link, then use **Refresh balances** when you want a live reading. The screen shows available and current balances separately. Plaid only refreshes when asked; the app's manual Bank figure is unchanged until you explicitly choose **Use available total**. That action writes a normal balance change, so the existing budget/set-aside behavior applies.
+
+Use **Disconnect** on a linked institution before removing the app or clearing its data. Disconnect calls Plaid's `/item/remove` endpoint before deleting the local encrypted token. If the request fails, the app keeps the connection so you can retry.
+
+## Production note
+
+This private Worker uses one shared gate token and does not store linked-item tokens server-side. Treat it as a personal integration; do not publish the gate token or deploy this Worker as a shared service for other drivers. A public Pro feature will need per-user authentication, account ownership, consent revocation and production billing approval before it can serve multiple users.

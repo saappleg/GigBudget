@@ -2,6 +2,8 @@ package com.steven.nightlybudget.data
 
 import com.steven.nightlybudget.domain.Account
 import com.steven.nightlybudget.domain.BudgetItem
+import com.steven.nightlybudget.domain.Payout
+import com.steven.nightlybudget.domain.PayoutTiming
 import com.steven.nightlybudget.domain.Shift
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -69,6 +71,97 @@ class MoneyUndoTest {
 
         assertEquals("Payout landed", repo.undoMoneyMove())
         assertEquals(5_000L, repo.state.value.pendingTotal())
+    }
+
+    @Test
+    fun `instant and weekly payout timing stay separate and a partial payout is recorded`() {
+        val repo = repository()
+        repo.setPayoutTiming(Account.LYFT, PayoutTiming.WEEKLY)
+        repo.logShift(
+            Shift(
+                id = "mixed-night",
+                date = "2026-11-24",
+                uberCents = 5_000L,
+                lyftCents = 3_000L,
+            ),
+        )
+
+        val earned = repo.state.value
+        assertEquals(PayoutTiming.INSTANT, earned.payoutTiming(Account.UBER))
+        assertEquals(PayoutTiming.WEEKLY, earned.payoutTiming(Account.LYFT))
+        assertEquals(3_000L, earned.pendingTotal())
+        assertEquals(5_000L, earned.unassigned())
+
+        repo.markPayoutLanded(Account.LYFT, 1_000L)
+        val partial = repo.state.value
+        assertEquals(2_000L, partial.pendingBalance(Account.LYFT))
+        assertEquals(2_000L, partial.pendingTotal())
+        assertEquals(1_000L, partial.payouts.single().cents)
+        assertEquals(Account.LYFT, partial.payouts.single().platform)
+
+        // Switching the app to Instant cannot release an amount the driver has not confirmed.
+        repo.setPayoutTiming(Account.LYFT, PayoutTiming.INSTANT)
+        assertEquals(PayoutTiming.WEEKLY, repo.state.value.payoutTiming(Account.LYFT))
+        repo.markPayoutLanded(Account.LYFT, 2_000L)
+        repo.setPayoutTiming(Account.LYFT, PayoutTiming.INSTANT)
+        assertEquals(PayoutTiming.INSTANT, repo.state.value.payoutTiming(Account.LYFT))
+        assertEquals(0L, repo.state.value.pendingTotal())
+
+        val withOtherPlatformPayout = repo.state.value.copy(
+            payouts = repo.state.value.payouts + Payout(
+                id = "doordash-payout",
+                date = "2026-11-25",
+                platform = Account.DOORDASH,
+                cents = 4_500L,
+            ),
+        )
+        val restored = BudgetStore.decode(BudgetStore.encode(withOtherPlatformPayout))
+        assertEquals(PayoutTiming.INSTANT, restored.payoutTiming(Account.LYFT))
+        assertEquals(3, restored.payouts.size)
+        assertEquals(Account.DOORDASH, restored.payouts.first { it.id == "doordash-payout" }.platform)
+    }
+
+    @Test
+    fun `changing to weekly does not let edits or deletion of old instant shifts consume new pending`() {
+        val repo = repository()
+        repo.logShift(Shift(id = "instant-night", date = "2026-11-20", uberCents = 5_000L))
+        repo.setPayoutTiming(Account.UBER, PayoutTiming.WEEKLY)
+        repo.logShift(Shift(id = "weekly-night", date = "2026-11-24", uberCents = 10_000L))
+
+        repo.updateShift(Shift(id = "instant-night", date = "2026-11-20", uberCents = 6_000L))
+        assertEquals(11_000L, repo.state.value.pendingBalance(Account.UBER))
+        repo.updateShift(Shift(id = "instant-night", date = "2026-11-20", uberCents = 5_000L))
+        assertEquals(10_000L, repo.state.value.pendingBalance(Account.UBER))
+
+        repo.deleteShift("instant-night")
+        assertEquals(10_000L, repo.state.value.pendingBalance(Account.UBER))
+        repo.markPayoutLanded(Account.UBER, 4_000L)
+        assertEquals(6_000L, repo.state.value.pendingBalance(Account.UBER))
+        assertEquals(6_000L, repo.state.value.shifts.single().pendingEarnings?.get(Account.UBER))
+    }
+
+    @Test
+    fun `legacy pending total is attached to the newest shifts when payout markers are migrated`() {
+        val repo = repository()
+        repo.setPayoutTiming(Account.UBER, PayoutTiming.WEEKLY)
+        repo.logShift(Shift(id = "paid", date = "2026-11-20", uberCents = 5_000L))
+        repo.logShift(Shift(id = "waiting", date = "2026-11-24", uberCents = 10_000L))
+        repo.markPayoutLanded(Account.UBER, 5_000L)
+
+        val legacy = BudgetStore.encode(repo.state.value)
+        legacy.getJSONObject("settings").apply {
+            put("pendingEnabled", true)
+            remove("payoutTimings")
+        }
+        val shifts = legacy.getJSONArray("shifts")
+        for (index in 0 until shifts.length()) {
+            shifts.getJSONObject(index).remove("pendingEarnings")
+        }
+
+        val loaded = BudgetStore.decode(legacy)
+        assertEquals(10_000L, loaded.pendingBalance(Account.UBER))
+        assertEquals(0L, loaded.shifts.first { it.id == "paid" }.pendingEarnings?.get(Account.UBER) ?: 0L)
+        assertEquals(10_000L, loaded.shifts.first { it.id == "waiting" }.pendingEarnings?.get(Account.UBER))
     }
 
     @Test

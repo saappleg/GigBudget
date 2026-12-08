@@ -64,7 +64,9 @@ object Diagnostics {
                 append(account.label)
                 append(' ')
                 append(Money.format(state.balance(account)))
-                if (state.pendingBalance(account) > 0L) {
+                if (state.payoutTiming(account) == com.steven.nightlybudget.domain.PayoutTiming.WEEKLY &&
+                    state.pendingBalance(account) > 0L
+                ) {
                     append(" (pending ")
                     append(Money.format(state.pendingBalance(account)))
                     append(')')
@@ -76,8 +78,11 @@ object Diagnostics {
                 "set aside ${Money.format(state.reservedForItems())} of " +
                     "${Money.format(SetAside.backing(state))} in the accounts",
             )
+            val weeklyPlatforms = Account.GIGS.filter {
+                state.payoutTiming(it) == com.steven.nightlybudget.domain.PayoutTiming.WEEKLY
+            }
             appendLine("set-aside ${if (state.settings.setAsideEnabled) "on" else "off"} · " +
-                "pending ${if (state.settings.pendingEnabled) "on" else "off"}")
+                "weekly payouts ${weeklyPlatforms.joinToString { it.label }.ifEmpty { "none" }}")
             appendLine()
             appendLine("— the night —")
             if (next == null) {

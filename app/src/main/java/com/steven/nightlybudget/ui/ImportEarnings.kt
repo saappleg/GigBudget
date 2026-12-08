@@ -6,7 +6,10 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -18,6 +21,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -27,8 +31,12 @@ import com.steven.nightlybudget.domain.Dates
 import com.steven.nightlybudget.domain.EarningsImport
 import com.steven.nightlybudget.domain.Money
 import com.steven.nightlybudget.domain.Shift
+import com.steven.nightlybudget.domain.ScannedShift
 import java.time.LocalDate
 import java.time.LocalTime
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /**
  * The earnings import: paste the text, or arrive here with the text already read from a screenshot.
@@ -54,12 +62,30 @@ fun ImportEarningsDialog(
         )
     }
     var text by remember { mutableStateOf(initialText) }
-    val nights = remember(text, platform, today) {
-        if (text.isBlank()) emptyList() else EarningsImport.parse(text, today, platform)
+    val nights by produceState(
+        initialValue = emptyList<ScannedShift>(),
+        key1 = text,
+        key2 = platform,
+        key3 = today,
+    ) {
+        if (text.isBlank()) {
+            value = emptyList()
+        } else {
+            delay(120)
+            value = withContext(Dispatchers.Default) {
+                EarningsImport.parse(text, today, platform)
+            }
+        }
     }
-    val plan = remember(nights, existing) {
-        EarningsImport.plan(existing, nights)
+    val planResult by produceState<EarningsImport.MergePlan?>(
+        initialValue = null,
+        key1 = nights,
+        key2 = existing,
+    ) {
+        value = withContext(Dispatchers.Default) { EarningsImport.plan(existing, nights) }
     }
+    val emptyPlan = remember { EarningsImport.MergePlan(emptyList(), emptyList()) }
+    val plan = planResult ?: emptyPlan
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -121,24 +147,29 @@ fun ImportEarningsDialog(
                                 Money.format(EarningsImport.totalCents(nights)),
                             style = MaterialTheme.typography.titleSmall,
                         )
-                        nights.forEach { night ->
-                            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-                                Text(
-                                    text = Dates.short(night.date) + (
-                                        if (night.hasTime) {
-                                            " · ${Dates.clockLabel(LocalTime.of(night.atMinute / 60, night.atMinute % 60))}"
-                                        } else {
-                                            ""
-                                        }
-                                        ),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Text(
-                                    text = Money.format(night.cents),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                )
+                        LazyColumn(
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            itemsIndexed(nights, key = { index, night -> "${night.date}-$index" }) { _, night ->
+                                Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                                    Text(
+                                        text = Dates.short(night.date) + (
+                                            if (night.hasTime) {
+                                                " · ${Dates.clockLabel(LocalTime.of(night.atMinute / 60, night.atMinute % 60))}"
+                                            } else {
+                                                ""
+                                            }
+                                            ),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Text(
+                                        text = Money.format(night.cents),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
+                                }
                             }
                         }
                         if (plan.amends.isNotEmpty()) {
@@ -167,7 +198,7 @@ fun ImportEarningsDialog(
         },
         confirmButton = {
             TextButton(
-                enabled = !plan.isEmpty && platforms.isNotEmpty(),
+                enabled = planResult != null && !plan.isEmpty && platforms.isNotEmpty(),
                 onClick = { onImport(plan) },
             ) { Text(if (plan.isEmpty) "Import" else "Import ${plan.nights}") }
         },

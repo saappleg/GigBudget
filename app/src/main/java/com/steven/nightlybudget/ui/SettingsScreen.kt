@@ -1,6 +1,7 @@
 package com.steven.nightlybudget.ui
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -22,8 +23,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowDown
+import com.steven.nightlybudget.ui.icons.AppIcons as Icons
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -48,11 +48,14 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.app.NotificationManagerCompat
+import android.provider.Settings as AndroidSettings
 import com.steven.nightlybudget.BuildConfig
 import com.steven.nightlybudget.data.AppLog
 import com.steven.nightlybudget.data.Diagnostics
@@ -68,6 +71,7 @@ import com.steven.nightlybudget.domain.Coach
 import com.steven.nightlybudget.domain.CsvExport
 import com.steven.nightlybudget.domain.Dates
 import com.steven.nightlybudget.domain.Money
+import com.steven.nightlybudget.domain.PayoutTiming
 import com.steven.nightlybudget.domain.ProFeature
 import com.steven.nightlybudget.domain.ThemeMode
 import com.steven.nightlybudget.domain.Tier
@@ -77,6 +81,8 @@ import com.steven.nightlybudget.widget.WidgetUpdater
 import org.json.JSONObject
 import java.time.LocalTime
 import kotlinx.coroutines.launch
+
+private enum class NotificationSetting { REMINDER, PACE, LIVE }
 
 /**
  * Everything that used to stretch Plan, Money and the walkthrough into long pages: shift timing,
@@ -127,16 +133,50 @@ fun SettingsScreen(
     // asked for only at launch, and only if a setting was already on — so switching the reminder on
     // later armed the alarm and then posted nothing at all, because Android drops a notification
     // from an app it has not allowed rather than raising an error.
+    fun hasNotificationPermission(): Boolean =
+        (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED) &&
+            NotificationManagerCompat.from(context).areNotificationsEnabled()
+
+    var notificationsAllowed by remember { mutableStateOf(hasNotificationPermission()) }
+    var settingAfterPermission by remember { mutableStateOf<NotificationSetting?>(null) }
     val notificationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
-    ) { }
-    fun askForNotifications() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-        val granted = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.POST_NOTIFICATIONS,
-        ) == PackageManager.PERMISSION_GRANTED
-        if (!granted) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+    ) { granted ->
+        notificationsAllowed = granted
+        val setting = settingAfterPermission
+        settingAfterPermission = null
+        if (granted) {
+            when (setting) {
+                NotificationSetting.REMINDER -> actions.setRemindersEnabled(true)
+                NotificationSetting.PACE -> actions.setPaceAlertEnabled(true)
+                NotificationSetting.LIVE -> actions.setLiveNotificationEnabled(true)
+                null -> Unit
+            }
+        } else if (setting != null) {
+            onMessage("Notification permission was denied. This setting stayed off.")
+        }
+    }
+    val notificationSettings = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) {
+        notificationsAllowed = hasNotificationPermission()
+    }
+    fun enableNotification(setting: NotificationSetting) {
+        if (hasNotificationPermission()) {
+            notificationsAllowed = true
+            when (setting) {
+                NotificationSetting.REMINDER -> actions.setRemindersEnabled(true)
+                NotificationSetting.PACE -> actions.setPaceAlertEnabled(true)
+                NotificationSetting.LIVE -> actions.setLiveNotificationEnabled(true)
+            }
+        } else {
+            settingAfterPermission = setting
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
 
     val folderLauncher = rememberLauncherForActivityResult(
@@ -442,6 +482,28 @@ fun SettingsScreen(
         // Shift & alerts
         if (openSection == "shift") {
 
+        if (!notificationsAllowed) {
+            item(key = "notification-permission") {
+                PanelCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                        Text("Android notifications are off", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "Reminders and live updates cannot appear until notifications are " +
+                                "allowed for Gig Budget.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(onClick = {
+                            notificationSettings.launch(
+                                Intent(AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                    .putExtra(AndroidSettings.EXTRA_APP_PACKAGE, context.packageName),
+                            )
+                        }) { Text("Open notification settings") }
+                    }
+                }
+            }
+        }
+
         item(key = "shift") {
             PanelCard(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
@@ -584,8 +646,8 @@ fun SettingsScreen(
                         checked = state.settings.remindersEnabled,
                         modifier = Modifier.semantics { contentDescription = "Evening reminder" },
                         onCheckedChange = { enabled ->
-                            if (enabled) askForNotifications()
-                            actions.setRemindersEnabled(enabled)
+                            if (enabled) enableNotification(NotificationSetting.REMINDER)
+                            else actions.setRemindersEnabled(false)
                         },
                     )
                 }
@@ -611,8 +673,8 @@ fun SettingsScreen(
                         checked = state.settings.paceAlertEnabled,
                         modifier = Modifier.semantics { contentDescription = "Mid-shift warning" },
                         onCheckedChange = { enabled ->
-                            if (enabled) askForNotifications()
-                            actions.setPaceAlertEnabled(enabled)
+                            if (enabled) enableNotification(NotificationSetting.PACE)
+                            else actions.setPaceAlertEnabled(false)
                         },
                     )
                 }
@@ -652,8 +714,8 @@ fun SettingsScreen(
                         checked = state.settings.liveNotificationEnabled,
                         modifier = Modifier.semantics { contentDescription = "Tonight's number notification" },
                         onCheckedChange = { enabled ->
-                            if (enabled) askForNotifications()
-                            actions.setLiveNotificationEnabled(enabled)
+                            if (enabled) enableNotification(NotificationSetting.LIVE)
+                            else actions.setLiveNotificationEnabled(false)
                         },
                     )
                 }
@@ -664,7 +726,7 @@ fun SettingsScreen(
         item(key = "bills-header") {
             CollapsibleHeader(
                 title = "Bills",
-                summary = "Money set aside each night, and what is still pending",
+                summary = "Money set aside each night, and how each app pays",
                 open = openSection == "bills",
                 onToggle = { openSection = if (openSection == "bills") null else "bills" },
             )
@@ -703,34 +765,48 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "pending") {
+        item(key = "payout-timing") {
             PanelCard(Modifier.fillMaxWidth()) {
-                Row(
+                Column(
                     Modifier.fillMaxWidth().padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Wait for the payout", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            if (state.settings.pendingEnabled) {
-                                "On: a night's platform earnings stay pending until you mark the " +
-                                    "payout as landed, so the nightly number only counts money you can " +
-                                    "actually spend."
-                            } else {
-                                "Off: logging a shift raises your money in hand straight away. Turn " +
-                                    "this on if a fare can sit in the app for days before it reaches " +
-                                    "your bank."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Switch(
-                        checked = state.settings.pendingEnabled,
-                        modifier = Modifier.semantics { contentDescription = "Wait for the payout" },
-                        onCheckedChange = { actions.setPendingEnabled(it) },
+                    Text("Payout timing by app", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Instant earnings are available in that app's balance as soon as you log " +
+                            "them. Weekly earnings stay pending until you record each payout. " +
+                            "Changing timing applies to new earnings; weekly apps use the pay-week " +
+                            "start day selected above.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    Account.GIGS.forEach { platform ->
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(platform.label, style = MaterialTheme.typography.bodyLarge)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(
+                                    selected = state.payoutTiming(platform) == PayoutTiming.INSTANT,
+                                    onClick = { actions.setPayoutTiming(platform, PayoutTiming.INSTANT) },
+                                    label = { Text("Instant") },
+                                )
+                                FilterChip(
+                                    selected = state.payoutTiming(platform) == PayoutTiming.WEEKLY,
+                                    onClick = { actions.setPayoutTiming(platform, PayoutTiming.WEEKLY) },
+                                    label = { Text("Weekly") },
+                                )
+                            }
+                            if (state.payoutTiming(platform) == PayoutTiming.WEEKLY &&
+                                state.pendingBalance(platform) > 0L
+                            ) {
+                                Text(
+                                    "Record ${Money.format(state.pendingBalance(platform))} as received " +
+                                        "before switching to Instant.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1325,7 +1401,10 @@ fun SettingsScreen(
                     val ok = actions.restoreSnapshot(preview.name)
                     previewing = null
                     if (ok) refresh++
-                    onMessage(if (ok) "Restored ${preview.savedAt}" else "That point could not be read")
+                    onMessage(
+                        if (ok) "Restored ${preview.savedAt}"
+                        else "Restore failed; your current budget was kept",
+                    )
                 }) { Text("Restore") }
             },
             dismissButton = { TextButton(onClick = { previewing = null }) { Text("Cancel") } },
@@ -1395,7 +1474,10 @@ fun SettingsScreen(
                     importPreview = null
                     undoPoint = BudgetStore.undoPoint(context)
                     refresh++
-                    onMessage(if (ok) "Backup imported" else "That backup could not be imported")
+                    onMessage(
+                        if (ok) "Backup imported"
+                        else "Import failed; your current budget was kept",
+                    )
                 }) { Text("Import") }
             },
             dismissButton = { TextButton(onClick = { importPreview = null }) { Text("Cancel") } },
@@ -1460,7 +1542,9 @@ fun SettingsScreen(
             text = {
                 Text(
                     "Bills, shifts, fuel and balances are removed and the app returns to setup. " +
-                        "A restore point is kept, so this can be undone from Restore points.",
+                        "A restore point is kept, so this can be undone from Restore points. " +
+                        "Plaid bank links are stored separately; disconnect them from Money first " +
+                        "or they will remain connected.",
                 )
             },
             confirmButton = {
@@ -1570,7 +1654,7 @@ private fun CollapsibleHeader(
         modifier = Modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.large)
-            .clickable(onClick = onToggle)
+            .clickable(role = Role.Button, onClick = onToggle)
             .semantics { stateDescription = if (open) "Expanded" else "Collapsed" }
             .padding(start = 12.dp, end = 10.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,

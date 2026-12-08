@@ -18,6 +18,7 @@ import com.steven.nightlybudget.domain.Goal
 import com.steven.nightlybudget.domain.NightCost
 import com.steven.nightlybudget.domain.Offer
 import com.steven.nightlybudget.domain.Payout
+import com.steven.nightlybudget.domain.PayoutTiming
 import com.steven.nightlybudget.domain.Quest
 import com.steven.nightlybudget.domain.Recurrence
 import com.steven.nightlybudget.domain.Blank
@@ -178,12 +179,11 @@ object BudgetStore {
      * The copy written just before a restore or an import, so it can be put back with one tap. The
      * safety net already existed; this is what lets the driver see it.
      */
-    fun rememberUndo(context: Context, name: String?) {
+    fun rememberUndo(context: Context, name: String?): Boolean =
         prefs(context).edit().apply {
             if (name == null) remove("undoName") else putString("undoName", name)
             putLong("undoAt", System.currentTimeMillis())
-        }.apply()
-    }
+        }.commit()
 
     fun undoPoint(context: Context): Pair<String, Long>? =
         prefs(context).getString("undoName", null)?.let { it to prefs(context).getLong("undoAt", 0L) }
@@ -359,6 +359,16 @@ object BudgetStore {
                     }
                 }
             }
+            shift.optJSONObject("pendingEarnings")?.let { map ->
+                val keys = map.keys()
+                while (keys.hasNext()) {
+                    val name = keys.next()
+                    require(Account.entries.any { it.name == name && it.gig }) {
+                        "Invalid pending platform"
+                    }
+                    require(validCents(map.opt(name))) { "Invalid pending earnings" }
+                }
+            }
             // Fares and itemised costs sit behind the night's totals, so a malformed row would not
             // change the money but could put a fare at an impossible hour or a cost at a negative
             // amount. They are checked here because this is the one path that replaces everything.
@@ -430,7 +440,36 @@ object BudgetStore {
         return decode(json)
     }
 
+    private fun normalizePendingMarkers(
+        shifts: List<Shift>,
+        pending: Map<Account, Long>,
+        settings: Settings,
+    ): List<Shift> {
+        val markers = shifts.map { it.pendingEarnings?.toMutableMap() ?: mutableMapOf() }
+        val unmarked = shifts.indices.filter { shifts[it].pendingEarnings == null }
+            .sortedByDescending { shifts[it].date }
+        Account.GIGS.forEach { platform ->
+            val timing = settings.payoutTimings[platform]
+                ?: if (settings.pendingEnabled) PayoutTiming.WEEKLY else PayoutTiming.INSTANT
+            if (timing != PayoutTiming.WEEKLY) return@forEach
+            val explicit = shifts.sumOf { it.pendingEarnings?.get(platform) ?: 0L }
+            var remaining = ((pending[platform] ?: 0L) - explicit).coerceAtLeast(0L)
+            for (index in unmarked) {
+                if (remaining <= 0L) break
+                val shift = shifts[index]
+                val capacity = (shift.earningsFor(platform) + shift.tipsFor(platform)).coerceAtLeast(0L)
+                val amount = minOf(capacity, remaining)
+                if (amount > 0L) markers[index][platform] = amount
+                remaining -= amount
+            }
+        }
+        return shifts.mapIndexed { index, shift ->
+            shift.copy(pendingEarnings = markers[index].filterValues { it > 0L })
+        }
+    }
+
     fun encode(state: AppState): JSONObject = JSONObject().apply {
+        val shiftsWithPendingMarkers = normalizePendingMarkers(state.shifts, state.pending, state.settings)
         put("schema", SCHEMA)
         put("activity", JSONArray().apply {
             state.activity.forEach { event ->
@@ -471,9 +510,15 @@ object BudgetStore {
             put("paceAlertHour", state.settings.paceAlertHour)
             put("liveNotificationEnabled", state.settings.liveNotificationEnabled)
             put("lastReconciledMillis", state.settings.lastReconciledMillis)
+            put("lastBalancesEditedMillis", state.settings.lastBalancesEditedMillis)
             put("securityLockEnabled", state.settings.securityLockEnabled)
             put("setAsideEnabled", state.settings.setAsideEnabled)
             put("pendingEnabled", state.settings.pendingEnabled)
+            put("payoutTimings", JSONObject().apply {
+                state.settings.payoutTimings.forEach { (account, timing) ->
+                    if (account.gig) put(account.name, timing.name)
+                }
+            })
             put("autoLockMinutes", state.settings.autoLockMinutes)
             put("electricVehicle", state.settings.electricVehicle)
             put("kwhRateCents", state.settings.kwhRateCents)
@@ -619,7 +664,7 @@ object BudgetStore {
             }
         })
         put("shifts", JSONArray().apply {
-            state.shifts.forEach { shift ->
+            shiftsWithPendingMarkers.forEach { shift ->
                 put(JSONObject().apply {
                     put("id", shift.id)
                     put("date", shift.date)
@@ -637,6 +682,11 @@ object BudgetStore {
                     put("cashTipsCents", shift.cashTipsCents)
                     put("adjustmentCents", shift.adjustmentCents)
                     put("adjustmentNote", shift.adjustmentNote)
+                    put("pendingEarnings", JSONObject().apply {
+                        shift.pendingEarnings.orEmpty().forEach { (account, cents) ->
+                            if (account.gig && cents > 0L) put(account.name, cents)
+                        }
+                    })
                     put("gasCents", shift.gasCents)
                     put("foodCents", shift.foodCents)
                     put("otherCents", shift.otherCents)
@@ -730,9 +780,18 @@ object BudgetStore {
             paceAlertHour = settingsJson.optInt("paceAlertHour", 21).coerceIn(0, 23),
             liveNotificationEnabled = settingsJson.optBoolean("liveNotificationEnabled", true),
             lastReconciledMillis = settingsJson.optLong("lastReconciledMillis", 0L),
+            lastBalancesEditedMillis = settingsJson.optLong("lastBalancesEditedMillis", 0L),
             securityLockEnabled = settingsJson.optBoolean("securityLockEnabled", false),
             setAsideEnabled = settingsJson.optBoolean("setAsideEnabled", false),
             pendingEnabled = settingsJson.optBoolean("pendingEnabled", false),
+            payoutTimings = settingsJson.optJSONObject("payoutTimings")?.let { timings ->
+                Account.GIGS.mapNotNull { account ->
+                    val timing = runCatching {
+                        PayoutTiming.valueOf(timings.optString(account.name))
+                    }.getOrNull() ?: return@mapNotNull null
+                    account to timing
+                }.toMap()
+            }.orEmpty(),
             autoLockMinutes = settingsJson.optInt("autoLockMinutes", 0).coerceIn(0, 60),
             electricVehicle = settingsJson.optBoolean("electricVehicle", false),
             kwhRateCents = settingsJson.optLong("kwhRateCents", 0L).coerceIn(0L, 10_000L),
@@ -855,7 +914,7 @@ object BudgetStore {
         }
 
         val shiftsJson = json.optJSONArray("shifts") ?: JSONArray()
-        val shifts = (0 until shiftsJson.length()).mapNotNull { index ->
+        val parsedShifts = (0 until shiftsJson.length()).mapNotNull { index ->
             val o = shiftsJson.optJSONObject(index) ?: return@mapNotNull null
             Shift(
                 id = o.optString("id", "shift-$index"),
@@ -887,8 +946,13 @@ object BudgetStore {
                 foodItems = costsOf(o, "foodItems"),
                 cashRides = ridesOf(o),
                 odometerTenths = o.optInt("odometerTenths", 0).coerceAtLeast(0),
+                pendingEarnings = o.optJSONObject("pendingEarnings")?.let { map ->
+                    Account.GIGS.associateWith { map.optLong(it.name, 0L).coerceAtLeast(0L) }
+                        .filterValues { it > 0L }
+                },
             )
         }.filter { it.date.isNotBlank() }
+        val shifts = normalizePendingMarkers(parsedShifts, pending, settings)
 
         val offersJson = json.optJSONArray("offers") ?: JSONArray()
         val offers = (0 until offersJson.length()).mapNotNull { index ->
@@ -1002,7 +1066,7 @@ object BudgetStore {
             val platform = runCatching {
                 Account.valueOf(o.optString("platform", Account.UBER.name))
             }.getOrDefault(Account.UBER)
-            if (platform != Account.UBER && platform != Account.LYFT) return@mapNotNull null
+            if (!platform.gig) return@mapNotNull null
             val payout = Payout(
                 id = o.optString("id", "payout-$index"),
                 date = o.optString("date", ""),

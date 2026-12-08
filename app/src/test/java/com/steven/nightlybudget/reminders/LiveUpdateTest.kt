@@ -175,26 +175,46 @@ class LiveUpdateTest {
     }
 
     @Test
-    fun `an app update brings the card back without opening the app`() {
-        // Android drops every alarm and every notification an app posted when it is updated, and
-        // this app is updated almost every day. Without the package-replaced broadcast the card
-        // stayed gone until the app was next opened.
+    fun `every system restoration event brings the card back without opening the app`() {
+        // Reboot, package replacement, clock changes and exact-alarm permission changes all lose
+        // armed work. Each broadcast must rebuild the live surface without opening the app.
         val document = state(balances = mapOf(Account.UBER to 10_000L), itemCents = 40_000L)
         shadowOf(context).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         BudgetStore.save(context, document)
         val manager = context.getSystemService(NotificationManager::class.java)
+        ReminderBootReceiver.RESTORED.forEach { action ->
+            manager.cancelAll()
+            assertNull(
+                "the card has to be gone before $action is meaningful",
+                manager.activeNotifications.firstOrNull { it.id == LiveTonight.NOTIFICATION_ID },
+            )
+
+            ReminderBootReceiver().onReceive(context, Intent(action))
+
+            assertNotNull(
+                "$action should restore the live card",
+                manager.activeNotifications.firstOrNull { it.id == LiveTonight.NOTIFICATION_ID },
+            )
+        }
+    }
+
+    @Test
+    fun `disabled live updates stay off after a system restoration event`() {
+        val document = state(balances = mapOf(Account.UBER to 10_000L), itemCents = 40_000L).copy(
+            settings = Blank.state().settings.copy(
+                remindersEnabled = false,
+                paceAlertEnabled = false,
+                liveNotificationEnabled = false,
+            ),
+        )
+        shadowOf(context).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        BudgetStore.save(context, document)
+        val manager = context.getSystemService(NotificationManager::class.java)
         manager.cancelAll()
-        assertNull(
-            "the card has to be gone before the restore is meaningful",
-            manager.activeNotifications.firstOrNull { it.id == LiveTonight.NOTIFICATION_ID },
-        )
 
-        ReminderBootReceiver().onReceive(context, Intent(Intent.ACTION_MY_PACKAGE_REPLACED))
+        ReminderBootReceiver().onReceive(context, Intent(Intent.ACTION_TIME_CHANGED))
 
-        assertNotNull(
-            "a package update should restore the live card",
-            manager.activeNotifications.firstOrNull { it.id == LiveTonight.NOTIFICATION_ID },
-        )
+        assertNull(manager.activeNotifications.firstOrNull { it.id == LiveTonight.NOTIFICATION_ID })
     }
 
     @Test

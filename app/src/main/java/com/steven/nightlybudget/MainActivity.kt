@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
+import androidx.compose.material3.ComposeMaterial3Flags
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -78,8 +80,12 @@ class MainActivity : ComponentActivity() {
     /** Which platform the card's button asked for, so the pad opens already on it. */
     private var farePlatformRequested by mutableStateOf<Account?>(null)
 
+    @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // TODO: Remove this temporary migration flag when Google drops it.
+        ComposeMaterial3Flags.isSnackbarStylingFixEnabled = true
 
         // Edge-to-edge with transparent bars; icon contrast follows the light/dark theme.
         enableEdgeToEdge(

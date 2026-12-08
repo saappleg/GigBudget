@@ -300,9 +300,10 @@ fun PlanScreen(
         item(key = "payout") {
             PanelCard(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text("Payout day", style = MaterialTheme.typography.titleMedium)
+                    Text("Pay-week starts", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "The day your platform money lands. Your weekly total, the history charts and the nightly countdown all start from here.",
+                        "This is the first day used by weekly totals, history charts and the nightly " +
+                            "countdown. Choose instant or weekly payouts for each app in Settings.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

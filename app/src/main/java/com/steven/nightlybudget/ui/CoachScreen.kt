@@ -23,8 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Delete
+import com.steven.nightlybudget.ui.icons.AppIcons as Icons
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -431,7 +430,7 @@ private fun ModelPanel(forecast: Forecast) {
             forecast.weakestDay?.let { KeyValueRow("Thinnest night", dayLabel(it)) }
             KeyValueRow("Confidence", "${(forecast.confidence * 100).roundToInt()}%")
             Spacer(Modifier.height(10.dp))
-            GaugeBar(forecast.confidence)
+            GaugeBar(forecast.confidence, label = "Forecast confidence")
             Spacer(Modifier.height(10.dp))
             Text(
                 text = forecast.basis,

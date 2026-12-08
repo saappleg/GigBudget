@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -27,7 +28,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.plaid.link.OpenPlaidLink
@@ -327,7 +327,7 @@ private fun PlaidConnectionDialog(
     onSave: (String, String) -> Unit,
 ) {
     var url by remember(linked.workerUrl) { mutableStateOf(linked.workerUrl) }
-    var gateKey by remember { mutableStateOf("") }
+    val gateKey = rememberTextFieldState()
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Private Plaid connection") },
@@ -346,18 +346,17 @@ private fun PlaidConnectionDialog(
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 )
-                OutlinedTextField(
-                    value = gateKey,
-                    onValueChange = { gateKey = it },
+                SecureBudgetField(
+                    state = gateKey,
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("Worker access key") },
-                    placeholder = { Text(if (linked.hasGateToken) "Saved · leave blank to keep" else "Paste the private key") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
+                    supportingText = {
+                        Text(if (linked.hasGateToken) "Leave blank to keep the saved key." else "Paste the private key.")
+                    },
                 )
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(url, gateKey) }) { Text("Save securely") } },
+        confirmButton = { TextButton(onClick = { onSave(url, gateKey.text.toString()) }) { Text("Save securely") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

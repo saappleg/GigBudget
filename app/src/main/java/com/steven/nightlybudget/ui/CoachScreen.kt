@@ -430,7 +430,7 @@ private fun ModelPanel(forecast: Forecast) {
             forecast.weakestDay?.let { KeyValueRow("Thinnest night", dayLabel(it)) }
             KeyValueRow("Confidence", "${(forecast.confidence * 100).roundToInt()}%")
             Spacer(Modifier.height(10.dp))
-            GaugeBar(forecast.confidence)
+            GaugeBar(forecast.confidence, label = "Forecast confidence")
             Spacer(Modifier.height(10.dp))
             Text(
                 text = forecast.basis,

@@ -84,10 +84,16 @@ object Projection {
         horizon: HorizonReading,
         today: LocalDate = LocalDate.now(),
     ): CashProjection {
-        // Only money that is waiting for a payout counts as landing: with pending switched off the
-        // platform balances are already spendable, so counting them twice would invent money.
-        val waiting = if (state.settings.pendingEnabled) state.pending else emptyMap()
-        val arrivals = Account.entries.sumOf { waiting[it] ?: 0L }
+        // Only weekly-platform earnings arrive later. Instant platforms are already spendable and
+        // must not be projected a second time.
+        val waiting = Account.GIGS.associateWith { platform ->
+            if (state.payoutTiming(platform) == PayoutTiming.WEEKLY) {
+                state.pendingBalance(platform)
+            } else {
+                0L
+            }
+        }
+        val arrivals = waiting.values.sum()
         val arrivesOn = if (arrivals > 0L) Nudges.nextPayoutDay(state, today) else null
 
         val byDate = horizon.rows.groupBy { it.date }

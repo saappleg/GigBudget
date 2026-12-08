@@ -7,6 +7,7 @@ import com.steven.nightlybudget.domain.FillUp
 import com.steven.nightlybudget.domain.Goal
 import com.steven.nightlybudget.domain.Offer
 import com.steven.nightlybudget.domain.Payout
+import com.steven.nightlybudget.domain.PayoutTiming
 import com.steven.nightlybudget.domain.Policy
 import com.steven.nightlybudget.domain.Quest
 import com.steven.nightlybudget.domain.Shift
@@ -89,11 +90,17 @@ interface AppActions {
     /** Hold platform money back until a payout actually lands. */
     fun setPendingEnabled(enabled: Boolean)
 
+    /** Choose instant or weekly availability for one gig platform. */
+    fun setPayoutTiming(platform: Account, timing: PayoutTiming)
+
     /** Show or hide one gig app in every picker; logged nights and balances are kept. */
     fun setPlatformEnabled(platform: Account, enabled: Boolean)
 
     /** The payout arrived: pending platform money becomes spendable. */
     fun markPayoutLanded()
+
+    /** Records all or part of one platform's weekly payout as landed. */
+    fun markPayoutLanded(platform: Account, cents: Long)
 
     /** Holds a bill out of the nightly number without deleting it. */
     fun setPaused(itemId: String, paused: Boolean)
@@ -283,8 +290,10 @@ object NoopActions : AppActions {
     override fun setSecurityLockEnabled(enabled: Boolean) = Unit
     override fun setSetAsideEnabled(enabled: Boolean) = Unit
     override fun setPendingEnabled(enabled: Boolean) = Unit
+    override fun setPayoutTiming(platform: Account, timing: PayoutTiming) = Unit
     override fun setPlatformEnabled(platform: Account, enabled: Boolean) = Unit
     override fun markPayoutLanded() = Unit
+    override fun markPayoutLanded(platform: Account, cents: Long) = Unit
     override fun setPaused(itemId: String, paused: Boolean) = Unit
     override fun skipOccurrence(itemId: String) = Unit
     override fun setOnceAmount(itemId: String, cents: Long?) = Unit

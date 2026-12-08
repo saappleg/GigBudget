@@ -2,6 +2,7 @@ package com.steven.nightlybudget.ui
 
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.BackHandler
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -32,6 +33,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -39,10 +41,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import com.steven.nightlybudget.ui.icons.AppIcons as Icons
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -145,6 +150,7 @@ fun TonightScreen(
     /** Anything that is not gas or food: a toll, parking, a car wash, a top-up. */
     var loggingSpend by rememberSaveable { mutableStateOf(false) }
     var loggingCashRide by rememberSaveable { mutableStateOf(false) }
+    var quickActionsOpen by rememberSaveable { mutableStateOf(false) }
     var editingShift by remember { mutableStateOf<Shift?>(null) }
     var reserving by remember { mutableStateOf<BudgetItem?>(null) }
     var shiftDraft by remember { mutableStateOf<Shift?>(null) }
@@ -240,8 +246,9 @@ fun TonightScreen(
         }
     }
 
+    Box(modifier = modifier.fillMaxSize()) {
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
@@ -308,10 +315,7 @@ fun TonightScreen(
                 BalanceNudgeCard(
                     nudge = balanceNudge,
                     onCheck = onOpenBalances,
-                    onPayoutLanded = {
-                        actions.markPayoutLanded()
-                        onMessage("Payout marked as landed")
-                    },
+                    onManagePayouts = onOpenBalances,
                 )
             }
         }
@@ -649,6 +653,56 @@ fun TonightScreen(
                 },
             )
         }
+    }
+
+    if (quickActionsOpen) {
+        BackHandler { quickActionsOpen = false }
+        Box(
+            Modifier
+                .fillMaxSize()
+                .clickable(role = Role.Button, onClick = { quickActionsOpen = false })
+                .semantics { contentDescription = "Dismiss quick log menu" },
+        )
+        Surface(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 16.dp, bottom = chromePadding.calculateBottomPadding() + 16.dp),
+            shape = MaterialTheme.shapes.large,
+            tonalElevation = 4.dp,
+        ) {
+            Column(
+                Modifier
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text("Quick log", style = MaterialTheme.typography.titleSmall)
+                TextButton(onClick = { quickActionsOpen = false; loggingShift = true }) {
+                    Text("Log shift")
+                }
+                TextButton(onClick = { quickActionsOpen = false; loggingFood = true }) {
+                    Text("Log food")
+                }
+                TextButton(onClick = { quickActionsOpen = false; loggingSpend = true }) {
+                    Text("Log a spend")
+                }
+                TextButton(onClick = { quickActionsOpen = false; loggingCashRide = true }) {
+                    Text("Log cash ride")
+                }
+                OutlinedButton(onClick = { quickActionsOpen = false }) { Text("Close") }
+            }
+        }
+    } else {
+        FloatingActionButton(
+            onClick = { quickActionsOpen = true },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 16.dp, bottom = chromePadding.calculateBottomPadding() + 16.dp),
+        ) {
+            Text("Log")
+        }
+    }
     }
 
     if (importingEarnings) {
@@ -1491,7 +1545,7 @@ private fun PaceCard(
 private fun BalanceNudgeCard(
     nudge: BalanceNudge,
     onCheck: () -> Unit,
-    onPayoutLanded: () -> Unit,
+    onManagePayouts: () -> Unit,
 ) {
     PanelCard(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
@@ -1521,8 +1575,8 @@ private fun BalanceNudgeCard(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onCheck, modifier = Modifier.weight(1f)) { Text("Check now") }
                 if (nudge.pendingCents > 0L) {
-                    Button(onClick = onPayoutLanded, modifier = Modifier.weight(1f)) {
-                        Text("Payout landed", maxLines = 1)
+                    Button(onClick = onManagePayouts, modifier = Modifier.weight(1f)) {
+                        Text("Review payouts", maxLines = 1)
                     }
                 }
             }

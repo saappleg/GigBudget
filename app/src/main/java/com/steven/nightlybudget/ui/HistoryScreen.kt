@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -188,6 +189,8 @@ fun HistoryScreen(
     ) {
         item(key = "hero") { IncomeHero(insights) }
 
+        item(key = "week-timeline") { WeekTimeline(state, target.today) }
+
         item(key = "settle") {
             SettleUpCard(
                 close = SettleUp.of(state, target),
@@ -257,7 +260,7 @@ fun HistoryScreen(
         item(key = "weeks-header") {
             SectionHeader(
                 text = "Pay weeks",
-                trailing = "from ${state.settings.payoutDay.name.lowercase().replaceFirstChar { it.uppercase() }} payout",
+                trailing = "starting ${state.settings.payoutDay.name.lowercase().replaceFirstChar { it.uppercase() }}",
             )
         }
 
@@ -654,7 +657,7 @@ private fun NightRow(shift: Shift, floorCents: Long, onOpen: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onOpen)
+            .clickable(role = Role.Button, onClick = onOpen)
             .padding(horizontal = 4.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -700,6 +703,64 @@ private fun NightRow(shift: Shift, floorCents: Long, onOpen: () -> Unit) {
             Money.format(shift.earningsCents),
             style = MaterialTheme.typography.titleMedium,
         )
+    }
+}
+
+@Composable
+private fun WeekTimeline(state: AppState, today: java.time.LocalDate) {
+    val start = Dates.payWeekStart(today, state.settings.payoutDay)
+    val rows = (0L..6L).map { offset ->
+        val date = start.plusDays(offset)
+        val key = Dates.key(date)
+        val shift = state.shifts.firstOrNull { it.date == key }
+        val scheduled = date.dayOfWeek in state.settings.drivingDays || key in state.drivenAnyway
+        val status = when {
+            shift != null && !shift.costOnly -> "Logged"
+            shift?.costOnly == true -> "Costs logged"
+            key in state.skipped -> "Skipped"
+            key in state.timeOff -> "Planned off"
+            !scheduled -> "Off"
+            date.isAfter(today) -> "Planned"
+            date == today -> "Tonight"
+            else -> "Missing log"
+        }
+        date to status
+    }
+    PanelCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Text("This pay week", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Logged, skipped, planned-off, and nights that still need a log.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(8.dp))
+            rows.forEachIndexed { index, (date, status) ->
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        Dates.short(date),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        status,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = when (status) {
+                            "Logged" -> MaterialTheme.colorScheme.primary
+                            "Missing log" -> MaterialTheme.colorScheme.error
+                            "Tonight" -> MaterialTheme.colorScheme.tertiary
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
+                if (index < rows.lastIndex) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                }
+            }
+        }
     }
 }
 

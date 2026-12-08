@@ -305,6 +305,8 @@ data class Shift(
     val adjustmentCents: Long = 0L,
     /** What the adjustment was for, so a negative number is never a mystery later. */
     val adjustmentNote: String = "",
+    /** The part of each platform's earnings from this shift that is still awaiting payout. */
+    val pendingEarnings: Map<Account, Long>? = null,
 ) {
     /** What one app put on the night, whichever app it is. */
     fun earningsFor(platform: Account): Long = when (platform) {
@@ -561,6 +563,9 @@ data class GigBlock(
 /** Which palette the app paints with. SYSTEM follows the phone; the other two override it. */
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
+/** Whether one platform's earnings are spendable at once or held for its weekly payout. */
+enum class PayoutTiming { INSTANT, WEEKLY }
+
 data class Settings(
     val gasAllowanceCents: Long = 3000L,
     val foodAllowanceCents: Long = 3000L,
@@ -613,6 +618,8 @@ data class Settings(
     val liveNotificationEnabled: Boolean = true,
     /** The last time balances were checked against reality, in epoch millis. 0 means never. */
     val lastReconciledMillis: Long = 0L,
+    /** The last manual balance edit, kept separate from a full reconciliation. */
+    val lastBalancesEditedMillis: Long = 0L,
     /** Require the phone's own lock before the budget is shown. */
     val securityLockEnabled: Boolean = false,
     /**
@@ -621,11 +628,10 @@ data class Settings(
      * the reserved amounts stay in the document, so turning it on later brings them back.
      */
     val setAsideEnabled: Boolean = false,
-    /**
-     * Hold platform money back until a payout actually lands. Off by default: with it off, a logged
-     * fare raises the money on hand immediately, which is how the app has always read.
-     */
+    /** Legacy default for saved budgets that predate per-platform payout timing. */
     val pendingEnabled: Boolean = false,
+    /** Per-platform payout timing. Empty entries inherit [pendingEnabled] for old saved budgets. */
+    val payoutTimings: Map<Account, PayoutTiming> = emptyMap(),
     /**
      * Minutes the app may sit in the background before the lock gate comes back. 0 locks the moment
      * the app is left, which is what the gate did before this setting existed.
@@ -800,9 +806,15 @@ data class AppState(
     /** Cash and bank, then each gig app the driver uses, in the order every picker shows them. */
     fun visibleAccounts(): List<Account> = listOf(Account.CASH, Account.BANK) + platforms()
     fun pendingBalance(account: Account): Long = pending[account] ?: 0L
-    /** Platform money that has been earned but has not landed yet. Inert unless switched on. */
+    fun payoutTiming(account: Account): PayoutTiming =
+        settings.payoutTimings[account]
+            ?: if (settings.pendingEnabled) PayoutTiming.WEEKLY else PayoutTiming.INSTANT
+
+    /** Platform money that has been earned but not paid out, across weekly platforms only. */
     fun pendingTotal(): Long =
-        if (!settings.pendingEnabled) 0L else Account.entries.sumOf { pendingBalance(it) }
+        Account.GIGS.sumOf { account ->
+            if (payoutTiming(account) == PayoutTiming.WEEKLY) pendingBalance(account) else 0L
+        }
     /** Envelopes only count while set-aside is on; off, they are inert bookkeeping. */
     fun reservedForItems(): Long =
         if (!settings.setAsideEnabled) 0L

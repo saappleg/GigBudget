@@ -14,6 +14,7 @@ import com.steven.nightlybudget.domain.FillUp
 import com.steven.nightlybudget.domain.Goal
 import com.steven.nightlybudget.domain.Offer
 import com.steven.nightlybudget.domain.Payout
+import com.steven.nightlybudget.domain.PayoutTiming
 import com.steven.nightlybudget.domain.Policy
 import com.steven.nightlybudget.domain.Quest
 import com.steven.nightlybudget.domain.Shift
@@ -125,10 +126,16 @@ class BudgetViewModel(private val repository: BudgetRepository) : ViewModel(), A
 
     override fun setPendingEnabled(enabled: Boolean) = repository.setPendingEnabled(enabled)
 
+    override fun setPayoutTiming(platform: Account, timing: PayoutTiming) =
+        repository.setPayoutTiming(platform, timing)
+
     override fun setPlatformEnabled(platform: Account, enabled: Boolean) =
         repository.setPlatformEnabled(platform, enabled)
 
     override fun markPayoutLanded() = repository.markPayoutLanded()
+
+    override fun markPayoutLanded(platform: Account, cents: Long) =
+        repository.markPayoutLanded(platform, cents)
 
     override fun setPaused(itemId: String, paused: Boolean) = repository.setPaused(itemId, paused)
 

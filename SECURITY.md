@@ -1,8 +1,12 @@
 # Security
 
-Gig Budget keeps a driver's income, bills and balances in one JSON document on the phone. There is
-no account, no server and no telemetry. The things worth protecting are therefore the document
-itself, the optional encrypted backups, and the key the APK is signed with.
+Gig Budget keeps a driver's income, bills and manual balances in one JSON document on the phone.
+There is no Gig Budget account or telemetry. The optional Plaid connection sends bank-link and
+balance requests to the Worker URL the owner configures, then that Worker forwards requests to
+Plaid. Plaid Item access tokens, bank names, masked account numbers and balance snapshots are stored
+in a separate Android Keystore-encrypted file and are not included in the budget document, exports
+or restore points. The Worker template does not persist access tokens. The other things worth
+protecting are the budget document, optional encrypted backups, and the key the APK is signed with.
 
 ## Reporting a vulnerability
 
@@ -30,8 +34,11 @@ There is no bounty. Reports are read and answered as time allows, and a fix ship
 
 - Anyone with an unlocked phone and developer access reading the app's private storage. The app is
   local-first by design; the OS is the boundary.
-- The Gemini coach sending the text or picture you explicitly ask it to send. That request is the
-  only thing that leaves the device, and it goes to Google's API with the key you supplied.
+- The Gemini coach sending the text or picture you explicitly ask it to send to Google's API with
+  the key you supplied.
+- Plaid Link and balance requests when you explicitly connect a bank, refresh balances, or
+  disconnect an Item. The Plaid API secret stays on the configured Worker; the app sends the
+  encrypted-on-device Item access token to that Worker over HTTPS for the requested operation.
 - Losing the keystore. That is a release-management problem, documented in the README, not a
   vulnerability.
 

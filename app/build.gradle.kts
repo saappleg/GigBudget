@@ -21,8 +21,8 @@ android {
         // The on-device smoke suite: the only check that proves the real store, the real clock and a
         // real Compose tree work on the phone rather than only under Robolectric.
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 118
-        versionName = "11.52"
+        versionCode = 119
+        versionName = "11.53"
 
         ndk {
             // The bundled text recogniser ships native libraries; package only phone ABIs so the
@@ -101,6 +101,7 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
+    implementation("com.plaid.link:sdk-core:6.4.0")
     // Frosted chrome (material-3-frosted skill): real backdrop blur for the app bar and the nav
     // capsule, over the content that scrolls beneath them. All Haze artifacts share one version.
     implementation("dev.chrisbanes.haze:haze:2.1.0")

@@ -56,6 +56,7 @@ import com.steven.nightlybudget.domain.FuelReceipt
 import com.steven.nightlybudget.domain.FuelSummary
 import com.steven.nightlybudget.domain.ReceiptScanner
 import com.steven.nightlybudget.domain.Money
+import com.steven.nightlybudget.domain.PayoutTiming
 import com.steven.nightlybudget.domain.Reconcile
 import com.steven.nightlybudget.domain.SetAside
 import com.steven.nightlybudget.domain.MoneyActivity
@@ -225,7 +226,18 @@ fun BalancesScreen(
             }
         }
 
-        if (state.settings.pendingEnabled) {
+        item(key = "plaid-bank-balances") {
+            PlaidBankBalancesCard(
+                state = state,
+                actions = actions,
+                onMessage = onMessage,
+            )
+        }
+
+        if (Account.GIGS.any {
+                state.payoutTiming(it) == PayoutTiming.WEEKLY && state.pendingBalance(it) > 0L
+            }
+        ) {
             item(key = "pending") {
                 PendingCard(state = state, actions = actions, onMessage = onMessage)
             }
@@ -956,32 +968,81 @@ private fun ActivityRow(event: MoneyActivity) {
  */
 @Composable
 private fun PendingCard(state: AppState, actions: AppActions, onMessage: (String) -> Unit) {
-    val pending = state.pendingTotal()
+    val waiting = Account.GIGS.filter {
+        state.payoutTiming(it) == PayoutTiming.WEEKLY && state.pendingBalance(it) > 0L
+    }
+    var partialPlatform by remember { mutableStateOf<Account?>(null) }
+    var partialAmount by remember(partialPlatform) { mutableStateOf("") }
     PanelCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("Still to arrive", style = MaterialTheme.typography.titleMedium)
+            Text("Weekly payouts still to arrive", style = MaterialTheme.typography.titleMedium)
             Text(
-                text = if (pending <= 0L) {
-                    "Nothing is waiting on a payout. Logged platform earnings are counted as money " +
-                        "you already have."
-                } else {
-                    "${Money.format(pending)} is earned but not paid out yet, so it is not counted " +
-                        "toward tonight's number. Mark it landed once the transfer reaches your bank."
-                },
+                text = "These amounts stay out of unassigned money until each transfer arrives. " +
+                    "Record a full or partial payout for the platform that paid you.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (pending > 0L) {
+            waiting.forEach { platform ->
                 Spacer(Modifier.height(10.dp))
-                OutlinedButton(
-                    onClick = {
-                        actions.markPayoutLanded()
-                        onMessage("Payout landed")
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("Payout landed") }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(platform.label, style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "${Money.format(state.pendingBalance(platform))} pending",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    TextButton(onClick = { partialPlatform = platform }) { Text("Partial") }
+                    OutlinedButton(onClick = {
+                        val amount = state.pendingBalance(platform)
+                        actions.markPayoutLanded(platform, amount)
+                        onMessage("${platform.label} payout recorded · ${Money.format(amount)}")
+                    }) { Text("Full") }
+                }
             }
         }
+    }
+
+    val platform = partialPlatform
+    if (platform != null) {
+        val amount = partialAmount.toCentsOrZero()
+        val maximum = state.pendingBalance(platform)
+        AlertDialog(
+            onDismissRequest = { partialPlatform = null },
+            title = { Text("Record ${platform.label} payout") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Enter what arrived. This clears up to ${Money.format(maximum)} from the " +
+                            "pending amount; any difference stays visible in payout history.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    BudgetField(
+                        value = partialAmount,
+                        onValueChange = { partialAmount = it },
+                        label = { Text("Amount received") },
+                        prefix = { Text("$") },
+                        placeholder = { Text("0.00") },
+                        singleLine = true,
+                        isError = amount != null && amount <= 0L,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = amount != null && amount > 0L,
+                    onClick = {
+                        val cents = amount ?: return@TextButton
+                        actions.markPayoutLanded(platform, cents)
+                        partialPlatform = null
+                        onMessage("${platform.label} payout recorded · ${Money.format(cents)}")
+                    },
+                ) { Text("Record payout") }
+            },
+            dismissButton = { TextButton(onClick = { partialPlatform = null }) { Text("Cancel") } },
+        )
     }
 }
 
@@ -993,21 +1054,31 @@ private fun PendingCard(state: AppState, actions: AppActions, onMessage: (String
 private fun ReconcileCard(state: AppState, actions: AppActions, onMessage: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val last = state.settings.lastReconciledMillis
+    val edited = state.settings.lastBalancesEditedMillis
 
     PanelCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Text("Check against reality", style = MaterialTheme.typography.titleMedium)
             Text(
                 text = if (last <= 0L) {
-                    "These balances have never been checked against the real accounts. A quick " +
+                    "These balances have never had a full check against the real accounts. A quick " +
                         "check now keeps every target honest."
                 } else {
-                    "Last checked ${checkedAgo(last)}. Compare the four accounts and log any " +
+                    "Last full check ${checkedAgo(last)}. Compare the accounts and log any " +
                         "difference as one money move."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (edited > 0L) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Balances last edited ${checkedAgo(edited)}. A manual edit does not replace a " +
+                        "full account check.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Spacer(Modifier.height(10.dp))
             OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
                 Text("Refresh balances")
@@ -1107,6 +1178,7 @@ private fun ProjectionCard(state: AppState, today: LocalDate) {
         state.items,
         state.pending,
         state.settings.pendingEnabled,
+        state.settings.payoutTimings,
     ) {
         Projection.read(state, horizon, today)
     }

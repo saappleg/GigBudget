@@ -3,6 +3,7 @@ package com.steven.nightlybudget.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -34,6 +35,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.steven.nightlybudget.domain.Account
@@ -131,7 +135,12 @@ fun OnboardingScreen(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f))
             Spacer(Modifier.height(14.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f).semantics(mergeDescendants = true) {
+                        contentDescription = "Step ${step + 1} of $STEPS"
+                    },
+                ) {
                     repeat(STEPS) { index ->
                         Box(
                             Modifier
@@ -275,9 +284,10 @@ private fun WeekStep(
     }
 
     Spacer(Modifier.height(24.dp))
-    Text("Payout day", style = MaterialTheme.typography.titleMedium)
+    Text("Pay-week starts", style = MaterialTheme.typography.titleMedium)
     Text(
-        "The day your platform money lands. Your week and your history start here, not on Monday.",
+        "Choose the first day of your reporting week. Each app's instant or weekly payout timing " +
+            "is set in Settings.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -300,10 +310,10 @@ private fun WeekStep(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     Spacer(Modifier.height(10.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        DraftMoneyField("Gas per shift", gasText, onGas, Modifier.weight(1f))
-        DraftMoneyField("Food per shift", foodText, onFood, Modifier.weight(1f))
-    }
+    AdaptiveMoneyFields(
+        first = { fieldModifier -> DraftMoneyField("Gas per shift", gasText, onGas, fieldModifier) },
+        second = { fieldModifier -> DraftMoneyField("Food per shift", foodText, onFood, fieldModifier) },
+    )
 }
 
 @Composable
@@ -321,15 +331,23 @@ private fun BalancesStep(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     Spacer(Modifier.height(14.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        DraftMoneyField("Cash", drafts[Account.CASH].orEmpty(), { onDraft(Account.CASH, it) }, Modifier.weight(1f))
-        DraftMoneyField("Bank", drafts[Account.BANK].orEmpty(), { onDraft(Account.BANK, it) }, Modifier.weight(1f))
-    }
+    AdaptiveMoneyFields(
+        first = { fieldModifier ->
+            DraftMoneyField("Cash", drafts[Account.CASH].orEmpty(), { onDraft(Account.CASH, it) }, fieldModifier)
+        },
+        second = { fieldModifier ->
+            DraftMoneyField("Bank", drafts[Account.BANK].orEmpty(), { onDraft(Account.BANK, it) }, fieldModifier)
+        },
+    )
     Spacer(Modifier.height(8.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        DraftMoneyField("Uber", drafts[Account.UBER].orEmpty(), { onDraft(Account.UBER, it) }, Modifier.weight(1f))
-        DraftMoneyField("Lyft", drafts[Account.LYFT].orEmpty(), { onDraft(Account.LYFT, it) }, Modifier.weight(1f))
-    }
+    AdaptiveMoneyFields(
+        first = { fieldModifier ->
+            DraftMoneyField("Uber", drafts[Account.UBER].orEmpty(), { onDraft(Account.UBER, it) }, fieldModifier)
+        },
+        second = { fieldModifier ->
+            DraftMoneyField("Lyft", drafts[Account.LYFT].orEmpty(), { onDraft(Account.LYFT, it) }, fieldModifier)
+        },
+    )
     if (!balancesValid) {
         Spacer(Modifier.height(8.dp))
         Text(
@@ -352,6 +370,26 @@ private fun BalancesStep(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+    }
+}
+
+@Composable
+private fun AdaptiveMoneyFields(
+    first: @Composable (Modifier) -> Unit,
+    second: @Composable (Modifier) -> Unit,
+) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth < 380.dp || LocalDensity.current.fontScale >= 1.2f) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                first(Modifier.fillMaxWidth())
+                second(Modifier.fillMaxWidth())
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                first(Modifier.weight(1f))
+                second(Modifier.weight(1f))
+            }
         }
     }
 }

@@ -21,6 +21,7 @@ import com.steven.nightlybudget.domain.FillUp
 import com.steven.nightlybudget.domain.Goal
 import com.steven.nightlybudget.domain.Offer
 import com.steven.nightlybudget.domain.Payout
+import com.steven.nightlybudget.domain.PayoutTiming
 import com.steven.nightlybudget.domain.Money
 import com.steven.nightlybudget.domain.NightCost
 import com.steven.nightlybudget.domain.Policy
@@ -189,7 +190,10 @@ class BudgetRepository internal constructor(private val context: Context) {
     }
 
     fun setBalance(account: Account, cents: Long) = update { state ->
-        state.copy(balances = state.balances + (account to cents))
+        state.copy(
+            balances = state.balances + (account to cents),
+            settings = state.settings.copy(lastBalancesEditedMillis = System.currentTimeMillis()),
+        )
     }
 
     fun setBalances(values: Map<Account, Long>) {
@@ -197,7 +201,10 @@ class BudgetRepository internal constructor(private val context: Context) {
         update { state ->
             val updated = state.balances.toMutableMap()
             values.forEach { (account, cents) -> updated[account] = cents }
-            state.copy(balances = updated)
+            state.copy(
+                balances = updated,
+                settings = state.settings.copy(lastBalancesEditedMillis = System.currentTimeMillis()),
+            )
         }
         if (_state.value !== before) rememberMoneyMove("Balances saved", before)
     }
@@ -635,7 +642,48 @@ class BudgetRepository internal constructor(private val context: Context) {
     }
 
     fun setPendingEnabled(enabled: Boolean) = update(recordActivity = false) { state ->
-        state.copy(settings = state.settings.copy(pendingEnabled = enabled))
+        val shifts = state.shifts.map { shift ->
+            if (!enabled) {
+                shift.copy(pendingEarnings = emptyMap())
+            } else {
+                shift.copy(
+                    pendingEarnings = Account.GIGS.mapNotNull { platform ->
+                        val cents = (shift.earningsFor(platform) + shift.tipsFor(platform)).coerceAtLeast(0L)
+                        if (cents > 0L) platform to cents else null
+                    }.toMap(),
+                )
+            }
+        }
+        val pending = if (!enabled) emptyMap() else Account.GIGS.mapNotNull { platform ->
+            val cents = shifts.sumOf { it.pendingEarnings?.get(platform) ?: 0L }
+            if (cents > 0L) platform to cents else null
+        }.toMap()
+        state.copy(
+            pending = pending,
+            shifts = shifts,
+            settings = state.settings.copy(pendingEnabled = enabled, payoutTimings = emptyMap()),
+        )
+    }
+
+    /** Sets one app's payout timing without changing the week boundary used by reports. */
+    fun setPayoutTiming(platform: Account, timing: PayoutTiming) = update(recordActivity = false) { state ->
+        if (!platform.gig) return@update state
+        if (state.payoutTiming(platform) == timing) return@update state
+        // Never release money the driver has not confirmed as received. They can switch this app
+        // to Instant after recording every outstanding weekly payout.
+        if (timing == PayoutTiming.INSTANT && state.pendingBalance(platform) > 0L) return@update state
+        val shifts = state.shifts.map { shift ->
+            shift.copy(pendingEarnings = shift.pendingEarnings.orEmpty() - platform)
+        }
+        state.copy(
+            // Older builds kept a shadow copy of all earnings even while pending mode was off.
+            // Starting weekly tracking clears that inactive history so only future earnings wait.
+            pending = if (timing == PayoutTiming.WEEKLY) state.pending - platform else state.pending,
+            shifts = shifts,
+            settings = state.settings.copy(
+                payoutTimings = state.settings.payoutTimings + (platform to timing),
+            ),
+        )
     }
 
     /**
@@ -659,10 +707,44 @@ class BudgetRepository internal constructor(private val context: Context) {
     fun markPayoutLanded() {
         val before = _state.value
         update("Payout landed") { state ->
-            if (state.pending.isEmpty()) return@update state
-            state.copy(pending = emptyMap())
+            val landed = Account.GIGS.mapNotNull { platform ->
+                state.pendingBalance(platform).takeIf {
+                    it > 0L && state.payoutTiming(platform) == PayoutTiming.WEEKLY
+                }?.let { platform to it }
+            }
+            if (landed.isEmpty()) return@update state
+            val date = Dates.key(LocalDate.now())
+            val settled = landed.fold(state) { current, (platform, cents) ->
+                consumePending(current, platform, cents)
+            }
+            settled.copy(
+                payouts = (settled.payouts + landed.map { (platform, cents) ->
+                    Payout(UUID.randomUUID().toString(), date, platform, cents)
+                }).sortedByDescending { it.date },
+            )
         }
         if (_state.value !== before) rememberMoneyMove("Payout landed", before)
+    }
+
+    /** Records all or part of one weekly platform payout as it actually arrived. */
+    fun markPayoutLanded(platform: Account, cents: Long) {
+        if (!platform.gig || cents <= 0L) return
+        val before = _state.value
+        update("${platform.label} payout landed") { state ->
+            if (state.payoutTiming(platform) != PayoutTiming.WEEKLY) return@update state
+            val pending = state.pendingBalance(platform)
+            if (pending <= 0L) return@update state
+            val settled = consumePending(state, platform, cents)
+            settled.copy(
+                payouts = (settled.payouts + Payout(
+                    id = UUID.randomUUID().toString(),
+                    date = Dates.key(LocalDate.now()),
+                    platform = platform,
+                    cents = cents,
+                )).sortedByDescending { it.date },
+            )
+        }
+        if (_state.value !== before) rememberMoneyMove("${platform.label} payout landed", before)
     }
 
     /**
@@ -771,8 +853,17 @@ class BudgetRepository internal constructor(private val context: Context) {
     fun restoreSnapshot(name: String): Boolean {
         val restored = BudgetStore.readSnapshot(context, name) ?: return false
         val safety = BudgetStore.snapshot(context, _state.value, "before-restore")
-        BudgetStore.rememberUndo(context, safety)
-        return commit(restored.copy(settings = restored.settings.copy(onboarded = true)))
+        if (safety == null) {
+            _saveError.value = "Could not make a restore point. Nothing was replaced. Free some storage and try again."
+            return false
+        }
+        if (!BudgetStore.rememberUndo(context, safety)) {
+            _saveError.value = "Could not register the restore point. Nothing was replaced. Try again."
+            return false
+        }
+        val committed = commit(restored.copy(settings = restored.settings.copy(onboarded = true)))
+        if (!committed) BudgetStore.rememberUndo(context, null)
+        return committed
     }
 
     /**
@@ -781,16 +872,26 @@ class BudgetRepository internal constructor(private val context: Context) {
      */
     fun importBackup(incoming: AppState): Boolean {
         val safety = BudgetStore.snapshot(context, _state.value, "before-import")
-        BudgetStore.rememberUndo(context, safety)
-        return replaceAll(incoming)
+        if (safety == null) {
+            _saveError.value = "Could not make a restore point. Nothing was replaced. Free some storage and try again."
+            return false
+        }
+        if (!BudgetStore.rememberUndo(context, safety)) {
+            _saveError.value = "Could not register the restore point. Nothing was replaced. Try again."
+            return false
+        }
+        val imported = replaceAll(incoming)
+        if (!imported) BudgetStore.rememberUndo(context, null)
+        return imported
     }
 
     /** Puts back the document that was there before the last restore or import. */
     fun undoLastRestore(): Boolean {
         val (name, _) = BudgetStore.undoPoint(context) ?: return false
         val previous = BudgetStore.readSnapshot(context, name) ?: return false
-        BudgetStore.rememberUndo(context, null)
-        return commit(previous.copy(settings = previous.settings.copy(onboarded = true)))
+        val restored = commit(previous.copy(settings = previous.settings.copy(onboarded = true)))
+        if (restored) BudgetStore.rememberUndo(context, null)
+        return restored
     }
 
     private fun commit(next: AppState): Boolean {
@@ -1086,17 +1187,21 @@ class BudgetRepository internal constructor(private val context: Context) {
                     otherItems = row.otherItems,
                 )
             } ?: shift
-            val merged = Shifts.upsert(state.shifts, incoming)
-            val previous = merged.replaced
+            val timingPrevious = state.shifts.firstOrNull { it.id == incoming.id }
+                ?: state.shifts.firstOrNull { it.date == incoming.date }
+            val classified = classifyPendingEarnings(state, timingPrevious, incoming)
+            val merged = Shifts.upsert(state.shifts, classified)
+            val previous = merged.replaced ?: timingPrevious
             state.copy(
                 balances = applyShift(
                     if (previous == null) state.balances else applyShift(state.balances, previous, -1),
-                    incoming,
+                    classified,
                     1,
                 ),
                 pending = applyPending(
-                    if (previous == null) state.pending else applyPending(state.pending, previous, -1),
-                    incoming,
+                    state,
+                    if (previous == null) state.pending else applyPending(state, state.pending, previous, -1),
+                    classified,
                     1,
                 ),
                 shifts = merged.shifts,
@@ -1112,17 +1217,21 @@ class BudgetRepository internal constructor(private val context: Context) {
         if (shifts.isEmpty()) return@update state
         var next = state
         shifts.forEach { shift ->
-            val merged = Shifts.upsert(next.shifts, shift)
-            val previous = merged.replaced
+            val timingPrevious = next.shifts.firstOrNull { it.id == shift.id }
+                ?: next.shifts.firstOrNull { it.date == shift.date }
+            val classified = classifyPendingEarnings(next, timingPrevious, shift)
+            val merged = Shifts.upsert(next.shifts, classified)
+            val previous = merged.replaced ?: timingPrevious
             next = next.copy(
                 balances = applyShift(
                     if (previous == null) next.balances else applyShift(next.balances, previous, -1),
-                    shift,
+                    classified,
                     1,
                 ),
                 pending = applyPending(
-                    if (previous == null) next.pending else applyPending(next.pending, previous, -1),
-                    shift,
+                    next,
+                    if (previous == null) next.pending else applyPending(next, next.pending, previous, -1),
+                    classified,
                     1,
                 ),
                 shifts = merged.shifts,
@@ -1182,10 +1291,20 @@ class BudgetRepository internal constructor(private val context: Context) {
                 fare,
             )
             if (shifts == state.shifts) return@update state
+            val previous = state.shifts.firstOrNull { it.date == date }
+            val updated = shifts.firstOrNull { it.date == date } ?: return@update state
+            val classified = classifyPendingEarnings(state, previous, updated)
+            val classifiedShifts = shifts.map { if (it.id == classified.id) classified else it }
+            val pending = applyPending(
+                state,
+                if (previous == null) state.pending else applyPending(state, state.pending, previous, -1),
+                classified,
+                1,
+            )
             state.copy(
                 balances = applyShift(state.balances, addition, 1),
-                pending = applyPending(state.pending, addition, 1),
-                shifts = shifts,
+                pending = pending,
+                shifts = classifiedShifts,
             )
         }
     }
@@ -1193,17 +1312,18 @@ class BudgetRepository internal constructor(private val context: Context) {
     /** An edit may move a night onto a date that already has a row, so it merges the same way. */
     fun updateShift(shift: Shift) = update("Shift corrected · ${shift.date}") { state ->
         val previous = state.shifts.firstOrNull { it.id == shift.id } ?: return@update state
-        val merged = Shifts.upsert(state.shifts.filterNot { it.id == shift.id }, shift)
+        val classified = classifyPendingEarnings(state, previous, shift)
+        val merged = Shifts.upsert(state.shifts.filterNot { it.id == shift.id }, classified)
         val sameDate = merged.replaced
         var balances = applyShift(state.balances, previous, -1)
-        var pending = applyPending(state.pending, previous, -1)
+        var pending = applyPending(state, state.pending, previous, -1)
         if (sameDate != null) {
             balances = applyShift(balances, sameDate, -1)
-            pending = applyPending(pending, sameDate, -1)
+            pending = applyPending(state, pending, sameDate, -1)
         }
         state.copy(
-            balances = applyShift(balances, shift, 1),
-            pending = applyPending(pending, shift, 1),
+            balances = applyShift(balances, classified, 1),
+            pending = applyPending(state, pending, classified, 1),
             shifts = merged.shifts,
         )
     }
@@ -1345,9 +1465,64 @@ class BudgetRepository internal constructor(private val context: Context) {
         val previous = state.shifts.firstOrNull { it.id == id } ?: return@update state
         state.copy(
             balances = applyShift(state.balances, previous, -1),
-            pending = applyPending(state.pending, previous, -1),
+            pending = applyPending(state, state.pending, previous, -1),
             shifts = state.shifts.filterNot { it.id == id },
         )
+    }
+
+    /** Preserves historical payout mode while assigning any increase to the current preference. */
+    private fun classifyPendingEarnings(
+        state: AppState,
+        previous: Shift?,
+        incoming: Shift,
+    ): Shift {
+        if (previous == null && incoming.pendingEarnings != null) return incoming
+        val pending = Account.GIGS.mapNotNull { platform ->
+            val currentTotal = (incoming.earningsFor(platform) + incoming.tipsFor(platform)).coerceAtLeast(0L)
+            val previousTotal = previous?.let {
+                (it.earningsFor(platform) + it.tipsFor(platform)).coerceAtLeast(0L)
+            } ?: 0L
+            val previousPending = when {
+                previous == null -> 0L
+                previous.pendingEarnings != null -> previous.pendingEarnings[platform] ?: 0L
+                state.payoutTiming(platform) == PayoutTiming.WEEKLY -> previousTotal
+                else -> 0L
+            }.coerceIn(0L, previousTotal)
+            val newPending = when {
+                currentTotal < previousTotal ->
+                    (previousPending - (previousTotal - currentTotal)).coerceAtLeast(0L)
+                currentTotal > previousTotal && state.payoutTiming(platform) == PayoutTiming.WEEKLY ->
+                    previousPending + (currentTotal - previousTotal)
+                else -> previousPending
+            }.coerceAtMost(currentTotal)
+            if (newPending > 0L) platform to newPending else null
+        }.toMap()
+        return incoming.copy(pendingEarnings = pending)
+    }
+
+    /** Applies a real payout to the oldest outstanding shift amounts and the aggregate balance. */
+    private fun consumePending(state: AppState, platform: Account, cents: Long): AppState {
+        val toClear = cents.coerceAtMost(state.pendingBalance(platform)).coerceAtLeast(0L)
+        if (toClear == 0L) return state
+        var remaining = toClear
+        val updatedShifts = state.shifts.toMutableList()
+        val oldestFirst = state.shifts.indices.sortedBy { state.shifts[it].date }
+        for (index in oldestFirst) {
+            if (remaining == 0L) break
+            val shift = updatedShifts[index]
+            val markers = shift.pendingEarnings?.toMutableMap() ?: mutableMapOf()
+            val outstanding = markers[platform] ?: 0L
+            if (outstanding <= 0L) continue
+            val consumed = minOf(outstanding, remaining)
+            val left = outstanding - consumed
+            if (left == 0L) markers.remove(platform) else markers[platform] = left
+            updatedShifts[index] = shift.copy(pendingEarnings = markers)
+            remaining -= consumed
+        }
+        val aggregateLeft = state.pendingBalance(platform) - toClear
+        val pending = if (aggregateLeft == 0L) state.pending - platform
+            else state.pending + (platform to aggregateLeft)
+        return state.copy(shifts = updatedShifts, pending = pending)
     }
 
     /**
@@ -1355,6 +1530,7 @@ class BudgetRepository internal constructor(private val context: Context) {
      * sides are touched: gas and food leave the accounts immediately and were never pending.
      */
     private fun applyPending(
+        state: AppState,
         pending: Map<Account, Long>,
         shift: Shift,
         sign: Int,
@@ -1365,7 +1541,14 @@ class BudgetRepository internal constructor(private val context: Context) {
             out[account] = ((out[account] ?: 0L) + sign * cents).coerceAtLeast(0L)
         }
         Account.GIGS.forEach { platform ->
-            bump(platform, shift.earningsFor(platform) + shift.tipsFor(platform))
+            val cents = if (shift.pendingEarnings != null) {
+                shift.pendingEarnings[platform] ?: 0L
+            } else if (state.payoutTiming(platform) == PayoutTiming.WEEKLY) {
+                shift.earningsFor(platform) + shift.tipsFor(platform)
+            } else {
+                0L
+            }
+            bump(platform, cents)
         }
         return out.filterValues { it > 0L }
     }

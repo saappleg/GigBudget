@@ -35,7 +35,11 @@ The deployed Worker URL will look like `https://gig-budget-plaid.<your-account>.
 
 On **Money**, open **Bank balances → Set up secure connection**. Enter the Worker URL and the `APP_GATE_TOKEN` you created. Do not enter the Plaid `client_id` or `secret` in the app.
 
-Tap **Connect bank**, finish Plaid Link, then use **Refresh balances** when you want a live reading. The screen shows available and current balances separately. Plaid only refreshes when asked; the app's manual Bank figure is unchanged until you explicitly choose **Use available total**. That action writes a normal balance change, so the existing budget/set-aside behavior applies.
+Tap **Connect bank**, finish Plaid Link, then use **Refresh balances** when you want a live reading. The screen shows available and current balances separately. Plaid only refreshes when asked. Assign each USD cash account to a Gig Budget balance, or leave it **Plaid only**. Plaid-only accounts remain visible but do not change budget totals or bill set-aside. **Sync assigned accounts to Money** replaces only the selected balances with the assigned available totals; the change is recorded in Money history and can be undone. Changing an assignment affects later syncs only. If you remove the last account assigned to a Money balance, its previous synced value stays there until you edit it in Money.
+
+## Uber and Lyft backup funds
+
+The **Money → Backup funds** card manually tracks the available limit shown in Uber Backup Balance or Lyft Balance Protection. Recording an advance adds the borrowed amount to the chosen Money balance and records it as debt, not earnings. Record repayments when they are withheld; by default this reduces both the chosen Money balance and the debt. If the Money balance already reflects the withheld repayment, select **Already reflected in Money** so only the debt is reduced. Gig Budget does not request advances or read repayment activity from Uber or Lyft. Outstanding borrowed amounts do not back bill set-aside.
 
 Use **Disconnect** on a linked institution before removing the app or clearing its data. Disconnect calls Plaid's `/item/remove` endpoint before deleting the local encrypted token. If the request fails, the app keeps the connection so you can retry.
 

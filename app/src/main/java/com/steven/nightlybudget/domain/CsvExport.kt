@@ -101,7 +101,11 @@ object CsvExport {
                 cents = event.changes.values.sum(),
                 milesTenths = 0,
                 minutes = 0,
-                note = event.changes.entries.joinToString(" ") { "${it.key.label}=${it.value}" },
+                note = if (event.recordWithoutBalanceChanges) {
+                    "Repayment already reflected in account balance"
+                } else {
+                    event.changes.entries.joinToString(" ") { "${it.key.label}=${it.value}" }
+                },
             )
         }
     }

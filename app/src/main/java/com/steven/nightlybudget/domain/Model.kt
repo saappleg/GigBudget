@@ -34,6 +34,29 @@ enum class Account(val label: String, val gig: Boolean = false) {
     }
 }
 
+/** Cash-advance limits the driver can manually mirror from each platform's own app. */
+object BackupBalancePrograms {
+    fun supports(account: Account): Boolean = account == Account.UBER || account == Account.LYFT
+
+    fun commonLimits(account: Account): List<Long> = when (account) {
+        Account.UBER -> listOf(0L, 5_000L, 10_000L, 15_000L)
+        Account.LYFT -> listOf(0L, 5_000L, 10_000L, 15_000L, 20_000L)
+        else -> listOf(0L)
+    }
+
+    fun maximumLimit(account: Account): Long = when (account) {
+        Account.UBER -> 15_000L
+        Account.LYFT -> 20_000L
+        else -> 0L
+    }
+
+    fun validLimit(account: Account, cents: Long): Boolean = when (account) {
+        Account.UBER -> cents in commonLimits(account)
+        Account.LYFT -> cents == 0L || cents in 5_000L..maximumLimit(account)
+        else -> false
+    }
+}
+
 /** What a car cost was for. Tyres and insurance are the two that arrive without warning. */
 enum class CarCostKind(val label: String) {
     REPAIR("Repair"),
@@ -632,6 +655,8 @@ data class Settings(
     val pendingEnabled: Boolean = false,
     /** Per-platform payout timing. Empty entries inherit [pendingEnabled] for old saved budgets. */
     val payoutTimings: Map<Account, PayoutTiming> = emptyMap(),
+    /** Driver-entered Uber Backup Balance / Lyft Balance Protection limits, in cents. */
+    val backupBalanceLimits: Map<Account, Long> = emptyMap(),
     /**
      * Minutes the app may sit in the background before the lock gate comes back. 0 locks the moment
      * the app is left, which is what the gate did before this setting existed.
@@ -734,7 +759,7 @@ data class Quest(
     val due: LocalDate? get() = Dates.parse(expires)
 }
 
-/** One recorded change to real account balances. Positive values are credits, negative values debits. */
+/** One recorded money movement or debt event. Positive values are credits, negative values debits. */
 data class MoneyActivity(
     val id: String,
     val recordedAtMillis: Long,
@@ -742,6 +767,8 @@ data class MoneyActivity(
     val changes: Map<Account, Long>,
     /** The bill this movement belongs to, so a bill can show its own payment history. */
     val itemId: String? = null,
+    /** Keeps debt-only repayments in history when the bank balance already reflects the payment. */
+    val recordWithoutBalanceChanges: Boolean = false,
 )
 
 data class AppState(
@@ -767,6 +794,8 @@ data class AppState(
      * switched on, and only ever cleared by marking a payout as landed.
      */
     val pending: Map<Account, Long> = emptyMap(),
+    /** Cash advances already used and still owed to Uber or Lyft, in cents. */
+    val backupBalanceOwed: Map<Account, Long> = emptyMap(),
     /** Epoch millis the current shift started at, or null when no shift is running. */
     val activeShiftStartedAt: Long? = null,
     /**
@@ -806,6 +835,14 @@ data class AppState(
     /** Cash and bank, then each gig app the driver uses, in the order every picker shows them. */
     fun visibleAccounts(): List<Account> = listOf(Account.CASH, Account.BANK) + platforms()
     fun pendingBalance(account: Account): Long = pending[account] ?: 0L
+    fun backupBalanceLimit(account: Account): Long =
+        if (BackupBalancePrograms.supports(account)) settings.backupBalanceLimits[account] ?: 0L else 0L
+    fun backupBalanceOwed(account: Account): Long =
+        if (BackupBalancePrograms.supports(account)) backupBalanceOwed[account] ?: 0L else 0L
+    fun backupBalanceAvailable(account: Account): Long =
+        (backupBalanceLimit(account) - backupBalanceOwed(account)).coerceAtLeast(0L)
+    fun totalBackupBalanceOwed(): Long =
+        listOf(Account.UBER, Account.LYFT).sumOf(::backupBalanceOwed)
     fun payoutTiming(account: Account): PayoutTiming =
         settings.payoutTimings[account]
             ?: if (settings.pendingEnabled) PayoutTiming.WEEKLY else PayoutTiming.INSTANT
@@ -821,7 +858,7 @@ data class AppState(
         else items.filter { !it.closed && !it.paused }.sumOf { it.setAsideCents }
 
     fun unassigned(): Long =
-        (totalBalance() - pendingTotal() - reservedForItems()).coerceAtLeast(0L)
+        (totalBalance() - pendingTotal() - reservedForItems() - totalBackupBalanceOwed()).coerceAtLeast(0L)
 
     /**
      * What a bill still has to earn: what is owed on the payment due now, less anything reserved for

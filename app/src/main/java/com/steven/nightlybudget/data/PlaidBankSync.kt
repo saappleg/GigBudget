@@ -6,6 +6,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import android.util.Base64
+import com.steven.nightlybudget.domain.Account
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -35,6 +36,7 @@ data class PlaidBankAccountSnapshot(
     val currentCents: Long?,
     val availableCents: Long?,
     val currencyCode: String?,
+    val assignedBudgetAccount: Account? = null,
 )
 
 data class PlaidLinkedItemSnapshot(
@@ -169,20 +171,51 @@ class PlaidBankSync(context: Context) {
 
     private suspend fun refreshItem(item: StoredPlaidItem) {
         val response = post("/api/balance", JSONObject().put("access_token", item.accessToken))
-        val accounts = response.optJSONArray("accounts").toSnapshots()
+        val previousAssignments = item.snapshot.accounts.associate { it.accountId to it.assignedBudgetAccount }
+        val accounts = response.optJSONArray("accounts").toSnapshots().map { account ->
+            account.copy(assignedBudgetAccount = previousAssignments[account.accountId])
+        }
         val updatedItem = item.copy(
             snapshot = item.snapshot.copy(
                 accounts = accounts,
                 refreshedAtMillis = System.currentTimeMillis(),
             ),
         )
-        stored = stored.copy(
+        val nextStored = stored.copy(
             items = stored.items.map { saved ->
                 if (saved.snapshot.itemId == item.snapshot.itemId) updatedItem else saved
             },
         )
-        vault.save(stored)
+        vault.save(nextStored)
+        stored = nextStored
         publish()
+    }
+
+    /** Assigns an eligible USD cash account to a budget balance, or leaves it Plaid-only with null. */
+    @Synchronized
+    fun setAccountAssignment(itemId: String, accountId: String, target: Account?): String? {
+        if (storageError != null) return storageError
+        val item = stored.items.firstOrNull { it.snapshot.itemId == itemId }
+            ?: return "That bank connection is no longer saved."
+        val account = item.snapshot.accounts.firstOrNull { it.accountId == accountId }
+            ?: return "That bank account is no longer available. Refresh balances and try again."
+        if (!account.type.equals("depository", ignoreCase = true) ||
+            !account.currencyCode.equals("USD", ignoreCase = true)
+        ) return "Only USD cash accounts can be assigned to a budget balance."
+        return runCatching {
+            val updatedItem = item.copy(
+                snapshot = item.snapshot.copy(
+                    accounts = item.snapshot.accounts.map { existing ->
+                        if (existing.accountId == accountId) existing.copy(assignedBudgetAccount = target) else existing
+                    },
+                ),
+            )
+            val nextStored = stored.copy(items = stored.items.map { if (it.snapshot.itemId == itemId) updatedItem else it })
+            vault.save(nextStored)
+            stored = nextStored
+            publish()
+            null
+        }.getOrElse { "Could not securely save the account assignment on this device." }
     }
 
     private suspend fun post(path: String, body: JSONObject): JSONObject = withContext(Dispatchers.IO) {
@@ -331,6 +364,7 @@ private class PlaidVault(context: Context) {
                                 put("currentCents", account.currentCents ?: JSONObject.NULL)
                                 put("availableCents", account.availableCents ?: JSONObject.NULL)
                                 put("currencyCode", account.currencyCode ?: JSONObject.NULL)
+                                put("assignedBudgetAccount", account.assignedBudgetAccount?.name ?: JSONObject.NULL)
                             })
                         }
                     })
@@ -367,6 +401,8 @@ private class PlaidVault(context: Context) {
                                 currentCents = account.optNullableLong("currentCents"),
                                 availableCents = account.optNullableLong("availableCents"),
                                 currencyCode = account.optNullableString("currencyCode"),
+                                assignedBudgetAccount = account.optNullableString("assignedBudgetAccount")
+                                    ?.let { name -> runCatching { Account.valueOf(name) }.getOrNull() },
                             )
                         },
                     ),

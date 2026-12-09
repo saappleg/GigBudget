@@ -58,6 +58,15 @@ class BudgetViewModel(private val repository: BudgetRepository) : ViewModel(), A
 
     override fun setPayoutDay(day: DayOfWeek) = repository.setPayoutDay(day)
 
+    override fun setBackupBalanceLimit(platform: Account, cents: Long) =
+        repository.setBackupBalanceLimit(platform, cents)
+
+    override fun recordBackupAdvance(platform: Account, depositedTo: Account, cents: Long): Boolean =
+        repository.recordBackupAdvance(platform, depositedTo, cents)
+
+    override fun recordBackupRepayment(platform: Account, paidFrom: Account?, cents: Long): Boolean =
+        repository.recordBackupRepayment(platform, paidFrom, cents)
+
     override fun setRemindersEnabled(enabled: Boolean) = repository.setRemindersEnabled(enabled)
 
     override fun markOnboarded() = repository.markOnboarded()

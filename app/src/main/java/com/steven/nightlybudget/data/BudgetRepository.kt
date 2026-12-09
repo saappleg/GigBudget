@@ -9,6 +9,7 @@ import com.steven.nightlybudget.domain.Quest
 import com.steven.nightlybudget.reminders.LiveTonight
 import java.util.UUID
 import com.steven.nightlybudget.domain.Account
+import com.steven.nightlybudget.domain.BackupBalancePrograms
 import com.steven.nightlybudget.domain.AppState
 import com.steven.nightlybudget.domain.Blank
 import com.steven.nightlybudget.domain.BudgetItem
@@ -84,6 +85,7 @@ class BudgetRepository internal constructor(private val context: Context) {
         recordActivity: Boolean = true,
         /** Set when the movement belongs to one bill, so that bill can show its own history. */
         itemId: String? = null,
+        recordActivityWithoutBalanceChanges: Boolean = false,
         transform: (AppState) -> AppState,
     ) {
         // Anything else that writes makes the last money move no longer the last thing that happened.
@@ -107,13 +109,14 @@ class BudgetRepository internal constructor(private val context: Context) {
             if (cut > 0L) item to cut else null
         }
         val events = buildList {
-            if (recordActivity && changes.isNotEmpty()) {
+            if (recordActivity && (changes.isNotEmpty() || recordActivityWithoutBalanceChanges)) {
                 add(MoneyActivity(
                     id = UUID.randomUUID().toString(),
                     recordedAtMillis = System.currentTimeMillis(),
                     description = description,
                     changes = changes,
                     itemId = itemId,
+                    recordWithoutBalanceChanges = changes.isEmpty(),
                 ))
             }
             trimmed.forEach { (item, cut) ->
@@ -684,6 +687,67 @@ class BudgetRepository internal constructor(private val context: Context) {
                 payoutTimings = state.settings.payoutTimings + (platform to timing),
             ),
         )
+    }
+
+    /** Keeps the driver's manually confirmed backup-fund limit separate from earnings. */
+    fun setBackupBalanceLimit(platform: Account, cents: Long) = update(recordActivity = false) { state ->
+        if (!BackupBalancePrograms.validLimit(platform, cents)) return@update state
+        val limits = state.settings.backupBalanceLimits.toMutableMap()
+        if (cents == 0L) limits.remove(platform) else limits[platform] = cents
+        state.copy(settings = state.settings.copy(backupBalanceLimits = limits))
+    }
+
+    /** Adds borrowed funds to that platform's balance and records the outstanding liability. */
+    fun recordBackupAdvance(platform: Account, depositedTo: Account, cents: Long): Boolean {
+        if (!BackupBalancePrograms.supports(platform) || cents <= 0L) return false
+        val before = _state.value
+        var recorded = false
+        update("${platform.label} backup advance · ${Money.format(cents)}") { state ->
+            if (cents > state.backupBalanceAvailable(platform)) return@update state
+            val newBalance = runCatching { Math.addExact(state.balance(depositedTo), cents) }.getOrNull()
+                ?: return@update state
+            val newOwed = runCatching { Math.addExact(state.backupBalanceOwed(platform), cents) }.getOrNull()
+                ?: return@update state
+            recorded = true
+            state.copy(
+                balances = state.balances + (depositedTo to newBalance),
+                backupBalanceOwed = state.backupBalanceOwed + (platform to newOwed),
+                settings = state.settings.copy(lastBalancesEditedMillis = System.currentTimeMillis()),
+            )
+        }
+        val saved = recorded && _state.value !== before
+        if (saved) rememberMoneyMove("${platform.label} backup advance", before)
+        return saved
+    }
+
+    /** Records a repayment, optionally reducing a Money balance when the payment is not reflected yet. */
+    fun recordBackupRepayment(platform: Account, paidFrom: Account?, cents: Long): Boolean {
+        if (!BackupBalancePrograms.supports(platform) || cents <= 0L) return false
+        val before = _state.value
+        var recorded = false
+        update(
+            description = "${platform.label} backup repayment · ${Money.format(cents)}",
+            recordActivityWithoutBalanceChanges = paidFrom == null,
+        ) { state ->
+            val owed = state.backupBalanceOwed(platform)
+            if (cents > owed || (paidFrom != null && cents > state.balance(paidFrom))) return@update state
+            val remaining = owed - cents
+            val debts = state.backupBalanceOwed.toMutableMap()
+            if (remaining == 0L) debts.remove(platform) else debts[platform] = remaining
+            recorded = true
+            state.copy(
+                balances = if (paidFrom == null) state.balances else {
+                    state.balances + (paidFrom to state.balance(paidFrom) - cents)
+                },
+                backupBalanceOwed = debts,
+                settings = if (paidFrom == null) state.settings else {
+                    state.settings.copy(lastBalancesEditedMillis = System.currentTimeMillis())
+                },
+            )
+        }
+        val saved = recorded && _state.value !== before
+        if (saved) rememberMoneyMove("${platform.label} backup repayment", before)
+        return saved
     }
 
     /**

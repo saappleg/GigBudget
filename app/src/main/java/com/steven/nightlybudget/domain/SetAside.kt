@@ -18,16 +18,18 @@ import java.time.LocalDate
 object SetAside {
 
     /**
-     * Real money that can back an envelope: every account, less platform money that has been earned
-     * but has not landed. Pending money still sits inside the balances it came from, so it cannot be
-     * spent on a bill twice.
+     * Money that can back an envelope: every account, less platform earnings not yet landed and
+     * backup advances still owed. Pending money remains inside its balance, and borrowed money is
+     * spendable but cannot be promised to a bill twice.
      */
     fun backing(state: AppState): Long =
-        (state.totalBalance() - state.pendingTotal()).coerceAtLeast(0L)
+        (state.totalBalance() - state.pendingTotal() - state.totalBackupBalanceOwed()).coerceAtLeast(0L)
 
     /** How much of the envelopes has no money behind it at a given set of account totals. */
     fun overhangAt(state: AppState, totalCents: Long): Long =
-        (state.reservedForItems() - (totalCents - state.pendingTotal()).coerceAtLeast(0L))
+        (state.reservedForItems() - (
+            totalCents - state.pendingTotal() - state.totalBackupBalanceOwed()
+        ).coerceAtLeast(0L))
             .coerceAtLeast(0L)
 
     /** How much of the envelopes has no money behind it right now. */

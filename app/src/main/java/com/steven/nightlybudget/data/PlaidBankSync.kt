@@ -53,6 +53,7 @@ data class PlaidBalanceState(
     val isLoading: Boolean = false,
     val isLocked: Boolean = false,
     val errorMessage: String? = null,
+    val moneySyncBatchAtMillis: Long? = null,
 )
 
 private data class StoredPlaidItem(
@@ -139,11 +140,15 @@ class PlaidBankSync(context: Context) {
     suspend fun refreshBalances(): Pair<Int, Int> = serialized {
         requireConfigured()
         val items = stored.items.toList()
+        _state.value = _state.value.copy(moneySyncBatchAtMillis = null)
+        val batchAtMillis = maxOf(System.currentTimeMillis(), (items.maxOfOrNull {
+            it.snapshot.refreshedAtMillis
+        } ?: 0L) + 1L)
         var updated = 0
         var failed = 0
         items.forEach { item ->
             try {
-                refreshItem(item)
+                refreshItem(item, batchAtMillis)
                 updated++
             } catch (error: kotlinx.coroutines.CancellationException) {
                 throw error
@@ -151,6 +156,7 @@ class PlaidBankSync(context: Context) {
                 failed++
             }
         }
+        if (updated > 0) _state.value = _state.value.copy(moneySyncBatchAtMillis = batchAtMillis)
         if (failed > 0) throw IOException(
             if (updated == 0) "Could not refresh bank balances. Check the connection and try again."
             else "Updated $updated bank connection${if (updated == 1) "" else "s"}; $failed could not refresh.",
@@ -169,16 +175,21 @@ class PlaidBankSync(context: Context) {
         publish()
     }
 
-    private suspend fun refreshItem(item: StoredPlaidItem) {
+    private suspend fun refreshItem(item: StoredPlaidItem, refreshedAtMillis: Long = System.currentTimeMillis()) {
         val response = post("/api/balance", JSONObject().put("access_token", item.accessToken))
         val previousAssignments = item.snapshot.accounts.associate { it.accountId to it.assignedBudgetAccount }
         val accounts = response.optJSONArray("accounts").toSnapshots().map { account ->
             account.copy(assignedBudgetAccount = previousAssignments[account.accountId])
         }
+        // A missing or reclassified assigned account must not silently drop cash from Money.
+        val eligibleIds = accounts.filter { it.isMoneyEligible() }.mapTo(mutableSetOf()) { it.accountId }
+        if (previousAssignments.any { (id, target) -> target != null && id !in eligibleIds }) {
+            throw IOException("An assigned bank account is missing or no longer eligible. Review its Money assignment.")
+        }
         val updatedItem = item.copy(
             snapshot = item.snapshot.copy(
                 accounts = accounts,
-                refreshedAtMillis = System.currentTimeMillis(),
+                refreshedAtMillis = refreshedAtMillis,
             ),
         )
         val nextStored = stored.copy(
@@ -269,7 +280,11 @@ class PlaidBankSync(context: Context) {
 
     @Synchronized
     private fun publish() {
-        _state.value = stored.toPublicState().copy(isLoading = _state.value.isLoading)
+        val previous = _state.value
+        _state.value = stored.toPublicState().copy(
+            isLoading = previous.isLoading,
+            moneySyncBatchAtMillis = previous.moneySyncBatchAtMillis,
+        )
     }
 
     private fun PlaidVaultData.toPublicState() = PlaidBalanceState(

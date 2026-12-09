@@ -1,0 +1,73 @@
+name: Signed APK for testing
+
+on:
+  push:
+    branches: [codex/backup-funds-signed-test]
+
+permissions:
+  contents: read
+
+jobs:
+  signed-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: android-actions/setup-android@v4
+      - name: Android SDK packages
+        run: |
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" "platforms/android-37.2" || true
+      - name: Test before signing
+        run: ./gradlew --no-daemon testDebugUnitTest
+      - name: Build signed test APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          trap 'rm -f -- "$RUNNER_TEMP/gigbudget-signing.jks" keystore.properties' EXIT
+          test -n "$KEYSTORE_BASE64" && test -n "$KEYSTORE_PASSWORD" && test -n "$KEY_ALIAS" && test -n "$KEY_PASSWORD"
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/gigbudget-signing.jks"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          def escape(value):
+              return value.replace(chr(92), chr(92)*2).replace(chr(10), chr(92)+"n").replace(chr(13), chr(92)+"r").replace(" ", chr(92)+" ")
+          properties = {
+              "storeFile": os.environ["RUNNER_TEMP"] + "/gigbudget-signing.jks",
+              "storePassword": os.environ["KEYSTORE_PASSWORD"],
+              "keyAlias": os.environ["KEY_ALIAS"],
+              "keyPassword": os.environ["KEY_PASSWORD"],
+          }
+          Path("keystore.properties").write_text("".join(k + "=" + escape(v) + chr(10) for k, v in properties.items()), encoding="utf-8")
+          PY
+          unset KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD
+          ./gradlew --no-daemon assembleRelease
+      - name: Verify signing and checksum
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          BT=$(find "$SDK/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          APK=app/build/outputs/apk/release/app-release.apk
+          mkdir -p out
+          "$BT/apksigner" verify --print-certs "$APK" | tee out/SIGNER.txt
+          cp "$APK" out/GigBudget-11.55-test.1-build121.apk
+          ( cd out && sha256sum ./*.apk | tee SHA256SUMS.txt )
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GigBudget-11.55-test.1-signed
+          path: out/
+          retention-days: 14
+          if-no-files-found: error

@@ -42,6 +42,7 @@ import com.plaid.link.result.LinkSuccess
 import com.steven.nightlybudget.data.PlaidBalanceState
 import com.steven.nightlybudget.data.PlaidBankAccountSnapshot
 import com.steven.nightlybudget.data.PlaidBankSync
+import com.steven.nightlybudget.data.moneySyncPreview
 import com.steven.nightlybudget.domain.Account
 import com.steven.nightlybudget.domain.AppState
 import com.steven.nightlybudget.domain.Money
@@ -65,7 +66,7 @@ fun PlaidBankBalancesCard(
     val scope = rememberCoroutineScope()
     var editingConnection by remember { mutableStateOf(false) }
     var disconnecting by remember { mutableStateOf<String?>(null) }
-    var applyingAssignedBalances by remember { mutableStateOf(false) }
+    var reviewedBalances by remember { mutableStateOf<Map<Account, Long>?>(null) }
 
     val linkLauncher = rememberLauncherForActivityResult(OpenPlaidLink()) { result ->
         when (result) {
@@ -86,9 +87,7 @@ fun PlaidBankBalancesCard(
     }
     val assignedAccounts = eligibleAccounts.filter { it.second.assignedBudgetAccount != null }
     val assignedBalanceMissing = assignedAccounts.any { it.second.availableCents == null }
-    val balancesToApply = if (assignedBalanceMissing) emptyMap() else assignedAccounts
-        .groupBy { it.second.assignedBudgetAccount!! }
-        .mapValues { (_, accounts) -> accounts.sumOf { it.second.availableCents ?: 0L } }
+    val balancesToApply = linked.moneySyncPreview().orEmpty()
 
     PanelCard(modifier = Modifier.fillMaxWidth()) {
         Column(
@@ -253,6 +252,13 @@ fun PlaidBankBalancesCard(
                 ) { Text(if (linked.isLoading) "Refreshing…" else "Refresh balances") }
             }
 
+            if (assignedAccounts.isNotEmpty() && balancesToApply.isEmpty() && !assignedBalanceMissing && !linked.isLoading) {
+                Text(
+                    "Refresh all assigned bank connections before syncing. Saved balances may be from different times.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             if (balancesToApply.isNotEmpty()) {
                 Text(
                     balancesToApply.entries.joinToString(" · ") { (account, cents) ->
@@ -261,7 +267,7 @@ fun PlaidBankBalancesCard(
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 OutlinedButton(
-                    onClick = { applyingAssignedBalances = true },
+                    onClick = { reviewedBalances = balancesToApply },
                     enabled = balancesToApply.any { (account, cents) -> state.balance(account) != cents },
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Sync assigned accounts to Money") }
@@ -315,29 +321,34 @@ fun PlaidBankBalancesCard(
         )
     }
 
-    if (applyingAssignedBalances && balancesToApply.isNotEmpty()) {
+    reviewedBalances?.let { reviewed ->
         AlertDialog(
-            onDismissRequest = { applyingAssignedBalances = false },
+            onDismissRequest = { reviewedBalances = null },
             title = { Text("Replace these Money balances?") },
             text = {
                 Text(
                     "This replaces the selected balances with the available totals of the assigned " +
                         "Plaid accounts. Plaid-only accounts are left out. This can change bill " +
                         "set-aside. The change is recorded in Money history and can be undone.\n\n" +
-                        balancesToApply.entries.joinToString("\n") { (account, cents) ->
+                        reviewed.entries.joinToString("\n") { (account, cents) ->
                             "${account.label}: ${Money.format(cents)}"
                         },
                 )
             },
             confirmButton = {
                 TextButton(onClick = {
-                    actions.setBalances(balancesToApply)
-                    applyingAssignedBalances = false
-                    onMessage("Assigned Plaid balances synced to Money.")
+                    reviewedBalances = null
+                    if (controller.state.value.moneySyncPreview() != reviewed) {
+                        onMessage("Bank balances changed. Review the refreshed totals and try again.")
+                    } else if (actions.setBalances(reviewed)) {
+                        onMessage("Assigned Plaid balances synced to Money.")
+                    } else {
+                        onMessage("Sync could not be saved. Your Money balances were not changed.")
+                    }
                 }) { Text("Sync balances") }
             },
             dismissButton = {
-                TextButton(onClick = { applyingAssignedBalances = false }) { Text("Cancel") }
+                TextButton(onClick = { reviewedBalances = null }) { Text("Cancel") }
             },
         )
     }

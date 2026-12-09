@@ -2,6 +2,7 @@ package com.steven.nightlybudget.data
 
 import com.steven.nightlybudget.domain.Account
 import com.steven.nightlybudget.domain.BackupBalancePrograms
+import com.steven.nightlybudget.domain.SetAside
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -79,6 +80,35 @@ class BackupBalanceTest {
         assertEquals("Uber backup repayment", repo.undoMoneyMove())
         assertEquals(5_000L, repo.state.value.backupBalanceOwed(Account.UBER))
         assertEquals(3_000L, repo.state.value.balance(Account.BANK))
+    }
+
+    @Test
+    fun `advance already synced into Money records debt once and leaves cash alone`() {
+        val repo = repository()
+        repo.setBalances(mapOf(Account.BANK to 15_000L))
+        repo.setBackupBalanceLimit(Account.UBER, 10_000L)
+        val before = repo.state.value
+
+        assertTrue(repo.recordBackupAdvance(Account.UBER, null, 5_000L))
+
+        val after = repo.state.value
+        assertEquals(15_000L, after.balance(Account.BANK))
+        assertEquals(5_000L, after.backupBalanceOwed(Account.UBER))
+        assertEquals(10_000L, SetAside.backing(after))
+        assertEquals(before.shifts, after.shifts)
+        assertEquals(before.settings.lastBalancesEditedMillis, after.settings.lastBalancesEditedMillis)
+        assertEquals("Uber backup advance · \$50.00", after.activity.first().description)
+        assertTrue(after.activity.first().recordWithoutBalanceChanges)
+        val restored = BudgetStore.decode(BudgetStore.encode(after))
+        assertEquals(15_000L, restored.balance(Account.BANK))
+        assertEquals(5_000L, restored.backupBalanceOwed(Account.UBER))
+        assertTrue(restored.activity.first().recordWithoutBalanceChanges)
+
+        assertFalse(repo.recordBackupAdvance(Account.UBER, null, 5_001L))
+        assertEquals("Uber backup advance", repo.undoMoneyMove())
+        assertEquals(0L, repo.state.value.backupBalanceOwed(Account.UBER))
+        assertEquals(15_000L, repo.state.value.balance(Account.BANK))
+        assertEquals(before.activity, repo.state.value.activity)
     }
 
     @Test

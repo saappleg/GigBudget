@@ -71,7 +71,6 @@ class BudgetRepository internal constructor(private val context: Context) {
      */
     fun undoMoneyMove(): String? {
         val move = lastMoneyMove ?: return null
-        lastMoneyMove = null
         if (!commit(move.before)) return null
         return move.label
     }
@@ -88,8 +87,6 @@ class BudgetRepository internal constructor(private val context: Context) {
         recordActivityWithoutBalanceChanges: Boolean = false,
         transform: (AppState) -> AppState,
     ) {
-        // Anything else that writes makes the last money move no longer the last thing that happened.
-        lastMoneyMove = null
         val previous = _state.value
         // Money that leaves an account has to leave the envelopes with it, or a bill reads as
         // funded by money that is gone and the week comes up short. Every write goes through here,
@@ -136,6 +133,8 @@ class BudgetRepository internal constructor(private val context: Context) {
             AppLog.record(context, "save", "write refused; previous document kept")
             return
         }
+        // Only a successful write invalidates undo. Rejected input is not a money move.
+        lastMoneyMove = null
         _saveError.value = null
         _state.value = next
         // A trim is a change to the plan even though no balance moved, so it is put back with the
@@ -199,8 +198,9 @@ class BudgetRepository internal constructor(private val context: Context) {
         )
     }
 
-    fun setBalances(values: Map<Account, Long>) {
+    fun setBalances(values: Map<Account, Long>): Boolean {
         val before = _state.value
+        if (values.all { (account, cents) -> before.balance(account) == cents }) return true
         update { state ->
             val updated = state.balances.toMutableMap()
             values.forEach { (account, cents) -> updated[account] = cents }
@@ -209,7 +209,9 @@ class BudgetRepository internal constructor(private val context: Context) {
                 settings = state.settings.copy(lastBalancesEditedMillis = System.currentTimeMillis()),
             )
         }
-        if (_state.value !== before) rememberMoneyMove("Balances saved", before)
+        val saved = _state.value !== before
+        if (saved) rememberMoneyMove("Balances saved", before)
+        return saved
     }
 
     /**
@@ -697,22 +699,30 @@ class BudgetRepository internal constructor(private val context: Context) {
         state.copy(settings = state.settings.copy(backupBalanceLimits = limits))
     }
 
-    /** Adds borrowed funds to that platform's balance and records the outstanding liability. */
-    fun recordBackupAdvance(platform: Account, depositedTo: Account, cents: Long): Boolean {
+    /** Records debt, adding cash only when it is not already reflected in Money. */
+    fun recordBackupAdvance(platform: Account, depositedTo: Account?, cents: Long): Boolean {
         if (!BackupBalancePrograms.supports(platform) || cents <= 0L) return false
         val before = _state.value
         var recorded = false
-        update("${platform.label} backup advance · ${Money.format(cents)}") { state ->
+        update(
+            description = "${platform.label} backup advance · ${Money.format(cents)}",
+            recordActivityWithoutBalanceChanges = depositedTo == null,
+        ) { state ->
             if (cents > state.backupBalanceAvailable(platform)) return@update state
-            val newBalance = runCatching { Math.addExact(state.balance(depositedTo), cents) }.getOrNull()
-                ?: return@update state
+            val balances = if (depositedTo == null) state.balances else {
+                val newBalance = runCatching { Math.addExact(state.balance(depositedTo), cents) }
+                    .getOrNull() ?: return@update state
+                state.balances + (depositedTo to newBalance)
+            }
             val newOwed = runCatching { Math.addExact(state.backupBalanceOwed(platform), cents) }.getOrNull()
                 ?: return@update state
             recorded = true
             state.copy(
-                balances = state.balances + (depositedTo to newBalance),
+                balances = balances,
                 backupBalanceOwed = state.backupBalanceOwed + (platform to newOwed),
-                settings = state.settings.copy(lastBalancesEditedMillis = System.currentTimeMillis()),
+                settings = if (depositedTo == null) state.settings else {
+                    state.settings.copy(lastBalancesEditedMillis = System.currentTimeMillis())
+                },
             )
         }
         val saved = recorded && _state.value !== before
@@ -959,12 +969,12 @@ class BudgetRepository internal constructor(private val context: Context) {
     }
 
     private fun commit(next: AppState): Boolean {
-        lastMoneyMove = null
         val fitted = SetAside.fit(next)
         if (!BudgetStore.save(context, fitted)) {
             _saveError.value = "Could not save this change. Your previous budget is safe."
             return false
         }
+        lastMoneyMove = null
         _saveError.value = null
         _state.value = fitted
         WidgetUpdater.request(context)

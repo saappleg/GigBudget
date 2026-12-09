@@ -234,6 +234,14 @@ fun BalancesScreen(
             )
         }
 
+        item(key = "platform-backup-balances") {
+            BackupBalanceCard(
+                state = state,
+                actions = actions,
+                onMessage = onMessage,
+            )
+        }
+
         if (Account.GIGS.any {
                 state.payoutTiming(it) == PayoutTiming.WEEKLY && state.pendingBalance(it) > 0L
             }

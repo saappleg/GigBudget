@@ -1,0 +1,334 @@
+package com.steven.nightlybudget.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.steven.nightlybudget.domain.Account
+import com.steven.nightlybudget.domain.AppState
+import com.steven.nightlybudget.domain.BackupBalancePrograms
+import com.steven.nightlybudget.domain.Money
+
+@Composable
+fun BackupBalanceCard(
+    state: AppState,
+    actions: AppActions,
+    onMessage: (String) -> Unit,
+) {
+    var advancePlatform by rememberSaveable { mutableStateOf<Account?>(null) }
+    var repaymentPlatform by rememberSaveable { mutableStateOf<Account?>(null) }
+
+    PanelCard(Modifier.fillMaxWidth()) {
+        Column(
+            Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text("Backup funds", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Set the limit currently shown in Uber or Lyft; availability can change. Record a " +
+                    "draw and its repayment here. Borrowed money is tracked as debt, not earnings " +
+                    "or bill set-aside.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            listOf(Account.UBER, Account.LYFT).forEachIndexed { index, platform ->
+                if (index > 0) androidx.compose.material3.HorizontalDivider()
+                BackupProgramRow(
+                    state = state,
+                    platform = platform,
+                    actions = actions,
+                    onAdvance = { advancePlatform = platform },
+                    onRepayment = { repaymentPlatform = platform },
+                )
+            }
+            Text(
+                "This is a manual tracker. Gig Budget does not request a loan or read repayment " +
+                    "activity from Uber or Lyft.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+
+    advancePlatform?.let { platform ->
+        BackupAdvanceDialog(
+            state = state,
+            platform = platform,
+            onDismiss = { advancePlatform = null },
+            onSubmit = { depositedTo, cents ->
+                val recorded = actions.recordBackupAdvance(platform, depositedTo, cents)
+                if (recorded) {
+                    onMessage("${platform.label} advance recorded as borrowed money.")
+                    advancePlatform = null
+                } else {
+                    onMessage("Enter an amount no greater than the backup funds available.")
+                }
+            },
+        )
+    }
+
+    repaymentPlatform?.let { platform ->
+        BackupRepaymentDialog(
+            state = state,
+            platform = platform,
+            onDismiss = { repaymentPlatform = null },
+            onSubmit = { paidFrom, cents ->
+                val recorded = actions.recordBackupRepayment(platform, paidFrom, cents)
+                if (recorded) {
+                    onMessage(
+                        if (paidFrom == null) {
+                            "${platform.label} repayment recorded; Money balances were unchanged."
+                        } else {
+                            "${platform.label} repayment recorded."
+                        },
+                    )
+                    repaymentPlatform = null
+                } else {
+                    onMessage("Check the amount owed and how the repayment appears in Money.")
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun BackupProgramRow(
+    state: AppState,
+    platform: Account,
+    actions: AppActions,
+    onAdvance: () -> Unit,
+    onRepayment: () -> Unit,
+) {
+    val limit = state.backupBalanceLimit(platform)
+    val owed = state.backupBalanceOwed(platform)
+    val available = state.backupBalanceAvailable(platform)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(backupProgramName(platform), style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "Available ${Money.format(available)} · Owed ${Money.format(owed)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            BackupLimitSelector(
+                platform = platform,
+                selectedCents = limit,
+                onSelect = { actions.setBackupBalanceLimit(platform, it) },
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = onAdvance, enabled = available > 0L) {
+                Text("Record advance")
+            }
+            TextButton(onClick = onRepayment, enabled = owed > 0L) {
+                Text("Record repayment")
+            }
+        }
+    }
+}
+
+@Composable
+private fun BackupLimitSelector(
+    platform: Account,
+    selectedCents: Long,
+    onSelect: (Long) -> Unit,
+) {
+    var expanded by rememberSaveable(platform) { mutableStateOf(false) }
+    var customLimitOpen by rememberSaveable(platform) { mutableStateOf(false) }
+    Box {
+        OutlinedButton(onClick = { expanded = true }) {
+            Text(if (selectedCents == 0L) "Set limit" else Money.format(selectedCents))
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            BackupBalancePrograms.commonLimits(platform).forEach { cents ->
+                DropdownMenuItem(
+                    text = { Text(if (cents == 0L) "Unavailable" else Money.format(cents)) },
+                    onClick = {
+                        expanded = false
+                        onSelect(cents)
+                    },
+                )
+            }
+            if (platform == Account.LYFT) {
+                DropdownMenuItem(
+                    text = { Text("Other amount…") },
+                    onClick = {
+                        expanded = false
+                        customLimitOpen = true
+                    },
+                )
+            }
+        }
+    }
+    if (customLimitOpen) {
+        var amountText by rememberSaveable(platform) {
+            mutableStateOf(if (selectedCents > 0L) Money.plain(selectedCents) else "")
+        }
+        val amount = Money.parseToCents(amountText)
+        AlertDialog(
+            onDismissRequest = { customLimitOpen = false },
+            title = { Text("Set Lyft Balance Protection limit") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Enter the amount Lyft currently shows, from $50 to $200.")
+                    DraftMoneyField("Available limit", amountText, { amountText = it })
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = amount != null && amount in 5_000L..BackupBalancePrograms.maximumLimit(platform),
+                    onClick = {
+                        amount?.let(onSelect)
+                        customLimitOpen = false
+                    },
+                ) { Text("Save limit") }
+            },
+            dismissButton = { TextButton(onClick = { customLimitOpen = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun BackupAdvanceDialog(
+    state: AppState,
+    platform: Account,
+    onDismiss: () -> Unit,
+    onSubmit: (Account, Long) -> Unit,
+) {
+    var amountText by rememberSaveable(platform) { mutableStateOf("") }
+    var depositedTo by rememberSaveable(platform) { mutableStateOf(platform) }
+    val amount = Money.parseToCents(amountText)
+    val choices = (state.visibleAccounts() + platform).distinct()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Record ${platform.label} advance") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "This adds borrowed funds to a Money balance and increases the amount owed. " +
+                        "It does not add earnings.",
+                )
+                AccountChoice("Deposit to", depositedTo, choices) { depositedTo = it }
+                DraftMoneyField(
+                    "Advance amount · up to ${Money.format(state.backupBalanceAvailable(platform))}",
+                    amountText,
+                    { amountText = it },
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = amount != null && amount > 0L && amount <= state.backupBalanceAvailable(platform),
+                onClick = { amount?.let { onSubmit(depositedTo, it) } },
+            ) { Text("Record advance") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun BackupRepaymentDialog(
+    state: AppState,
+    platform: Account,
+    onDismiss: () -> Unit,
+    onSubmit: (Account?, Long) -> Unit,
+) {
+    var amountText by rememberSaveable(platform) { mutableStateOf("") }
+    var paidFrom by rememberSaveable(platform) { mutableStateOf(platform) }
+    var alreadyReflected by rememberSaveable(platform) { mutableStateOf(false) }
+    val amount = Money.parseToCents(amountText)
+    val choices = (state.visibleAccounts() + platform).distinct()
+    val maximum = if (alreadyReflected) {
+        state.backupBalanceOwed(platform)
+    } else {
+        minOf(state.backupBalanceOwed(platform), state.balance(paidFrom).coerceAtLeast(0L))
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Record ${platform.label} repayment") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Record the amount the provider actually withheld. This does not change earnings history.")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(
+                        checked = alreadyReflected,
+                        onCheckedChange = { alreadyReflected = it },
+                    )
+                    Text("Already reflected in Money")
+                }
+                if (alreadyReflected) {
+                    Text("Only the debt will decrease; account balances will stay the same.")
+                } else {
+                    AccountChoice("Paid from", paidFrom, choices) { paidFrom = it }
+                }
+                DraftMoneyField(
+                    "Repayment · up to ${Money.format(maximum)}",
+                    amountText,
+                    { amountText = it },
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = amount != null && amount > 0L && amount <= maximum,
+                onClick = { amount?.let { onSubmit(if (alreadyReflected) null else paidFrom, it) } },
+            ) { Text("Record repayment") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun AccountChoice(
+    label: String,
+    selected: Account,
+    choices: List<Account>,
+    onSelect: (Account) -> Unit,
+) {
+    var expanded by rememberSaveable(label, selected) { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.bodyMedium)
+        Spacer(Modifier.weight(1f))
+        Box {
+            OutlinedButton(onClick = { expanded = true }) { Text(selected.label) }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                choices.forEach { account ->
+                    DropdownMenuItem(
+                        text = { Text(account.label) },
+                        onClick = {
+                            expanded = false
+                            onSelect(account)
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun backupProgramName(platform: Account): String = when (platform) {
+    Account.UBER -> "Uber Backup Balance"
+    Account.LYFT -> "Lyft Balance Protection"
+    else -> platform.label
+}

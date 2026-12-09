@@ -44,6 +44,7 @@ class SetAsideTest {
         bank: Long,
         items: List<BudgetItem>,
         pending: Map<Account, Long> = emptyMap(),
+        backupBalanceOwed: Map<Account, Long> = emptyMap(),
         setAsideEnabled: Boolean = true,
         pendingEnabled: Boolean = false,
     ) = AppState(
@@ -51,6 +52,7 @@ class SetAsideTest {
         items = items,
         settings = Settings(setAsideEnabled = setAsideEnabled, pendingEnabled = pendingEnabled),
         pending = pending,
+        backupBalanceOwed = backupBalanceOwed,
     )
 
     @Test
@@ -118,6 +120,20 @@ class SetAsideTest {
 
         // Only $50 of the $200 is really available; the rest is still on its way from Uber.
         assertEquals(5_000L, fitted.items.single().setAsideCents)
+    }
+
+    @Test
+    fun `borrowed backup funds cannot back an envelope`() {
+        val fitted = SetAside.fit(
+            state(
+                bank = 10_000L,
+                items = listOf(rent(setAsideCents = 8_000L)),
+                backupBalanceOwed = mapOf(Account.UBER to 4_000L),
+            ),
+        )
+
+        assertEquals(6_000L, fitted.items.single().setAsideCents)
+        assertEquals(0L, fitted.unassigned())
     }
 
     @Test

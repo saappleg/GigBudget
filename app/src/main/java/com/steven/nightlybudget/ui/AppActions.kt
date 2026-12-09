@@ -42,6 +42,9 @@ interface AppActions {
     fun toggleDrivingDay(day: DayOfWeek)
     fun setDrivingDays(days: Set<DayOfWeek>)
     fun setPayoutDay(day: DayOfWeek)
+    fun setBackupBalanceLimit(platform: Account, cents: Long)
+    fun recordBackupAdvance(platform: Account, depositedTo: Account, cents: Long): Boolean
+    fun recordBackupRepayment(platform: Account, paidFrom: Account?, cents: Long): Boolean
     fun setRemindersEnabled(enabled: Boolean)
     fun markOnboarded()
     fun setSkipped(date: LocalDate, skipped: Boolean)
@@ -259,6 +262,9 @@ object NoopActions : AppActions {
     override fun toggleDrivingDay(day: DayOfWeek) = Unit
     override fun setDrivingDays(days: Set<DayOfWeek>) = Unit
     override fun setPayoutDay(day: DayOfWeek) = Unit
+    override fun setBackupBalanceLimit(platform: Account, cents: Long) = Unit
+    override fun recordBackupAdvance(platform: Account, depositedTo: Account, cents: Long): Boolean = false
+    override fun recordBackupRepayment(platform: Account, paidFrom: Account?, cents: Long): Boolean = false
     override fun setRemindersEnabled(enabled: Boolean) = Unit
     override fun markOnboarded() = Unit
     override fun setSkipped(date: LocalDate, skipped: Boolean) = Unit

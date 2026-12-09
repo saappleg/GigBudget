@@ -5,14 +5,18 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -61,7 +65,7 @@ fun PlaidBankBalancesCard(
     val scope = rememberCoroutineScope()
     var editingConnection by remember { mutableStateOf(false) }
     var disconnecting by remember { mutableStateOf<String?>(null) }
-    var applyingBankTotal by remember { mutableStateOf(false) }
+    var applyingAssignedBalances by remember { mutableStateOf(false) }
 
     val linkLauncher = rememberLauncherForActivityResult(OpenPlaidLink()) { result ->
         when (result) {
@@ -75,11 +79,16 @@ fun PlaidBankBalancesCard(
         }
     }
 
-    val eligibleAccounts = linked.items.flatMap { it.accounts }
-        .filter { it.type.equals("depository", ignoreCase = true) && it.currencyCode.equals("USD", true) }
-    val bankTotal = eligibleAccounts.takeIf { candidates ->
-        candidates.isNotEmpty() && candidates.all { it.availableCents != null }
-    }?.sumOf { it.availableCents ?: 0L }
+    val eligibleAccounts = linked.items.flatMap { item ->
+        item.accounts
+            .filter { it.type.equals("depository", ignoreCase = true) && it.currencyCode.equals("USD", true) }
+            .map { item.itemId to it }
+    }
+    val assignedAccounts = eligibleAccounts.filter { it.second.assignedBudgetAccount != null }
+    val assignedBalanceMissing = assignedAccounts.any { it.second.availableCents == null }
+    val balancesToApply = if (assignedBalanceMissing) emptyMap() else assignedAccounts
+        .groupBy { it.second.assignedBudgetAccount!! }
+        .mapValues { (_, accounts) -> accounts.sumOf { it.second.availableCents ?: 0L } }
 
     PanelCard(modifier = Modifier.fillMaxWidth()) {
         Column(
@@ -108,8 +117,9 @@ fun PlaidBankBalancesCard(
                 "Plaid Link handles sign-in and consent. Plaid requires its Transactions product " +
                     "alongside Balance for this personal-finance use; Plaid shows the data scope " +
                     "before you connect. Gig Budget imports balances only and does not save " +
-                    "transaction history. Refreshes happen only when you connect or tap Refresh. " +
-                    "The app's Bank budget figure stays separate until you copy a total.",
+                "transaction history. Refreshes happen only when you connect or tap Refresh. " +
+                    "Assign USD cash accounts to a Money balance, or keep them Plaid-only. Budget " +
+                    "balances change only when you choose to sync.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -149,7 +159,16 @@ fun PlaidBankBalancesCard(
                             )
                         }
                         item.accounts.forEach { account ->
-                            PlaidAccountRow(account)
+                            PlaidAccountRow(
+                                itemId = item.itemId,
+                                account = account,
+                                budgetAccounts = state.visibleAccounts(),
+                                assignmentsEnabled = !linked.isLoading && !linked.isLocked,
+                                onAssignmentChange = { accountId, target ->
+                                    controller.setAccountAssignment(item.itemId, accountId, target)
+                                        ?.let(onMessage)
+                                },
+                            )
                         }
                         Text(
                             if (item.refreshedAtMillis > 0L) {
@@ -166,18 +185,34 @@ fun PlaidBankBalancesCard(
                         ) { Text("Disconnect ${item.institutionName}") }
                     }
                 }
-                if (eligibleAccounts.isNotEmpty() && eligibleAccounts.size != linked.items.sumOf { it.accounts.size }) {
+                if (eligibleAccounts.size != linked.items.sumOf { it.accounts.size }) {
                     Text(
-                        "Only USD cash accounts are included in the available total. Credit, " +
-                            "investment and non-USD accounts remain visible above.",
+                        "Only USD cash accounts can be assigned to budget balances. Credit, " +
+                            "investment and non-USD accounts remain visible in Plaid.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                if (bankTotal == null && linked.items.any { it.accounts.isNotEmpty() }) {
+                if (assignedAccounts.isEmpty() && eligibleAccounts.isNotEmpty()) {
                     Text(
-                        "A total is unavailable until at least one USD cash account reports an " +
+                        "Assign an account to a Money balance to sync it. Plaid-only accounts do not " +
+                            "change budget totals or bill set-aside.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else if (assignedBalanceMissing) {
+                    Text(
+                        "Refresh balances before syncing: at least one assigned account has no " +
                             "available balance.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (assignedAccounts.isNotEmpty()) {
+                    Text(
+                        "Changing an assignment affects future syncs. If you remove the last " +
+                            "account assigned to a Money balance, its existing amount stays there; " +
+                            "edit that balance in Money if you want to change it.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -218,16 +253,18 @@ fun PlaidBankBalancesCard(
                 ) { Text(if (linked.isLoading) "Refreshing…" else "Refresh balances") }
             }
 
-            if (bankTotal != null) {
+            if (balancesToApply.isNotEmpty()) {
                 Text(
-                    "Available across USD cash accounts · ${Money.format(bankTotal)}",
+                    balancesToApply.entries.joinToString(" · ") { (account, cents) ->
+                        "${account.label} ${Money.format(cents)}"
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 OutlinedButton(
-                    onClick = { applyingBankTotal = true },
-                    enabled = bankTotal != state.balance(Account.BANK),
+                    onClick = { applyingAssignedBalances = true },
+                    enabled = balancesToApply.any { (account, cents) -> state.balance(account) != cents },
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text("Use available total as Bank balance") }
+                ) { Text("Sync assigned accounts to Money") }
             }
         }
     }
@@ -256,7 +293,8 @@ fun PlaidBankBalancesCard(
             text = {
                 Text(
                     "Gig Budget will ask Plaid to revoke this connection, then erase its encrypted " +
-                        "access token and saved balances from this phone.",
+                        "access token and saved balances from this phone. Any Money balances you " +
+                        "previously synced will stay as they are.",
                 )
             },
             confirmButton = {
@@ -277,36 +315,48 @@ fun PlaidBankBalancesCard(
         )
     }
 
-    if (applyingBankTotal && bankTotal != null) {
+    if (applyingAssignedBalances && balancesToApply.isNotEmpty()) {
         AlertDialog(
-            onDismissRequest = { applyingBankTotal = false },
-            title = { Text("Use the bank total in your budget?") },
+            onDismissRequest = { applyingAssignedBalances = false },
+            title = { Text("Replace these Money balances?") },
             text = {
                 Text(
-                    "This replaces the app's Bank balance with the available total of your connected " +
-                        "USD cash accounts. A lower amount can reduce money set aside for bills. " +
-                        "The change is recorded in Money history and can be undone.",
+                    "This replaces the selected balances with the available totals of the assigned " +
+                        "Plaid accounts. Plaid-only accounts are left out. This can change bill " +
+                        "set-aside. The change is recorded in Money history and can be undone.\n\n" +
+                        balancesToApply.entries.joinToString("\n") { (account, cents) ->
+                            "${account.label}: ${Money.format(cents)}"
+                        },
                 )
             },
             confirmButton = {
                 TextButton(onClick = {
-                    actions.setBalances(mapOf(Account.BANK to bankTotal))
-                    applyingBankTotal = false
-                    onMessage("Budget Bank balance updated from Plaid.")
-                }) { Text("Update Bank balance") }
+                    actions.setBalances(balancesToApply)
+                    applyingAssignedBalances = false
+                    onMessage("Assigned Plaid balances synced to Money.")
+                }) { Text("Sync balances") }
             },
             dismissButton = {
-                TextButton(onClick = { applyingBankTotal = false }) { Text("Cancel") }
+                TextButton(onClick = { applyingAssignedBalances = false }) { Text("Cancel") }
             },
         )
     }
 }
 
 @Composable
-private fun PlaidAccountRow(account: PlaidBankAccountSnapshot) {
+private fun PlaidAccountRow(
+    itemId: String,
+    account: PlaidBankAccountSnapshot,
+    budgetAccounts: List<Account>,
+    assignmentsEnabled: Boolean,
+    onAssignmentChange: (String, Account?) -> Unit,
+) {
+    var expanded by remember(itemId, account.accountId) { mutableStateOf(false) }
+    val eligible = account.type.equals("depository", ignoreCase = true) &&
+        account.currencyCode.equals("USD", ignoreCase = true)
     Column(
         modifier = Modifier.fillMaxWidth().padding(start = 10.dp, top = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         val suffix = account.mask?.let { " · •• $it" }.orEmpty()
         Text("${account.name}$suffix", style = MaterialTheme.typography.bodyMedium)
@@ -317,6 +367,35 @@ private fun PlaidAccountRow(account: PlaidBankAccountSnapshot) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        if (eligible) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Money balance", style = MaterialTheme.typography.labelMedium)
+                Spacer(Modifier.weight(1f))
+                Box {
+                    OutlinedButton(enabled = assignmentsEnabled, onClick = { expanded = true }) {
+                        Text(account.assignedBudgetAccount?.label ?: "Plaid only")
+                    }
+                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Plaid only") },
+                            onClick = {
+                                expanded = false
+                                onAssignmentChange(account.accountId, null)
+                            },
+                        )
+                        budgetAccounts.forEach { budgetAccount ->
+                            DropdownMenuItem(
+                                text = { Text(budgetAccount.label) },
+                                onClick = {
+                                    expanded = false
+                                    onAssignmentChange(account.accountId, budgetAccount)
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

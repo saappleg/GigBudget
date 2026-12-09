@@ -5,6 +5,7 @@ import android.util.AtomicFile
 import java.io.FileOutputStream
 import com.steven.nightlybudget.domain.MoneyActivity
 import com.steven.nightlybudget.domain.Account
+import com.steven.nightlybudget.domain.BackupBalancePrograms
 import com.steven.nightlybudget.domain.AppState
 import com.steven.nightlybudget.domain.BudgetItem
 import com.steven.nightlybudget.domain.CarCost
@@ -478,6 +479,7 @@ object BudgetStore {
                     put("recordedAtMillis", event.recordedAtMillis)
                     put("description", event.description)
                     put("itemId", event.itemId ?: JSONObject.NULL)
+                    put("recordWithoutBalanceChanges", event.recordWithoutBalanceChanges)
                     put("changes", JSONObject().apply {
                         event.changes.forEach { (account, cents) -> put(account.name, cents) }
                     })
@@ -489,6 +491,12 @@ object BudgetStore {
         })
         put("pending", JSONObject().apply {
             Account.entries.forEach { put(it.name, state.pendingBalance(it)) }
+        })
+        put("backupBalanceOwed", JSONObject().apply {
+            listOf(Account.UBER, Account.LYFT).forEach { account ->
+                val cents = state.backupBalanceOwed(account)
+                if (cents > 0L) put(account.name, cents)
+            }
         })
         put("settings", JSONObject().apply {
             put("gasAllowanceCents", state.settings.gasAllowanceCents)
@@ -517,6 +525,12 @@ object BudgetStore {
             put("payoutTimings", JSONObject().apply {
                 state.settings.payoutTimings.forEach { (account, timing) ->
                     if (account.gig) put(account.name, timing.name)
+                }
+            })
+            put("backupBalanceLimits", JSONObject().apply {
+                listOf(Account.UBER, Account.LYFT).forEach { account ->
+                    val cents = state.settings.backupBalanceLimits[account] ?: 0L
+                    if (cents > 0L) put(account.name, cents)
                 }
             })
             put("autoLockMinutes", state.settings.autoLockMinutes)
@@ -748,6 +762,10 @@ object BudgetStore {
         val pendingJson = json.optJSONObject("pending") ?: JSONObject()
         val pending = Account.entries.associateWith { pendingJson.optLong(it.name, 0L).coerceAtLeast(0L) }
             .filterValues { it > 0L }
+        val backupOwedJson = json.optJSONObject("backupBalanceOwed") ?: JSONObject()
+        val backupBalanceOwed = listOf(Account.UBER, Account.LYFT).associateWith {
+            backupOwedJson.optLong(it.name, 0L).coerceIn(0L, BackupBalancePrograms.maximumLimit(it))
+        }.filterValues { it > 0L }
 
         val settingsJson = json.optJSONObject("settings") ?: JSONObject()
         val daysJson = settingsJson.optJSONArray("drivingDays")
@@ -790,6 +808,12 @@ object BudgetStore {
                         PayoutTiming.valueOf(timings.optString(account.name))
                     }.getOrNull() ?: return@mapNotNull null
                     account to timing
+                }.toMap()
+            }.orEmpty(),
+            backupBalanceLimits = settingsJson.optJSONObject("backupBalanceLimits")?.let { limits ->
+                listOf(Account.UBER, Account.LYFT).mapNotNull { account ->
+                    val cents = limits.optLong(account.name, 0L)
+                    if (cents > 0L && BackupBalancePrograms.validLimit(account, cents)) account to cents else null
                 }.toMap()
             }.orEmpty(),
             autoLockMinutes = settingsJson.optInt("autoLockMinutes", 0).coerceIn(0, 60),
@@ -1016,13 +1040,15 @@ object BudgetStore {
                 .filterValues { it != 0L }
             // A trim of a bill's envelope moves no account, so it is kept on the bill id alone.
             val itemId = event.optString("itemId", "").takeIf { it.isNotBlank() && it != "null" }
-            if (changes.isEmpty() && itemId == null) return@mapNotNull null
+            val recordWithoutBalanceChanges = event.optBoolean("recordWithoutBalanceChanges", false)
+            if (changes.isEmpty() && itemId == null && !recordWithoutBalanceChanges) return@mapNotNull null
             MoneyActivity(
                 id = event.optString("id", "activity-$index"),
                 recordedAtMillis = event.optLong("recordedAtMillis", 0L),
                 description = event.optString("description", "Balance adjustment"),
                 changes = changes,
                 itemId = itemId,
+                recordWithoutBalanceChanges = recordWithoutBalanceChanges,
             )
         }
 
@@ -1120,6 +1146,7 @@ object BudgetStore {
             timeOff = timeOff,
             balances = balances,
             pending = pending,
+            backupBalanceOwed = backupBalanceOwed,
             items = items,
             shifts = shifts.sortedByDescending { it.date },
             offers = offers.sortedByDescending { it.date },

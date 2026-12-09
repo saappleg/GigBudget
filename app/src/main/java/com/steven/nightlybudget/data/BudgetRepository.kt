@@ -71,6 +71,7 @@ class BudgetRepository internal constructor(private val context: Context) {
      */
     fun undoMoneyMove(): String? {
         val move = lastMoneyMove ?: return null
+        lastMoneyMove = null
         if (!commit(move.before)) return null
         return move.label
     }
@@ -87,6 +88,8 @@ class BudgetRepository internal constructor(private val context: Context) {
         recordActivityWithoutBalanceChanges: Boolean = false,
         transform: (AppState) -> AppState,
     ) {
+        // Anything else that writes makes the last money move no longer the last thing that happened.
+        lastMoneyMove = null
         val previous = _state.value
         // Money that leaves an account has to leave the envelopes with it, or a bill reads as
         // funded by money that is gone and the week comes up short. Every write goes through here,
@@ -133,8 +136,6 @@ class BudgetRepository internal constructor(private val context: Context) {
             AppLog.record(context, "save", "write refused; previous document kept")
             return
         }
-        // Only a successful write invalidates undo. Rejected input is not a money move.
-        lastMoneyMove = null
         _saveError.value = null
         _state.value = next
         // A trim is a change to the plan even though no balance moved, so it is put back with the
@@ -703,6 +704,9 @@ class BudgetRepository internal constructor(private val context: Context) {
     fun recordBackupAdvance(platform: Account, depositedTo: Account?, cents: Long): Boolean {
         if (!BackupBalancePrograms.supports(platform) || cents <= 0L) return false
         val before = _state.value
+        // Reject invalid input before entering the write path, which consumes the pending Undo.
+        if (cents > before.backupBalanceAvailable(platform)) return false
+        if (depositedTo != null && before.balance(depositedTo) > Long.MAX_VALUE - cents) return false
         var recorded = false
         update(
             description = "${platform.label} backup advance · ${Money.format(cents)}",
@@ -969,12 +973,12 @@ class BudgetRepository internal constructor(private val context: Context) {
     }
 
     private fun commit(next: AppState): Boolean {
+        lastMoneyMove = null
         val fitted = SetAside.fit(next)
         if (!BudgetStore.save(context, fitted)) {
             _saveError.value = "Could not save this change. Your previous budget is safe."
             return false
         }
-        lastMoneyMove = null
         _saveError.value = null
         _state.value = fitted
         WidgetUpdater.request(context)

@@ -2,10 +2,10 @@ name: Signed APK for testing
 
 on:
   push:
-    branches: [codex/backup-funds-signed-test]
+    branches: [codex/gigbudget-money-review-test]
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   signed-test:
@@ -63,11 +63,24 @@ jobs:
           APK=app/build/outputs/apk/release/app-release.apk
           mkdir -p out
           "$BT/apksigner" verify --print-certs "$APK" | tee out/SIGNER.txt
-          cp "$APK" out/GigBudget-11.55-test.1-build121.apk
+          grep -Fq 'certificate SHA-256 digest: 56498d841813607a0d378dbbac73dce1bd4f61ecd70346cf218d17166f123fff' out/SIGNER.txt
+          cp "$APK" out/GigBudget-11.55-test.2-build122.apk
           ( cd out && sha256sum ./*.apk | tee SHA256SUMS.txt )
       - uses: actions/upload-artifact@v4
         with:
-          name: GigBudget-11.55-test.1-signed
+          name: GigBudget-11.55-test.2-signed
           path: out/
           retention-days: 14
           if-no-files-found: error
+
+      - name: Publish verified signed test release
+        if: github.repository == 'saappleg/GigBudget'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: saappleg/GigBudget
+        run: |
+          set -euo pipefail
+          gh release create v11.55-test.2 out/GigBudget-11.55-test.2-build122.apk out/SHA256SUMS.txt \
+            --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title 'Gig Budget 11.55-test.2 (build 122)' \
+            --notes 'Signed test build. Shows exactly what a Plaid sync would change in Money and asks for a new review if the balances or refresh change. Existing backup-advance and Plaid-only safeguards are retained. Android unit tests ran before signing; on-device verification is pending.'

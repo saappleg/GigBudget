@@ -22,3 +22,31 @@ internal fun PlaidBalanceState.moneySyncPreview(): Map<Account, Long>? {
     }
     return totals
 }
+
+internal data class PlaidMoneySyncChange(
+    val account: Account,
+    val previousCents: Long,
+    val newCents: Long,
+)
+
+/** Freeze the exact fresh batch and every visible change the user is asked to approve. */
+internal data class PlaidMoneySyncReview(
+    val batch: Long,
+    val changes: List<PlaidMoneySyncChange>,
+) {
+    val replacements: Map<Account, Long>
+        get() = changes.associate { it.account to it.newCents }
+}
+
+internal fun PlaidBalanceState.moneySyncReview(
+    currentBalance: (Account) -> Long,
+): PlaidMoneySyncReview? {
+    val batch = moneySyncBatchAtMillis ?: return null
+    val proposed = moneySyncPreview() ?: return null
+    val changes = Account.entries.mapNotNull { account ->
+        val new = proposed[account] ?: return@mapNotNull null
+        val previous = currentBalance(account)
+        if (previous == new) null else PlaidMoneySyncChange(account, previous, new)
+    }
+    return if (changes.isEmpty()) null else PlaidMoneySyncReview(batch, changes)
+}

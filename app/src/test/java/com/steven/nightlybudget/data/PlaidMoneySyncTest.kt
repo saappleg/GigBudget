@@ -3,6 +3,7 @@ package com.steven.nightlybudget.data
 import com.steven.nightlybudget.domain.Account
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
 class PlaidMoneySyncTest {
@@ -38,4 +39,36 @@ class PlaidMoneySyncTest {
             moneySyncBatchAtMillis = 200L,
         ).moneySyncPreview())
     }
+    @Test
+    fun `review shows before and after for changed mapped accounts only`() {
+        val state = PlaidBalanceState(
+            items = listOf(
+                item("bank", 12_000L, 200L),
+                item("uber", 4_000L, 200L, Account.UBER),
+                item("private", 80_000L, 100L, null),
+            ),
+            moneySyncBatchAtMillis = 200L,
+        )
+        val money = mapOf(Account.BANK to 15_000L, Account.UBER to 4_000L)
+        val review = state.moneySyncReview { money.getValue(it) }
+        assertEquals(PlaidMoneySyncReview(
+            200L, listOf(PlaidMoneySyncChange(Account.BANK, 15_000L, 12_000L)),
+        ), review)
+        assertEquals(mapOf(Account.BANK to 12_000L), review?.replacements)
+        assertNull(state.moneySyncReview { state.moneySyncPreview()!!.getValue(it) })
+    }
+
+    @Test
+    fun `review becomes invalid when Money changes or Plaid refreshes even to the same totals`() {
+        val state = PlaidBalanceState(
+            items = listOf(item("bank", 12_000L, 200L)), moneySyncBatchAtMillis = 200L,
+        )
+        val review = state.moneySyncReview { 15_000L }
+        assertNotEquals(review, state.moneySyncReview { 14_000L })
+        assertNotEquals(review, state.copy(
+            items = listOf(item("bank", 12_000L, 300L)), moneySyncBatchAtMillis = 300L,
+        ).moneySyncReview { 15_000L })
+        assertNull(state.copy(isLoading = true).moneySyncReview { 15_000L })
+    }
+
 }

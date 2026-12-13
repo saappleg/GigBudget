@@ -19,6 +19,8 @@ data class FundedShare(
     val coveredCents: Long = 0L,
     /** Part of this share moved from the prior work night; already included in cents. */
     val rolledCents: Long = 0L,
+    /** Pre-roll amount used only to keep otherwise equal deadlines in their original order. */
+    val originalCents: Long = cents,
 )
 
 data class NightPlan(
@@ -198,6 +200,7 @@ object TargetEngine {
             compareBy(
                 { it.dueDate ?: LocalDate.MAX },
                 { it.dueTime ?: LocalTime.MAX },
+                { -it.originalCents },
                 { it.itemId },
             ),
         )

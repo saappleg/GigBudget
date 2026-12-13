@@ -111,19 +111,31 @@ class NightRolloverTest {
         assertEquals(45_000L, target.week.sumOf { it.dueCents })
     }
 
+    @Test fun aSecondNightSixtyShortOnlyCarriesSixtyNotItsPriorCarry() {
+        val bill = item.copy(amountCents = 60_000L, dueDate = monday.plusDays(4).toString())
+        val setup = initial.copy(items = listOf(bill))
+        val first = log(setup, monday, 10_000L)
+        assertEquals(20_000L, TargetEngine.compute(first, tuesday).nextShift!!.shortfallCents)
+        val second = log(first, tuesday, 14_000L).copy(balances = mapOf(Account.UBER to 24_000L))
+        val third = TargetEngine.compute(second, wednesday)
+        assertEquals(6_000L, third.nextShift!!.rolledCents)
+        assertEquals(60_000L, third.week.sumOf { it.dueCents })
+    }
+
     @Test fun sameDeadlineUsesStableFundingPriorityEvenWhenRolloverChangesRowSizes() {
-        val early = item.copy(id = "a", amountCents = 9_000L)
-        val later = item.copy(id = "b", amountCents = 60_000L)
+        val early = item.copy(id = "a", amountCents = 60_000L)
+        val later = item.copy(id = "b", amountCents = 57_000L)
         val setup = initial.copy(items = listOf(later, early))
-        val logged = log(setup, monday, 5_000L)
+        val logged = log(setup, monday, 21_000L)
         val next = TargetEngine.compute(logged, tuesday).nextShift!!
         val a = next.funded.first()
         val b = next.funded.last()
         assertEquals("a", a.itemId)
-        assertEquals(a.cents, a.coveredCents)
-        assertEquals(5_000L - a.cents, b.coveredCents)
+        assertTrue(b.cents > a.cents)
+        assertEquals(21_000L, a.coveredCents)
+        assertEquals(0L, b.coveredCents)
         assertEquals(18_000L, b.rolledCents)
-        assertEquals(38_000L, b.cents - b.coveredCents)
+        assertEquals(37_000L, b.cents - b.coveredCents)
     }
 
     @Test fun moneyAppliesToEarliestPaymentAndNeitherDayAllowanceNorBackupCashIsEarnings() {

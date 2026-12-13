@@ -6,6 +6,8 @@ human label shown in **Money → bottom of the screen**.
 
 | versionName | versionCode | What changed |
 | --- | --- | --- |
+| 11.55-test.3 | 123 | **Signed test only.** Unfunded bill shares from worked nights move to the next driving night, without duplicating bill amounts. Tonight and Plan show the per-bill carry. |
+| 11.55-test.2 | 122 | **Signed test only.** Review exactly what Plaid will change in Money before confirming. |
 | 11.55-test.1 | 121 | **Signed test only.** Record advances as debt only when already in Money; block incomplete Plaid syncs from replacing Money balances. Not a production release. |
 | 11.54 | 120 | **Assign bank accounts and track backup funds.** Map each eligible Plaid cash account to a Money balance or keep it Plaid-only; refreshes remain on demand and budget balances change only when explicitly synced. Track Uber Backup Balance and Lyft Balance Protection limits, advances and repayments separately from earnings and bill set-aside, including repayments already reflected in the entered balance. |
 | 11.53 | 119 | **Instant platform balances and private bank awareness.** Choose instant or weekly payout timing independently for Uber and Lyft; weekly earnings stay pending until a full or partial payout is recorded, while instant earnings count as spendable on the platform balance. Add an owner-only Plaid balance connector through a private Cloudflare Worker, with encrypted on-device token storage, manual refresh, explicit Bank balance import, and disconnect. Also add undo for money changes, clearer import and reconciliation states, notification-permission handling, and regression coverage. |

@@ -825,6 +825,10 @@ data class AppState(
      * not a debt: a week that was meant to be off carries nothing into the one after it.
      */
     val timeOff: Set<String> = emptySet(),
+    /** Original per-bill shares, keyed by the local earning night. Missing on older data. */
+    val nightTargets: Map<String, List<NightTargetShare>> = emptyMap(),
+    /** A real timed shift ended; it can roll even before its earnings row is logged. */
+    val completedNightTargets: Set<String> = emptySet(),
 ) {
     fun balance(account: Account): Long = balances[account] ?: 0L
     fun totalBalance(): Long = Account.entries.sumOf { balance(it) }

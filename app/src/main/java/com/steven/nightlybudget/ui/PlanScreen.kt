@@ -399,6 +399,13 @@ private fun DayRow(
                         else -> MaterialTheme.colorScheme.onSurfaceVariant
                     },
                 )
+                if (plan.rolledCents > 0L) {
+                    Text(
+                        text = "Includes ${Money.format(plan.rolledCents)} carried forward",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 if (plan.isNight && plan.funded.isNotEmpty()) {
                     Text(
                         text = "Funds " + plan.funded.first().itemName +

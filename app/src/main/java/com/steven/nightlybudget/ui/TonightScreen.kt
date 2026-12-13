@@ -540,6 +540,13 @@ fun TonightScreen(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
+                                    if (share.rolledCents > 0L) {
+                                        Text(
+                                            text = "Includes ${Money.format(share.rolledCents)} carried forward",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
                                 }
                                 Spacer(Modifier.width(10.dp))
                                 Column(horizontalAlignment = Alignment.End) {

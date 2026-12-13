@@ -17,6 +17,7 @@ import com.steven.nightlybudget.domain.FillUp
 import com.steven.nightlybudget.domain.GigBlock
 import com.steven.nightlybudget.domain.Goal
 import com.steven.nightlybudget.domain.NightCost
+import com.steven.nightlybudget.domain.NightTargetShare
 import com.steven.nightlybudget.domain.Offer
 import com.steven.nightlybudget.domain.Payout
 import com.steven.nightlybudget.domain.PayoutTiming
@@ -609,6 +610,28 @@ object BudgetStore {
         put("lastShiftStartedAtMillis", state.lastShiftStartedAtMillis)
         put("drivenAnyway", JSONArray(state.drivenAnyway.toList()))
         put("timeOff", JSONArray(state.timeOff.toList()))
+        put("completedNightTargets", JSONArray(state.completedNightTargets.sorted()))
+        put("nightTargets", JSONArray().apply {
+            state.nightTargets.forEach { (date, shares) ->
+                put(JSONObject().apply {
+                    put("id", date)
+                    put("shares", JSONArray().apply {
+                        shares.forEach { share ->
+                            put(JSONObject().apply {
+                                put("id", share.itemId)
+                                put("dueDate", share.dueDate ?: JSONObject.NULL)
+                                put("repeatPaid", share.repeatPaid)
+                                put("lastPaidDate", share.lastPaidDate ?: JSONObject.NULL)
+                                put("targetCents", share.targetCents)
+                                put("outstandingCents", share.outstandingCents)
+                                put("nextDate", share.nextDate ?: JSONObject.NULL)
+                                put("nextUncoveredCents", share.nextUncoveredCents ?: JSONObject.NULL)
+                            })
+                        }
+                    })
+                })
+            }
+        })
         put("offers", JSONArray().apply {
             state.offers.forEach { offer ->
                 put(JSONObject().apply {
@@ -1129,7 +1152,42 @@ object BudgetStore {
             )
         }
 
+        val nightTargets = json.optJSONArray("nightTargets")?.let { targets ->
+            (0 until targets.length()).asSequence()
+                .mapNotNull { targets.optJSONObject(it) }
+                .map { it.optString("id", "") to it.optJSONArray("shares") }
+                .filter { (date, _) -> Dates.parse(date) != null }
+                .sortedByDescending { it.first }.take(60).mapNotNull { (date, array) ->
+                    val shares = array ?: return@mapNotNull null
+                    date to (0 until shares.length()).mapNotNull share@{ index ->
+                        val row = shares.optJSONObject(index) ?: return@share null
+                        val id = row.optString("id", "")
+                        val cents = row.optLong("targetCents", 0L)
+                        val outstanding = row.optLong("outstandingCents", 0L)
+                        if (id.isBlank() || cents <= 0L || outstanding < cents) return@share null
+                        NightTargetShare(
+                            id,
+                            row.optString("dueDate", "").takeIf { !row.isNull("dueDate") && it.isNotBlank() },
+                            row.optInt("repeatPaid", 0).coerceAtLeast(0),
+                            row.optString("lastPaidDate", "").takeIf { !row.isNull("lastPaidDate") && it.isNotBlank() },
+                            cents,
+                            outstanding,
+                            row.optString("nextDate", "").takeIf { !row.isNull("nextDate") && Dates.parse(it) != null },
+                            row.optLong("nextUncoveredCents", -1L).takeIf { it >= 0L && !row.isNull("nextUncoveredCents") },
+                        )
+                    }.distinctBy { it.itemId }
+                }.toMap()
+        }.orEmpty()
+
+        val completedTargetsJson = json.optJSONArray("completedNightTargets")
+        val completedNightTargets = if (completedTargetsJson == null) emptySet() else {
+            (0 until completedTargetsJson.length()).map { completedTargetsJson.optString(it, "") }
+                .filter { it in nightTargets }.toSet()
+        }
+
         return AppState(
+            nightTargets = nightTargets,
+            completedNightTargets = completedNightTargets,
             activity = activity,
             quests = quests,
             goals = goals,

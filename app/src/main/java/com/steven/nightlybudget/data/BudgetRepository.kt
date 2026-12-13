@@ -25,6 +25,7 @@ import com.steven.nightlybudget.domain.Payout
 import com.steven.nightlybudget.domain.PayoutTiming
 import com.steven.nightlybudget.domain.Money
 import com.steven.nightlybudget.domain.NightCost
+import com.steven.nightlybudget.domain.NightRollover
 import com.steven.nightlybudget.domain.Policy
 import com.steven.nightlybudget.domain.QuickLog
 import com.steven.nightlybudget.domain.Recurrence
@@ -95,7 +96,7 @@ class BudgetRepository internal constructor(private val context: Context) {
         // funded by money that is gone and the week comes up short. Every write goes through here,
         // so a withdrawal, a spend the app did not see and a balance typed down all trim in one
         // place.
-        val transformed = transform(previous)
+        val transformed = NightRollover.record(previous, transform(previous))
         var next = SetAside.fit(transformed)
         if (next == previous) return
         val changes = Account.entries.associateWith { next.balance(it) - previous.balance(it) }

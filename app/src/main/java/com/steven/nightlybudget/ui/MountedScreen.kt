@@ -237,12 +237,19 @@ private fun FigureBlock(
     val taps = rememberTaps()
     Column(modifier = modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = "Tonight · ${Dates.short(night.date)}",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
-            )
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = "Budget night · ${Dates.short(night.date)}",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = "Ends ${Dates.short(night.date.plusDays(1))} at " +
+                        Dates.clockLabel(state.settings.cutoffTime),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             OutlinedButton(onClick = onExit) { Text("Back to Tonight") }
         }
         Spacer(Modifier.height(6.dp))

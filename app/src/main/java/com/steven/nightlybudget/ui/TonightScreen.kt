@@ -721,7 +721,7 @@ fun TonightScreen(
                 .align(Alignment.BottomEnd)
                 .padding(end = 16.dp, bottom = chromePadding.calculateBottomPadding() + 16.dp),
         ) {
-            Text("Log")
+            Icon(Icons.Filled.Add, contentDescription = "Quick log")
         }
     }
     }
@@ -951,7 +951,7 @@ private fun TargetHero(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = "Budget night ends $nightEnds",
+                        text = "Budget night: ${Dates.short(today)} · ends $nightEnds",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -986,7 +986,18 @@ private fun TargetHero(
                 Spacer(Modifier.height(6.dp))
                 Text(
                     text = "${Money.format(covered)} of ${Money.format(total)} covered · " +
-                        "earned tonight ${Money.format(night.earnedCents)} · updated ${Dates.clockLabel(computedAt)}",
+                        "${Money.format(night.earnedCents)} earned " +
+                        (if (lookingAhead) "on ${Dates.short(today)}" else "tonight") +
+                        " · updated ${Dates.clockLabel(computedAt)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            val carriedCents = night.plan?.rolledCents ?: 0L
+            if (carriedCents > 0L) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Includes ${Money.format(carriedCents)} carried forward from earlier nights.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

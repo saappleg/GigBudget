@@ -37,6 +37,24 @@ class WhatChangedTest {
     }
 
     @Test
+    fun itemActivityIsNotBlamedWhenItsAmountDoesNotExplainTheTargetChange() {
+        val before = TargetReadingSnapshot(sunday, sunday, 20_000L, 10L)
+        val after = before.copy(remainingCents = 15_000L)
+        val activity = MoneyActivity(
+            id = "bill-payment",
+            recordedAtMillis = 20L,
+            description = "Paid $20.00 toward rent",
+            changes = mapOf(Account.BANK to -2_000L),
+            itemId = "rent",
+        )
+
+        val explanation = WhatChanged.explain(before, after, activity)!!
+
+        assertTrue(explanation.contains("no single recorded activity"))
+        assertTrue(!explanation.contains(activity.description))
+    }
+
+    @Test
     fun doesNotGuessWhenNoActivityExplainsTheAmountChange() {
         val before = TargetReadingSnapshot(sunday, sunday, 20_000L, 10L)
         val after = before.copy(remainingCents = 28_400L)

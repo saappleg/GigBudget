@@ -172,11 +172,30 @@ object TargetEngine {
         now: LocalTime = LocalTime.now(),
     ): TargetResult = computeInternal(state, today, withCarry = true, now = now)
 
+    /**
+     * Computes the next target after an earlier night has already consumed its allocated share of
+     * the available money. The document remains untouched; this only changes the starting amount
+     * used by the same target and rollover rules.
+     */
+    internal fun computeContinuation(
+        state: AppState,
+        today: LocalDate,
+        availableCents: Long,
+        now: LocalTime = LocalTime.now(),
+    ): TargetResult = computeInternal(
+        state,
+        today,
+        withCarry = true,
+        now = now,
+        startingAvailableCents = availableCents.coerceAtLeast(0L),
+    )
+
     private fun computeInternal(
         state: AppState,
         today: LocalDate,
         withCarry: Boolean,
         now: LocalTime,
+        startingAvailableCents: Long? = null,
     ): TargetResult {
         val drivingDays = state.settings.drivingDays
         val skipped = state.skipped
@@ -397,7 +416,7 @@ object TargetEngine {
             val destination = Schedule.nextNight(state, today)
             if (destination != null) {
                 val gaps = NightRollover.unpaid(state, today)
-                var unassigned = state.unassigned()
+                var unassigned = startingAvailableCents ?: state.unassigned()
                 val destinationKey = Dates.key(destination)
                 byUrgency(shares[destination].orEmpty()).forEach { current ->
                     val itemId = current.itemId
@@ -505,7 +524,7 @@ object TargetEngine {
 
         fun dueFor(date: LocalDate): Long = shares[date]?.sumOf { it.cents } ?: 0L
 
-        var available = state.unassigned()
+        var available = startingAvailableCents ?: state.unassigned()
         val lastShare = shares.keys.maxOrNull()
         var end = today.plusDays(6)
         if (lastShare != null && lastShare.isAfter(end)) end = lastShare

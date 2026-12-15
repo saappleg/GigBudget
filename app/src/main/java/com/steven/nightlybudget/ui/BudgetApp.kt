@@ -70,6 +70,7 @@ import com.steven.nightlybudget.data.BudgetStore
 import com.steven.nightlybudget.domain.Account
 import com.steven.nightlybudget.domain.AppState
 import com.steven.nightlybudget.domain.Dates
+import com.steven.nightlybudget.domain.Money
 import com.steven.nightlybudget.domain.TargetEngine
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -120,6 +121,13 @@ fun BudgetApp(
     onDiscardRecovery: () -> Unit = {},
 ) {
     var tab by rememberSaveable { mutableStateOf(initialTab) }
+    // Money balance edits are intentionally saved as a group. Keep their drafts above the tab
+    // content so changing tabs does not silently discard numbers the driver has not saved yet.
+    val balanceAccounts = remember(state.settings.enabledPlatforms) { state.visibleAccounts() }
+    val savedBalanceDrafts = remember(state.balances, balanceAccounts) {
+        balanceAccounts.associateWith { Money.plain(state.balance(it)) }
+    }
+    var balanceDrafts by remember(savedBalanceDrafts) { mutableStateOf(savedBalanceDrafts) }
     // The cut-off hour decides which night is running, not the calendar: at 2 a.m. the night that
     // was driven is still the one on screen.
     var today by remember {
@@ -507,6 +515,8 @@ fun BudgetApp(
                         chromePadding = chromePadding,
                         target = target,
                         actions = actions,
+                        balanceDrafts = balanceDrafts,
+                        onBalanceDraftsChange = { balanceDrafts = it },
                         onMessage = message,
                         onUndo = undo,
                     )

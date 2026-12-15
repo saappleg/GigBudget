@@ -51,7 +51,7 @@ object LiveTonight {
         }
         ensureChannel(context)
         // Every figure comes from the balances, so money already spent cannot reappear here.
-        val number = Tonight.of(
+        val number = Tonight.display(
             state,
             Dates.nightDate(state.settings.nightCutoffHour),
             onBreak = state.activeBreakStartedAt != null,

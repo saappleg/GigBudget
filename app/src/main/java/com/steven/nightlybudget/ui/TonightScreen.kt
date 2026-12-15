@@ -223,9 +223,9 @@ fun TonightScreen(
         state.skipped.mapNotNull { Dates.parse(it) }.filter { !it.isBefore(today) }.sorted()
     }
     val todayPlan = target.week.firstOrNull { it.date == today }
-    // One number for the whole screen: the hero, the pace card and the shade all quote this.
+    // The hero and live shade share this forward-looking number; pace hides when it moves past tonight.
     val tonight = remember(state, today, state.activeBreakStartedAt, minuteTick) {
-        Tonight.of(
+        Tonight.display(
             state,
             today,
             onBreak = state.activeBreakStartedAt != null,
@@ -444,7 +444,10 @@ fun TonightScreen(
 
         item(key = "pace") {
             val plan = target.week.firstOrNull { it.date == today }
-            if (plan != null && plan.isNight && plan.totalCents > 0L) {
+            if (
+                plan != null && plan.isNight && plan.totalCents > 0L &&
+                tonight.targetDate == today
+            ) {
                 // The pace is measured on the same money the shade prints: what is covered so far
                 // against where a flat pace would be. "Still to earn" then cannot disagree with it.
                 // A running clock beats the plan: the card reads what the night has actually been.
@@ -488,11 +491,11 @@ fun TonightScreen(
         }
 
         item(key = "math") {
-            ShowTheMath(target = target)
+            ShowTheMath(target = target, night = tonight)
         }
 
         item(key = "funding") {
-            val night = target.nextShift
+            val night = tonight.plan
             if (night != null && night.funded.isNotEmpty()) {
                 PanelCard(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
@@ -886,8 +889,8 @@ fun TonightScreen(
  * lit by two soft colour fields — marigold where the night is being earned, teal where the bills
  * are — so the surface has depth instead of one flat tone.
  *
- * Everything drawn here is the same figure the shade, the widget and the tile draw. Nothing exists
- * for the look alone, and every sentence the card used to print is still on it.
+ * The hero and live shade use the same figure. Nothing exists for the look alone, and every sentence
+ * the card used to print is still on it.
  */
 @Composable
 private fun TargetHero(
@@ -900,13 +903,15 @@ private fun TargetHero(
     onRefresh: () -> Unit = {},
 ) {
     val hero = LocalHeroColors.current
-    val next = target.nextShift
+    val plan = night.plan
+    val focusLabel = plan?.let { Dates.relative(it.date, today) } ?: "tonight"
+    val lookingAhead = night.targetDate.isAfter(today)
     // One plan's numbers, worked out the same way the shade works them out. The hero used to print
     // the night's target while the shade printed what was left, so the two disagreed whenever the
     // money on hand already covered part of the night.
-    val total = target.totalCents
-    val covered = target.coveredCents.coerceIn(0L, total.coerceAtLeast(0L))
-    val remaining = (total - covered).coerceAtLeast(0L)
+    val total = night.targetCents
+    val covered = night.coveredCents.coerceIn(0L, total.coerceAtLeast(0L))
+    val remaining = night.remainingCents
     // The hero's one measurement: how much of the night the accounts already cover. It is drawn as
     // a dial and a track, so the card is not a column of sentences about a number.
     val share = if (total > 0L) (covered.toFloat() / total).coerceIn(0f, 1f) else 0f
@@ -924,10 +929,10 @@ private fun TargetHero(
                 Spacer(Modifier.width(9.dp))
                 Text(
                     text = when {
-                        next == null -> "No night planned"
+                        plan == null -> "No night planned"
                         // The big figure is what is left, so the label says which of the two it is:
                         // "minimum" when nothing is covered yet, "left to earn" once some is.
-                        next.date != today -> "${Dates.relative(next.date, today)} · ${Dates.short(next.date)}"
+                        lookingAhead -> "$focusLabel · next target"
                         covered > 0L -> "Tonight · left to earn"
                         else -> "Tonight's minimum"
                     },
@@ -955,7 +960,7 @@ private fun TargetHero(
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Refresh,
-                        contentDescription = "Refresh tonight's total",
+                        contentDescription = "Refresh nightly target",
                         modifier = Modifier.size(20.dp),
                     )
                 }
@@ -967,6 +972,7 @@ private fun TargetHero(
                 text = when {
                     total <= 0L -> "nothing due on this night"
                     remaining <= 0L -> "covered by the money you already have"
+                    lookingAhead -> "still to earn for $focusLabel"
                     else -> "still to earn across Uber + Lyft"
                 },
                 style = MaterialTheme.typography.bodyMedium,
@@ -993,6 +999,20 @@ private fun TargetHero(
                 CoverageTrack(share = share, hero = hero)
                 Spacer(Modifier.height(10.dp))
                 Text(
+                    text = "Earned tonight ${Money.format(night.earnedCents)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = hero.muted,
+                )
+                if (lookingAhead) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "$focusLabel: ${Money.format(covered)} of ${Money.format(total)} already covered",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = hero.muted,
+                    )
+                }
+                Spacer(Modifier.height(2.dp))
+                Text(
                     text = "Target ${Money.format(total)} · covered ${Money.format(covered)} · " +
                         "as of ${Dates.clockLabel(computedAt)}",
                     style = MaterialTheme.typography.bodySmall,
@@ -1013,7 +1033,7 @@ private fun TargetHero(
                 ) {
                     HeroStat(
                         label = "Gas & food",
-                        value = Money.format(target.allowanceCents),
+                        value = Money.format(plan?.allowanceCents ?: 0L),
                         swatch = hero.accent,
                         hero = hero,
                         modifier = Modifier.weight(1f),
@@ -1027,7 +1047,7 @@ private fun TargetHero(
                     Spacer(Modifier.width(14.dp))
                     HeroStat(
                         label = "Bills & goals",
-                        value = Money.format(target.dueTotalCents),
+                        value = Money.format((plan?.dueCents ?: 0L) + (plan?.goalCents ?: 0L)),
                         swatch = hero.accentAlt,
                         hero = hero,
                         modifier = Modifier.weight(1f),
@@ -1039,19 +1059,20 @@ private fun TargetHero(
                 Spacer(Modifier.height(10.dp))
                 Text(
                     text = "${Money.format(pendingCents)} is still pending and cannot cover " +
-                        "tonight until the payout lands",
+                        "${if (lookingAhead) focusLabel else "tonight"} until the payout lands",
                     style = MaterialTheme.typography.bodySmall,
                     color = hero.muted,
                 )
             }
 
-            if (target.laterCents > 0L) {
+            if (night.laterCents > 0L) {
                 Spacer(Modifier.height(10.dp))
-                val count = target.laterItems.size
+                val count = night.laterItemCount
                 val one = count == 1
+                val windowEnd = night.windowEnd ?: target.windowEnd
                 Text(
-                    text = "$count bill${if (one) "" else "s"} worth ${Money.format(target.laterCents)} " +
-                        "${if (one) "is" else "are"} due after ${Dates.short(target.windowEnd)} and " +
+                    text = "$count bill${if (one) "" else "s"} worth ${Money.format(night.laterCents)} " +
+                        "${if (one) "is" else "are"} due after ${Dates.short(windowEnd)} and " +
                         "${if (one) "joins" else "join"} the nightly number a week out.",
                     style = MaterialTheme.typography.bodySmall,
                     color = hero.muted,
@@ -1102,8 +1123,8 @@ private fun TargetHero(
 /**
  * The nights after tonight, one at a time.
  *
- * The hero answers what is left of tonight. The next question is always the same: if tonight falls
- * short, what does tomorrow ask for — and the night after? Every figure here is a plan the engine
+ * The hero follows tonight until it is covered, then shows the next target. This card answers what
+ * the remaining nights ask for. Every figure here is a plan the engine
  * already worked out, with the money on hand spent against the earliest night first, so a night
  * further out shows what it needs once the nights in front of it are made.
  */

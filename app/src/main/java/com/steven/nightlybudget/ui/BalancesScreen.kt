@@ -79,6 +79,8 @@ fun BalancesScreen(
     state: AppState,
     target: TargetResult,
     actions: AppActions,
+    balanceDrafts: Map<Account, String>,
+    onBalanceDraftsChange: (Map<Account, String>) -> Unit,
     onMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
     /** What the chrome (app bar above, nav capsule below) covers, so the list can run under it. */
@@ -90,7 +92,7 @@ fun BalancesScreen(
     val saved = remember(state.balances, accounts) {
         accounts.associateWith { Money.plain(state.balance(it)) }
     }
-    var drafts by remember(saved) { mutableStateOf(saved) }
+    val drafts = balanceDrafts
     var loggingFillUp by remember { mutableStateOf(false) }
     var transferring by remember { mutableStateOf(false) }
     var loggingSpend by remember { mutableStateOf(false) }
@@ -242,14 +244,14 @@ fun BalancesScreen(
                         DraftMoneyField(
                             label = "Cash",
                             value = drafts[Account.CASH].orEmpty(),
-                            onValueChange = { drafts = drafts + (Account.CASH to it) },
+                            onValueChange = { onBalanceDraftsChange(drafts + (Account.CASH to it)) },
                             modifier = Modifier.weight(1f),
                             supporting = supportingFor(Account.CASH),
                         )
                         DraftMoneyField(
                             label = "Bank",
                             value = drafts[Account.BANK].orEmpty(),
-                            onValueChange = { drafts = drafts + (Account.BANK to it) },
+                            onValueChange = { onBalanceDraftsChange(drafts + (Account.BANK to it)) },
                             modifier = Modifier.weight(1f),
                             supporting = supportingFor(Account.BANK),
                         )
@@ -260,7 +262,7 @@ fun BalancesScreen(
                                 DraftMoneyField(
                                     label = account.label,
                                     value = drafts[account].orEmpty(),
-                                    onValueChange = { drafts = drafts + (account to it) },
+                                    onValueChange = { onBalanceDraftsChange(drafts + (account to it)) },
                                     modifier = Modifier.weight(1f),
                                     supporting = supportingFor(account),
                                 )
@@ -299,7 +301,7 @@ fun BalancesScreen(
                             modifier = Modifier.weight(1f),
                         ) { Text("Save balances", maxLines = 1) }
                         OutlinedButton(
-                            onClick = { drafts = saved },
+                            onClick = { onBalanceDraftsChange(saved) },
                             enabled = changed,
                             modifier = Modifier.weight(1f),
                         ) { Text("Reset", maxLines = 1) }
@@ -561,7 +563,8 @@ fun BalancesScreen(
 
         item(key = "disclaimer") {
             Text(
-                "Balances are entered by hand. Gig Budget does not connect to Uber or Lyft and never claims live sync.",
+                "Cash and gig-platform balances are entered by hand. Assigned bank accounts can be " +
+                    "reviewed and synced from Plaid. Gig Budget does not connect directly to Uber or Lyft.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

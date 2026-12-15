@@ -152,12 +152,18 @@ class LiveUpdateTest {
     }
 
     @Test
-    fun `a covered night fills the bar and says so in the chip`() {
+    fun `a covered night advances the live update to the next scheduled target`() {
         val document = state(balances = mapOf(Account.UBER to 45_000L), itemCents = 40_000L)
         val card = post(document)
+        val number = Tonight.display(document, tonightNight)
 
-        assertEquals("Covered", Tonight.of(document, tonightNight).chipLabel)
-        assertEquals(100, card.extras.getInt(Notification.EXTRA_PROGRESS))
+        assertEquals(tonightNight.plusDays(7), number.targetDate)
+        assertEquals("$350.00 to go for ${Dates.short(number.targetDate)}", number.title)
+        assertEquals(number.title, card.extras.getCharSequence(Notification.EXTRA_TITLE))
+        assertTrue(card.extras.getCharSequence(Notification.EXTRA_TEXT).toString().contains("$50.00 of $400.00 covered"))
+        assertEquals("$350", number.chipLabel)
+        assertEquals(number.chipLabel, card.extras.getString("android.shortCriticalText"))
+        assertEquals(12, card.extras.getInt(Notification.EXTRA_PROGRESS))
     }
 
     @Test

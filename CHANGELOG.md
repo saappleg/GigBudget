@@ -6,6 +6,7 @@ human label shown in **Money → bottom of the screen**.
 
 | versionName | versionCode | What changed |
 | --- | --- | --- |
+| 11.56 | 125 | **Nightly target handoff.** Once tonight's target is covered, the home hero and live notification move to the next scheduled night and show its remaining target and balance coverage after tonight's allocation, without counting the same money twice. The target explanation and funding details follow that night; logged earnings for tonight remain visible separately. Money balance drafts survive tab changes, and the balance-source guidance distinguishes manual gig/cash balances from Plaid-linked bank accounts. |
 | 11.55 | 124 | **Reliable night close-out and current stable dependencies.** Carry forward only what remains unfunded, respect weekly payout availability, preserve mounted shift details, and keep Plaid balance replacement behind a complete fresh review. |
 | 11.55-test.3 | 123 | **Signed test only.** Unfunded bill shares from worked nights move to the next driving night, without duplicating bill amounts. Tonight and Plan show the per-bill carry. |
 | 11.55-test.2 | 122 | **Signed test only.** Review exactly what Plaid will change in Money before confirming. |

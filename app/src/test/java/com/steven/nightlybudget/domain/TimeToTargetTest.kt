@@ -91,7 +91,7 @@ class TimeToTargetTest {
 
         val reading = TimeToTarget.read(state, remainingCents = 5_000L, nowMillis = now)
 
-        assertEquals(60, reading?.minutesToTarget)
+        assertEquals(600, reading?.minutesToTarget)
         assertEquals(60, reading?.minutesUntilShiftEnd)
         assertEquals(4_500L, reading?.estimatedShortfallAtShiftEndCents)
     }

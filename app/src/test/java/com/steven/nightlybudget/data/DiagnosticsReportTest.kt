@@ -44,14 +44,14 @@ class DiagnosticsReportTest {
     fun `a report taken before the cutoff describes the night on the screen`() {
         val report = Diagnostics.snapshot(context, state(), LocalDateTime.of(2026, 11, 29, 1, 42))
 
-        assertTrue(report, report.contains("date 2026-11-28 · calendar 2026-11-29 · cutoff 4h"))
+        assertTrue(report, report.contains("date 2026-11-28 · calendar 2026-11-29 · cutoff 4:00 AM"))
     }
 
     @Test
     fun `after the cutoff there is one date to print`() {
         val report = Diagnostics.snapshot(context, state(), LocalDateTime.of(2026, 11, 29, 14, 0))
 
-        assertTrue(report, report.contains("date 2026-11-29 · cutoff 4h"))
+        assertTrue(report, report.contains("date 2026-11-29 · cutoff 4:00 AM"))
         assertFalse(report, report.contains("calendar"))
     }
 

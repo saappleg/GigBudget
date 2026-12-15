@@ -78,10 +78,9 @@ class BudgetRepository internal constructor(private val context: Context) {
     }
 
     /** Reload the saved document before rebuilding system surfaces after a clock or boot event. */
-    fun restoreAfterSystemChange(): AppState {
+    fun reloadFromDisk(): AppState {
         _state.value = SetAside.fit(BudgetStore.load(context))
         migrateActiveShiftClock()
-        reconcileExpiredShift()
         return _state.value
     }
 

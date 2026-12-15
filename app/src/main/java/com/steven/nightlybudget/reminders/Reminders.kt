@@ -587,7 +587,16 @@ class ReminderBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         val action = intent?.action ?: return
         if (action !in RESTORED) return
-        val state = runCatching { BudgetRepository.get(context).restoreAfterSystemChange() }
+        val repository = runCatching { BudgetRepository.get(context) }
+            .onFailure { AppLog.record(context, "restore after $action", it) }
+            .getOrNull()
+        repository?.let {
+            runCatching { it.reloadFromDisk() }
+                .onFailure { error -> AppLog.record(context, "reload after $action", error) }
+            runCatching { it.reconcileExpiredShift() }
+                .onFailure { error -> AppLog.record(context, "restore shift end after $action", error) }
+        }
+        val state = runCatching { BudgetStore.load(context) }
             .onFailure { AppLog.record(context, "restore after $action", it) }
             .getOrNull() ?: return
         // Each surface is rebuilt on its own: one that cannot (a launcher that refuses a redraw,

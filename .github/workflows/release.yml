@@ -64,6 +64,8 @@ jobs:
         run: ./gradlew --no-daemon :app:assembleRelease :app:bundleRelease
 
       - name: Verify signature and checksum the artifacts
+        env:
+          RELEASE_TAG_INPUT: ${{ inputs.release_tag }}
         run: |
           set -euo pipefail
           APK=$(ls app/build/outputs/apk/release/*.apk | head -1)

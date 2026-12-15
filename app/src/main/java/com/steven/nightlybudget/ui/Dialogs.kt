@@ -178,6 +178,7 @@ fun ShiftDialog(
     val source = initial ?: quickDraft?.existing ?: draft
     val amounts = initial ?: prefill ?: quickDraft?.existing ?: draft
     val editing = initial != null
+    val splitCloseOut = quickDraft?.additionalEarningsByDate?.isNotEmpty() == true
     var date by remember { mutableStateOf(source?.let { Dates.parse(it.date) } ?: quickDraft?.date ?: defaultDate) }
     // The apps to fill in: the ones switched on, plus any app an existing night already has money
     // on even if it has since been turned off — editing a night must never silently drop it.
@@ -373,9 +374,13 @@ fun ShiftDialog(
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
-                if (quickDraft?.existing != null) {
+                if (quickDraft != null) {
                     Text(
-                        "Shift date · ${Dates.withYear(date)}. Keeping this date preserves the existing night.",
+                        if (splitCloseOut) {
+                            "This timer crossed the day cut-off. The first budget night is ${Dates.withYear(date)}; later earnings keep their own dates. Costs, miles and hours stay with the first night."
+                        } else {
+                            "Shift date · ${Dates.withYear(date)}. Keeping this date preserves the close-out night."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -388,12 +393,23 @@ fun ShiftDialog(
                     )
                 }
                 val started = start
-                FieldButton(
-                    label = "Started",
-                    value = started?.let { Dates.clockLabel(it) } ?: "Not recorded",
-                    onClick = { startPicker = true },
-                    onClear = if (started != null) ({ start = null }) else null,
-                )
+                if (splitCloseOut) {
+                    val endedAt = state.lastShiftEndedAtMillis.takeIf { it > 0L }
+                        ?.let { java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()) }
+                    Text(
+                        "Started ${started?.let(Dates::clockLabel) ?: "not recorded"}" +
+                            (endedAt?.let { " · stopped ${Dates.short(it.toLocalDate())} ${Dates.clockLabel(it.toLocalTime())}" } ?: ""),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    FieldButton(
+                        label = "Started",
+                        value = started?.let { Dates.clockLabel(it) } ?: "Not recorded",
+                        onClick = { startPicker = true },
+                        onClear = if (started != null) ({ start = null }) else null,
+                    )
+                }
                 if (started != null && hours != null && hours > 0) {
                     Text(
                         "Runs about ${Dates.clockLabel(started)} to " +
@@ -670,13 +686,16 @@ fun ShiftDialog(
                         onValueChange = { hoursText = it },
                         label = { Text("Hours on the clock") },
                         singleLine = true,
+                        enabled = !splitCloseOut,
                         isError = hoursText.isNotBlank() && hours == null,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         supportingText = if (hoursText.isBlank()) {
                             {
-                                Text(
-                                    "Optional. Starts from the shift timer and gives the night an hourly rate.",
-                                )
+                                Text(if (splitCloseOut) {
+                                    "Recorded hours stay on the first budget night."
+                                } else {
+                                    "Optional. Starts from the shift timer and gives the night an hourly rate."
+                                })
                             }
                         } else {
                             null
@@ -2098,7 +2117,7 @@ fun TipDialog(
     val cents = amountText.toCentsOrZero()
     val valid = cents != null && cents > 0L && platforms.isNotEmpty()
     val tonight = state.shifts.filter {
-        it.date == Dates.key(Dates.nightDate(state.settings.nightCutoffHour))
+        it.date == Dates.key(Dates.nightDateAt(state.settings.cutoffMinuteOfDay))
     }
 
     AlertDialog(
@@ -2186,7 +2205,7 @@ fun FoodDialog(
     var amountText by remember { mutableStateOf("") }
     var account by remember { mutableStateOf(Account.BANK) }
     val cents = amountText.toCentsOrZero()
-    val tonight = Dates.nightDate(state.settings.nightCutoffHour)
+    val tonight = Dates.nightDateAt(state.settings.cutoffMinuteOfDay)
     val row = state.shifts.firstOrNull { it.date == Dates.key(tonight) }
     val available = state.balance(account)
     val tooBig = cents != null && cents > available
@@ -2265,7 +2284,7 @@ fun SpendDialog(
     val available = state.balance(account)
     val tooBig = cents != null && cents > available
     val valid = cents != null && cents > 0L && what.isNotBlank() && !tooBig
-    val tonight = Dates.nightDate(state.settings.nightCutoffHour)
+    val tonight = Dates.nightDateAt(state.settings.cutoffMinuteOfDay)
     val row = state.shifts.firstOrNull { it.date == Dates.key(tonight) }
 
     AlertDialog(
@@ -2445,37 +2464,53 @@ fun ExpenseDialog(
 @Composable
 fun StartShiftDialog(
     plannedMinutes: Int,
+    scheduledEndAtMillis: Long,
     onDismiss: () -> Unit,
-    onStart: (Int) -> Unit,
+    onStart: (Int?) -> Unit,
 ) {
     val choices = listOf(240, 300, 360, 480, 600, 720)
-    var minutes by remember { mutableStateOf(plannedMinutes.coerceIn(60, 720)) }
-    val label = if (minutes % 60 == 0) "${minutes / 60}h" else "${minutes / 60}h ${minutes % 60}m"
+    var customMinutes by remember { mutableStateOf<Int?>(null) }
+    val label = customMinutes?.let {
+        if (it % 60 == 0) "${it / 60}h" else "${it / 60}h ${it % 60}m"
+    }
+    val stopAt = java.time.Instant.ofEpochMilli(scheduledEndAtMillis)
+        .atZone(java.time.ZoneId.systemDefault())
+    val scheduledLabel = "${Dates.short(stopAt.toLocalDate())} at ${Dates.clockLabel(stopAt.toLocalTime())}"
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("How long is tonight?") },
+        title = { Text("Start shift") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    "The hourly figures measure what is left against the time left on this timer. " +
-                        "Starting at $label means the rate is spread over $label, whatever the plan says.",
+                    if (customMinutes == null) {
+                        "This shift will automatically stop at $scheduledLabel, using the end time in Settings."
+                    } else {
+                        "This shift will stop after $label. This one-time duration will not change the saved end time."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    choices.forEach { option ->
-                        FilterChip(
-                            selected = minutes == option,
-                            onClick = { minutes = option },
-                            label = { Text("${option / 60}h") },
-                        )
+                if (customMinutes == null) {
+                    TextButton(onClick = { customMinutes = plannedMinutes.coerceIn(60, 720) }) {
+                        Text("Use a different duration")
+                    }
+                } else {
+                    TextButton(onClick = { customMinutes = null }) { Text("Use scheduled end") }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        choices.forEach { option ->
+                            FilterChip(
+                                selected = customMinutes == option,
+                                onClick = { customMinutes = option },
+                                label = { Text("${option / 60}h") },
+                            )
+                        }
                     }
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = { onStart(minutes) }) { Text("Start the clock") }
+            TextButton(onClick = { onStart(customMinutes) }) { Text("Start the clock") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )

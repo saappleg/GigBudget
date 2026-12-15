@@ -211,7 +211,15 @@ object Tonight {
         now: Long,
         advanceAfterCoveredNight: Boolean,
     ): TonightNumber {
-        val target = TargetEngine.compute(state, date)
+        val actualNow = java.time.Instant.ofEpochMilli(now)
+            .atZone(java.time.ZoneId.systemDefault())
+            .toLocalDateTime()
+        val target = TargetEngine.compute(
+            state = state,
+            today = date,
+            now = actualNow.toLocalTime(),
+            actualNow = actualNow,
+        )
         var selectedTarget = target
         val datedPlan = target.week.firstOrNull { it.date == date }
         val currentPlan = if (advanceAfterCoveredNight) {
@@ -233,6 +241,8 @@ object Tonight {
                 state = state,
                 today = date.plusDays(1),
                 availableCents = availableAfterTonight,
+                now = actualNow.toLocalTime(),
+                actualNow = actualNow,
             )
             if (continuation.nextShift != null) selectedTarget = continuation
             continuation.nextShift ?: currentPlan

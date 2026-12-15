@@ -36,6 +36,21 @@ jobs:
       - name: Unit tests
         run: ./gradlew --no-daemon :app:testDebugUnitTest
 
+      - name: Render baseline screenshots
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: baseline
+
+      - name: Capture baseline screens
+        if: github.event_name == 'pull_request'
+        working-directory: baseline
+        run: ./gradlew --no-daemon :app:testDebugUnitTest --tests com.steven.nightlybudget.ScreenshotRenderTest.renderAll
+
+      - name: Android lint
+        run: ./gradlew --no-daemon :app:lintDebug
+
       - name: Assemble debug APK
         run: ./gradlew --no-daemon :app:assembleDebug
 
@@ -69,4 +84,14 @@ jobs:
             app/build/test-results/testDebugUnitTest/
             app/build/outputs/androidTest-results/connected/debug/
             app/build/reports/androidTests/connected/debug/
+          if-no-files-found: warn
+
+      - name: Keep before and after screens
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: gigbudget-ui-screens
+          path: |
+            baseline/app/build/screenshots/
+            app/build/screenshots/
           if-no-files-found: warn

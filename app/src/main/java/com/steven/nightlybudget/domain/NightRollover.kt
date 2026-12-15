@@ -1,6 +1,5 @@
 package com.steven.nightlybudget.domain
 
-import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -31,18 +30,19 @@ object NightRollover {
         before: AppState,
         after: AppState,
         at: LocalDateTime = LocalDateTime.now(),
+        atMillis: Long? = null,
     ): AppState {
         val started = before.activeShiftStartedAt == null && after.activeShiftStartedAt != null
         if (before.activeShiftStartedAt != null && after.activeShiftStartedAt == null &&
-            after.lastShiftMinutes > 0
+            after.pendingShiftCloseOut
         ) {
-            val ended = Dates.key(timerDate(before.activeShiftStartedAt, before.settings.nightCutoffHour))
+            val ended = Dates.key(timerDate(before.activeShiftStartedAt, before.settings.cutoffMinuteOfDay))
             if (ended in before.nightTargets) {
                 return after.copy(completedNightTargets = after.completedNightTargets + ended)
             }
         }
         if (before.shifts === after.shifts && !started) return after
-        val date = Dates.nightDate(before.settings.nightCutoffHour, at)
+        val date = Dates.nightDateAt(before.settings.cutoffMinuteOfDay, atMillis ?: at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())
         val key = Dates.key(date)
         if (!Schedule.isNight(before, date)) return after
         val old = before.shifts.firstOrNull { it.date == key && !it.costOnly }
@@ -53,7 +53,7 @@ object NightRollover {
         if (old != null || (incoming == null && !started) || key in before.nightTargets) return after
 
         val scheduledTime = if (date == at.toLocalDate()) at.toLocalTime() else java.time.LocalTime.MAX
-        val projected = TargetEngine.compute(before, date, scheduledTime)
+        val projected = TargetEngine.compute(before, date, scheduledTime, actualNow = at)
         val plan = projected.nextShift?.takeIf { it.date == date } ?: return after
         val nextPlan = projected.week.firstOrNull { it.isNight && it.date.isAfter(date) }
         val nextShares = nextPlan?.funded.orEmpty().associateBy { it.itemId }
@@ -83,7 +83,7 @@ object NightRollover {
      * allowances expire. Existing Money is not a second source of shift earnings.
      */
     fun unpaid(state: AppState, today: LocalDate): Map<String, NightGap> {
-        val active = state.activeShiftStartedAt?.let { timerDate(it, state.settings.nightCutoffHour) }
+        val active = state.activeShiftStartedAt?.let { timerDate(it, state.settings.cutoffMinuteOfDay) }
         val logged = state.shifts.filterNot { it.costOnly }.associateBy { it.date }
         val key = state.nightTargets.keys.asSequence()
             .filter { it in logged || it in state.completedNightTargets }
@@ -113,6 +113,5 @@ object NightRollover {
         }
     }
 
-    private fun timerDate(epochMillis: Long, cutoff: Int): LocalDate =
-        Dates.nightDate(cutoff, LocalDateTime.ofInstant(Instant.ofEpochMilli(epochMillis), ZoneId.systemDefault()))
+    private fun timerDate(epochMillis: Long, cutoff: Int): LocalDate = Dates.nightDateAt(cutoff, epochMillis)
 }

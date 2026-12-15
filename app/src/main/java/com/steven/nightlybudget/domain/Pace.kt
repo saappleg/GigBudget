@@ -55,7 +55,7 @@ object Pace {
         plannedMinutes: Int,
         measuredPerHourCents: Long = 0L,
     ): NightPace {
-        val length = plannedMinutes.coerceIn(60, 720)
+        val length = plannedMinutes.coerceIn(1, 1_440)
         val elapsed = workedMinutes.coerceIn(0L, MINUTES_PER_DAY.toLong()).toInt()
         val stage = when {
             elapsed <= 0 -> PaceStage.BEFORE
@@ -75,19 +75,23 @@ object Pace {
         measuredPerHourCents: Long = 0L,
         /** The scheduled start to the minute; -1 falls back to [startHour] on the hour. */
         startMinuteOfDay: Int = -1,
+        /** Minute-precision cutoff. Null retains the older whole-hour argument. */
+        earlyCutoffMinuteOfDay: Int? = null,
     ): NightPace {
         val startMinute = if (startMinuteOfDay in 0..1_439) startMinuteOfDay
         else startHour.coerceIn(0, 23) * 60
-        val length = shiftMinutes.coerceIn(60, 720)
+        val length = shiftMinutes.coerceIn(1, 1_440)
         val endMinute = startMinute + length
         val nowMinute = now.hour * 60 + now.minute
         val overnight = nowMinute + MINUTES_PER_DAY
+        val cutoffMinute = earlyCutoffMinuteOfDay?.takeIf { it in 0..1_439 }
+            ?: earlyHourCutoff.coerceIn(0, 23) * 60
 
         // Before the cut-off hour an evening shift is still last night's: a 6pm shift at 1am is five
         // hours in, not fifteen hours away. A shift that starts before noon is today's, so at 1am it
         // is still ahead of the driver instead of already finished.
         val stage = when {
-            now.hour < earlyHourCutoff.coerceIn(0, 12) && startMinute >= 12 * 60 ->
+            nowMinute < cutoffMinute && startMinute >= 12 * 60 ->
                 if (overnight < endMinute) PaceStage.DURING else PaceStage.AFTER
             nowMinute < startMinute -> PaceStage.BEFORE
             nowMinute < endMinute -> PaceStage.DURING

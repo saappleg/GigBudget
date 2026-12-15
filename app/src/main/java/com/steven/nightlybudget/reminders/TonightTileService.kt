@@ -61,10 +61,14 @@ class TonightTileService : TileService() {
             tile.updateTile()
             return
         }
+        val nowMillis = System.currentTimeMillis()
+        val actualNow = java.time.Instant.ofEpochMilli(nowMillis)
+            .atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
         val night = Tonight.of(
             state,
-            Dates.nightDate(state.settings.nightCutoffHour),
+            Dates.nightDateAt(state.settings.cutoffMinuteOfDay, nowMillis),
             onBreak = state.activeBreakStartedAt != null,
+            now = nowMillis,
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             // The tile says the same thing as the shade, and adds the clock while a shift runs.

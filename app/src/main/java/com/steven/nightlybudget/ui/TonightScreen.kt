@@ -9,21 +9,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.offset
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
-import kotlin.math.roundToInt
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,12 +36,10 @@ import androidx.compose.foundation.verticalScroll
 import com.steven.nightlybudget.ui.icons.AppIcons as Icons
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -84,7 +72,6 @@ import com.steven.nightlybudget.domain.Dates
 import com.steven.nightlybudget.domain.FundedShare
 import com.steven.nightlybudget.domain.ItemPressure
 import com.steven.nightlybudget.domain.Money
-import com.steven.nightlybudget.domain.NightPlan
 import com.steven.nightlybudget.domain.TonightNumber
 import com.steven.nightlybudget.domain.NightPace
 import com.steven.nightlybudget.domain.Pace
@@ -95,9 +82,12 @@ import com.steven.nightlybudget.domain.ScannedShift
 import com.steven.nightlybudget.domain.Shift
 import com.steven.nightlybudget.data.BudgetStore
 import com.steven.nightlybudget.domain.ShiftClock
+import com.steven.nightlybudget.domain.ShiftSchedule
 import com.steven.nightlybudget.domain.ShiftScanner
 import com.steven.nightlybudget.domain.TargetResult
 import com.steven.nightlybudget.domain.Tonight
+import com.steven.nightlybudget.domain.TimeToTarget
+import com.steven.nightlybudget.domain.TimeToTargetReading
 import com.steven.nightlybudget.domain.toShift
 import com.steven.nightlybudget.ui.theme.HeroColors
 import com.steven.nightlybudget.ui.theme.LocalHeroColors
@@ -128,8 +118,12 @@ fun TonightScreen(
     nowOverride: LocalTime? = null,
     /** Opens the mounted screen: one big figure, screen kept on, fare pad in reach. */
     onOpenMount: () -> Unit = {},
+    /** Opens the seven-night plan without making it a second hero on Tonight. */
+    onOpenPlan: () -> Unit = {},
     /** Set when the app was opened from a "Log shift" notification action. */
     openShiftOnLaunch: Boolean = false,
+    openStartShiftOnLaunch: Boolean = false,
+    onStartShiftLaunchHandled: () -> Unit = {},
     closeOutDraftFromMount: CloseOutDraft? = null,
     onShiftLaunchHandled: () -> Unit = {},
     /** Set when the app was opened from the notification's Tip action. */
@@ -157,6 +151,7 @@ fun TonightScreen(
     var reserving by remember { mutableStateOf<BudgetItem?>(null) }
     var shiftDraft by remember { mutableStateOf<Shift?>(null) }
     var mountedShiftDraft by remember { mutableStateOf<CloseOutDraft?>(null) }
+    var startShiftDialogRequested by remember { mutableStateOf(false) }
     var scanningEarnings by remember { mutableStateOf(false) }
     var skippingNight by remember { mutableStateOf(false) }
     var importingEarnings by remember { mutableStateOf(false) }
@@ -184,6 +179,16 @@ fun TonightScreen(
             loggingShift = true
             onShiftLaunchHandled()
         }
+    }
+    LaunchedEffect(openStartShiftOnLaunch, state.pendingShiftCloseOut, state.activeShiftStartedAt) {
+        if (openStartShiftOnLaunch && state.activeShiftStartedAt == null && !state.pendingShiftCloseOut) {
+            startShiftDialogRequested = true
+        }
+        if (openStartShiftOnLaunch) onStartShiftLaunchHandled()
+    }
+
+    LaunchedEffect(state.pendingShiftCloseOut) {
+        if (state.pendingShiftCloseOut) closingOut = true
     }
 
     LaunchedEffect(openTipOnLaunch) {
@@ -302,6 +307,8 @@ fun TonightScreen(
                 night = tonight,
                 pendingCents = tonight.pendingCents,
                 computedAt = computedAt,
+                cutoffMinuteOfDay = state.settings.cutoffMinuteOfDay,
+                onOpenPlan = onOpenPlan,
                 onRefresh = onRefreshNight,
             )
         }
@@ -313,6 +320,8 @@ fun TonightScreen(
                 state = state,
                 actions = actions,
                 onMessage = onMessage,
+                openStartPrompt = startShiftDialogRequested,
+                onStartPromptHandled = { startShiftDialogRequested = false },
                 onEndShift = {
                     actions.stopShift()
                     closingOut = true
@@ -320,12 +329,13 @@ fun TonightScreen(
             )
         }
 
-        // The hero says what is left of tonight; this answers the question that follows it — what
-        // the nights after tonight ask for, and what each one still needs with the money in hand.
-        if (target.week.any { it.isNight && it.totalCents > 0L }) {
-            item(key = "night-ahead") {
-                NightAheadCard(target = target, today = today)
-            }
+        item(key = "math") {
+            ShowTheMath(
+                state = state,
+                target = target,
+                night = tonight,
+                cutoffMinuteOfDay = state.settings.cutoffMinuteOfDay,
+            )
         }
 
         if (balanceNudge != null) {
@@ -451,10 +461,25 @@ fun TonightScreen(
                 // The pace is measured on the same money the shade prints: what is covered so far
                 // against where a flat pace would be. "Still to earn" then cannot disagree with it.
                 // A running clock beats the plan: the card reads what the night has actually been.
+                val measuredAtMillis = System.currentTimeMillis()
                 val worked = if (state.activeShiftStartedAt != null) {
-                    ShiftClock.workingMinutes(state, System.currentTimeMillis())
+                    ShiftClock.workingMinutes(state, measuredAtMillis)
                 } else {
                     0L
+                }
+                val timeToTarget = remember(
+                    state.activity,
+                    state.activeShiftStartedAt,
+                    state.activeShiftEndAtMillis,
+                    state.activeBreakStartedAt,
+                    state.activeBreakMillis,
+                    state.pending,
+                    state.settings.payoutTimings,
+                    state.settings.pendingEnabled,
+                    tonight.remainingCents,
+                    minuteTick,
+                ) {
+                    TimeToTarget.read(state, tonight.remainingCents, measuredAtMillis)
                 }
                 // What recent nights actually paid, so the card can say where this one is heading
                 // instead of only what it needs to make.
@@ -481,17 +506,15 @@ fun TonightScreen(
                             earlyHourCutoff = state.settings.nightCutoffHour,
                             measuredPerHourCents = measured,
                             startMinuteOfDay = state.settings.startMinuteOfDay,
+                            earlyCutoffMinuteOfDay = state.settings.cutoffMinuteOfDay,
                         )
                     },
                     startHour = state.settings.shiftStartHour,
                     startMinuteOfDay = state.settings.startMinuteOfDay,
                     loggedCents = tonight.earnedCents,
+                    timeToTarget = timeToTarget,
                 )
             }
-        }
-
-        item(key = "math") {
-            ShowTheMath(target = target, night = tonight)
         }
 
         item(key = "funding") {
@@ -816,13 +839,17 @@ fun TonightScreen(
                 loggingFor = null
             },
             onSubmit = { shift ->
-                actions.logShift(shift)
+                val closeOutDraft = mountedShiftDraft
+                val splitRows = closeOutDraft?.let { closeOutAdditionalShifts(state, it) }.orEmpty()
+                val rows = (listOf(shift) + splitRows).distinctBy { it.date }
+                actions.logShifts(rows)
                 loggingShift = false
                 shiftDraft = null
                 mountedShiftDraft = null
                 loggingFor = null
                 onMessage(
-                    if (logExisting != null) "Shift replaced for ${Dates.short(Dates.parse(shift.date) ?: today)}"
+                    if (rows.size > 1) "${rows.size} budget nights saved · ${Money.format(rows.sumOf { it.earningsCents })}"
+                    else if (logExisting != null) "Shift replaced for ${Dates.short(Dates.parse(shift.date) ?: today)}"
                     else "Shift saved for ${Dates.short(Dates.parse(shift.date) ?: today)}",
                 )
             },
@@ -833,10 +860,11 @@ fun TonightScreen(
         CloseOutDialog(
             state = state,
             onDismiss = { closingOut = false },
-            onSubmit = { shift ->
-                actions.logShift(shift)
+            onSubmit = { shifts ->
+                actions.logShifts(shifts)
                 closingOut = false
-                onMessage("Night logged · ${Money.format(shift.earningsCents)}")
+                onMessage("${shifts.size} budget night${if (shifts.size == 1) "" else "s"} logged · " +
+                    Money.format(shifts.sumOf { it.earningsCents }))
             },
             onOpenFull = { draft ->
                 mountedShiftDraft = draft
@@ -879,580 +907,109 @@ fun TonightScreen(
     }
 }
 
-/**
- * The night's one number, drawn as an instrument rather than a paragraph.
- *
- * The card used to be a flat ink rectangle with lines of type on it. The figure is still the point,
- * but around it the panel now carries the night as things that read from a cradle: a graduated dial
- * filled to the share of the target the money on hand already covers, a coverage track under the
- * number, and the two halves of the target on a frosted strip with their own colours. The ink is
- * lit by two soft colour fields — marigold where the night is being earned, teal where the bills
- * are — so the surface has depth instead of one flat tone.
- *
- * The hero and live shade use the same figure. Nothing exists for the look alone, and every sentence
- * the card used to print is still on it.
- */
+/** One target amount, its budget date, and a single progress track. */
 @Composable
 private fun TargetHero(
     target: TargetResult,
     today: LocalDate,
-    /** The one number, so the hero's rate and the shade's cannot describe different nights. */
     night: TonightNumber,
     pendingCents: Long,
     computedAt: LocalTime = LocalTime.now(),
+    cutoffMinuteOfDay: Int,
+    onOpenPlan: () -> Unit,
     onRefresh: () -> Unit = {},
 ) {
     val hero = LocalHeroColors.current
-    val plan = night.plan
-    val focusLabel = plan?.let { Dates.relative(it.date, today) } ?: "tonight"
-    val lookingAhead = night.targetDate.isAfter(today)
-    // One plan's numbers, worked out the same way the shade works them out. The hero used to print
-    // the night's target while the shade printed what was left, so the two disagreed whenever the
-    // money on hand already covered part of the night.
     val total = night.targetCents
     val covered = night.coveredCents.coerceIn(0L, total.coerceAtLeast(0L))
     val remaining = night.remainingCents
-    // The hero's one measurement: how much of the night the accounts already cover. It is drawn as
-    // a dial and a track, so the card is not a column of sentences about a number.
     val share = if (total > 0L) (covered.toFloat() / total).coerceIn(0f, 1f) else 0f
+    val lookingAhead = night.targetDate.isAfter(today)
+    val activeNight = target.week.firstOrNull { it.date == today }
+    val activeNightCovered = activeNight?.let {
+        it.isNight && it.totalCents > 0L && it.shortfallCents == 0L
+    } == true
+    val cutoff = LocalTime.of(cutoffMinuteOfDay / 60, cutoffMinuteOfDay % 60)
+    val nightEnds = "${Dates.short(today.plusDays(1))} at ${Dates.clockLabel(cutoff)}"
 
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.extraLarge)
-            .background(hero.container),
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
-        HeroAurora(hero = hero, share = share)
-        Column(Modifier.fillMaxWidth().padding(22.dp)) {
+        Column(Modifier.fillMaxWidth().padding(18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(7.dp).clip(CircleShape).background(hero.accent))
-                Spacer(Modifier.width(9.dp))
-                Text(
-                    text = when {
-                        plan == null -> "No night planned"
-                        // The big figure is what is left, so the label says which of the two it is:
-                        // "minimum" when nothing is covered yet, "left to earn" once some is.
-                        lookingAhead -> "$focusLabel · next target"
-                        covered > 0L -> "Tonight · left to earn"
-                        else -> "Tonight's minimum"
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = hero.accent,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                if (total > 0L) {
-                    CoverDial(
-                        share = share,
-                        hero = hero,
-                        modifier = Modifier.size(38.dp).padding(end = 2.dp),
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = when {
+                            lookingAhead && activeNightCovered -> "${Dates.short(today)} covered"
+                            lookingAhead -> "Next target · ${Dates.short(night.targetDate)}"
+                            total <= 0L -> "Nothing due · ${Dates.short(today)}"
+                            else -> "Tonight · ${Dates.short(today)}",
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
-                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "Budget night ends $nightEnds",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
-                FilledIconButton(
+                IconButton(
                     onClick = onRefresh,
                     modifier = Modifier.size(44.dp),
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = hero.content.copy(alpha = 0.10f),
-                        contentColor = hero.accent,
-                    ),
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Refresh,
                         contentDescription = "Refresh nightly target",
                         modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
-            Spacer(Modifier.height(12.dp))
-            MoneyFigure(cents = remaining, color = hero.accent)
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(10.dp))
+            MoneyFigure(cents = remaining, color = MaterialTheme.colorScheme.onSurface)
             Text(
                 text = when {
-                    total <= 0L -> "nothing due on this night"
-                    remaining <= 0L -> "covered by the money you already have"
-                    lookingAhead -> "still to earn for $focusLabel"
-                    else -> "still to earn across Uber + Lyft"
+                    total <= 0L -> "No amount is due for this target."
+                    remaining <= 0L -> "Covered by the money available now."
+                    lookingAhead -> "Left to earn for ${Dates.short(night.targetDate)}."
+                    else -> "Left to earn tonight."
                 },
                 style = MaterialTheme.typography.bodyMedium,
-                color = hero.muted,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (remaining > 0L) {
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = when {
-                        !night.running ->
-                            "≈ ${Money.format(night.perHourCents)}/hr over a " +
-                                "${Coach.shiftHoursLabel(night.shiftMinutes)}-hour shift"
-                        night.leftMinutes <= 0 -> "past the planned ${night.hoursLabel} shift"
-                        else ->
-                            "≈ ${Money.format(night.perHourCents)}/hr for the ${night.leftLabel}"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = hero.muted,
-                )
-            }
-
             if (total > 0L) {
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(12.dp))
                 CoverageTrack(share = share, hero = hero)
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "Earned tonight ${Money.format(night.earnedCents)}",
+                    text = "${Money.format(covered)} of ${Money.format(total)} covered · " +
+                        "earned tonight ${Money.format(night.earnedCents)} · updated ${Dates.clockLabel(computedAt)}",
                     style = MaterialTheme.typography.bodySmall,
-                    color = hero.muted,
-                )
-                if (lookingAhead) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = "$focusLabel: ${Money.format(covered)} of ${Money.format(total)} already covered",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = hero.muted,
-                    )
-                }
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = "Target ${Money.format(total)} · covered ${Money.format(covered)} · " +
-                        "as of ${Dates.clockLabel(computedAt)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = hero.muted,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-
-            Spacer(Modifier.height(16.dp))
-            // Frosted glass over the card's own colour field: the strip has its own tint, a hairline
-            // and a sheen, so the two halves of the target sit on a surface instead of in a line.
-            FrostedPanel(
-                modifier = Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.medium,
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    HeroStat(
-                        label = "Gas & food",
-                        value = Money.format(plan?.allowanceCents ?: 0L),
-                        swatch = hero.accent,
-                        hero = hero,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Box(
-                        Modifier
-                            .width(1.dp)
-                            .height(32.dp)
-                            .background(hero.content.copy(alpha = 0.14f)),
-                    )
-                    Spacer(Modifier.width(14.dp))
-                    HeroStat(
-                        label = "Bills & goals",
-                        value = Money.format((plan?.dueCents ?: 0L) + (plan?.goalCents ?: 0L)),
-                        swatch = hero.accentAlt,
-                        hero = hero,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-
             if (total > 0L && pendingCents > 0L) {
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
                 Text(
                     text = "${Money.format(pendingCents)} is still pending and cannot cover " +
-                        "${if (lookingAhead) focusLabel else "tonight"} until the payout lands",
+                        "${if (lookingAhead) Dates.short(night.targetDate) else "tonight"} until the payout lands.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = hero.muted,
-                )
-            }
-
-            if (night.laterCents > 0L) {
-                Spacer(Modifier.height(10.dp))
-                val count = night.laterItemCount
-                val one = count == 1
-                val windowEnd = night.windowEnd ?: target.windowEnd
-                Text(
-                    text = "$count bill${if (one) "" else "s"} worth ${Money.format(night.laterCents)} " +
-                        "${if (one) "is" else "are"} due after ${Dates.short(windowEnd)} and " +
-                        "${if (one) "joins" else "join"} the nightly number a week out.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = hero.muted,
-                )
-            }
-
-            // The same rolling seven nights the plan lists, so a pay week that ends tonight cannot
-            // hide the six nights and the bill waiting in them.
-            val week = target.nextSeven
-            if (week.nightsLeft > 0 && week.targetCents > 0L) {
-                Spacer(Modifier.height(16.dp))
-                HorizontalDivider(color = hero.content.copy(alpha = 0.12f))
-                Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Next seven nights", style = MaterialTheme.typography.labelSmall, color = hero.muted)
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            text = "${week.nightsLeft} night${if (week.nightsLeft == 1) "" else "s"} left",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = hero.content,
-                        )
-                        Text(
-                            text = "to ${Dates.short(week.end)}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = hero.muted,
-                        )
-                    }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(
-                            text = "${Money.format(week.targetCents)} to make",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = hero.content,
-                        )
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            text = "≈ ${Money.format(week.targetCents / week.nightsLeft)} a night",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = hero.accent,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-/**
- * The nights after tonight, one at a time.
- *
- * The hero follows tonight until it is covered, then shows the next target. This card answers what
- * the remaining nights ask for. Every figure here is a plan the engine
- * already worked out, with the money on hand spent against the earliest night first, so a night
- * further out shows what it needs once the nights in front of it are made.
- */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun NightAheadCard(target: TargetResult, today: LocalDate) {
-    val days = target.week
-    if (days.isEmpty()) return
-    // Open on the first night that actually asks for something: a planned-off today should not be
-    // the first thing the card shows.
-    val firstNight = days.indexOfFirst { it.isNight && it.totalCents > 0L }.coerceAtLeast(0)
-    var selected by rememberSaveable { mutableStateOf(firstNight) }
-    val index = selected.coerceIn(0, days.lastIndex)
-    val plan = days[index]
-    val needed = plan.shortfallCents
-
-    ExpandablePanel(
-        title = "Night by night",
-        summary = "What each night still needs with the money you have now",
-        initiallyExpanded = true,
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            FilledIconButton(
-                onClick = { selected = index - 1 },
-                enabled = index > 0,
-                colors = IconButtonDefaults.filledIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                ),
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                    contentDescription = "Previous night",
-                )
-            }
-            Column(
-                modifier = Modifier.weight(1f).padding(horizontal = 14.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    text = nightAheadLabel(plan.date, today),
-                    style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(2.dp))
-                when {
-                    // A date is only off when the schedule says so. A working night that happens to
-                    // have nothing due still reads as a night, so a rest day is never inferred from
-                    // a zero.
-                    !plan.isNight -> Text(
-                        text = when {
-                            plan.isOff -> "Planned off"
-                            plan.isSkipped -> "Skipped"
-                            else -> "Off night"
-                        },
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    plan.totalCents <= 0L -> Text(
-                        text = "Nothing due",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    needed <= 0L -> Text(
-                        text = "Covered",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    else -> {
-                        MoneyFigure(
-                            cents = needed,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            dollarsStyle = MaterialTheme.typography.headlineMedium,
-                            centsStyle = MaterialTheme.typography.titleSmall,
-                        )
-                        Text(
-                            text = "still to make",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-            FilledIconButton(
-                onClick = { selected = index + 1 },
-                enabled = index < days.lastIndex,
-                colors = IconButtonDefaults.filledIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                ),
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = "Next night",
                 )
             }
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = nightAheadDetail(plan),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(14.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            days.forEachIndexed { dayIndex, day ->
-                DayAmountCell(
-                    plan = day,
-                    today = today,
-                    isSelected = dayIndex == index,
-                    onClick = { selected = dayIndex },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-        Text(
-            text = "Bills are split over the nights before they are due, and the money you have " +
-                "now counts against the earliest night first. A date reads off only when Plan → " +
-                "Driving days has it switched off.",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-/** "Tonight", then "Tomorrow", then the date, each with the day it falls on. */
-private fun nightAheadLabel(date: LocalDate, today: LocalDate): String = when {
-    date == today -> "Tonight · ${Dates.short(date)}"
-    date == today.plusDays(1) -> "Tomorrow · ${Dates.short(date)}"
-    else -> Dates.short(date)
-}
-
-/** What the selected night asks for, and how much of it the balances already cover. */
-private fun nightAheadDetail(plan: NightPlan): String = when {
-    plan.isOff -> "Planned off — nothing is due."
-    plan.isSkipped -> "Skipped — nothing is due."
-    plan.totalCents <= 0L ->
-        if (plan.isNight) "No bills or allowance land on this night."
-        else "A night off — nothing is due."
-    plan.shortfallCents <= 0L ->
-        "${Money.format(plan.totalCents)} target, covered by the money you already have."
-    else -> "${Money.format(plan.totalCents)} target · " +
-        "${Money.format(plan.coveredCents)} covered by the money you have"
-}
-
-/**
- * One day of the strip: the weekday, the date and what that night still needs. A night off shows a
- * dash rather than a zero, so an empty square never reads as "make nothing".
- */
-@Composable
-private fun DayAmountCell(
-    plan: NightPlan,
-    today: LocalDate,
-    isSelected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val shape = MaterialTheme.shapes.small
-    // Only the schedule can switch a date off. A working night with no bills and a zero allowance
-    // still says $0 rather than a dash: the dash used to make a scheduled Sunday look taken off.
-    val amount = when {
-        !plan.isNight -> "off"
-        plan.totalCents <= 0L -> "\$0"
-        plan.shortfallCents <= 0L -> "covered"
-        else -> compactCellMoney(plan.shortfallCents)
-    }
-    Column(
-        modifier = modifier
-            .clip(shape)
-            .background(
-                if (isSelected) MaterialTheme.colorScheme.primaryContainer
-                else MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f),
-            )
-            .then(
-                if (plan.date == today && !isSelected) {
-                    Modifier.border(1.dp, MaterialTheme.colorScheme.primary, shape)
-                } else {
-                    Modifier
-                },
-            )
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics { selected = isSelected }
-            .padding(vertical = 8.dp, horizontal = 2.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(
-            text = if (plan.date == today) "Today" else Dates.weekdayInitial(plan.date.dayOfWeek),
-            style = MaterialTheme.typography.labelSmall,
-            color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
-            else MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-        )
-        Text(
-            text = "${plan.date.dayOfMonth}",
-            style = MaterialTheme.typography.titleMedium,
-            color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
-            else MaterialTheme.colorScheme.onSurface,
-        )
-        Text(
-            text = amount,
-            style = MaterialTheme.typography.labelSmall,
-            color = when {
-                amount == "covered" -> MaterialTheme.colorScheme.primary
-                amount == "off" -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                isSelected -> MaterialTheme.colorScheme.onPrimaryContainer
-                else -> MaterialTheme.colorScheme.onSurfaceVariant
-            },
-            maxLines = 1,
-            overflow = TextOverflow.Clip,
-        )
-    }
-}
-
-/**
- * A strip cell is a fifth of the width of a panel, so cents would push it out. Under $100 the cents
- * still fit; above that the dollars are enough to compare nights at a glance.
- */
-private fun compactCellMoney(cents: Long): String = when {
-    cents >= 100_000L -> Money.compact(cents)
-    cents >= 10_000L -> "$${cents / 100L}"
-    else -> Money.compact(cents)
-}
-
-/**
- * The two colour fields the ink sits on: a marigold bloom in the top corner that brightens as the
- * night fills up, and a teal one under the bills. Both are drawn as soft radial washes and then
- * diffused with the platform's progressive blur, so there is no visible edge to either of them —
- * the card is lit, not decorated.
- */
-@Composable
-private fun HeroAurora(hero: HeroColors, share: Float) {
-    Box(Modifier.fillMaxSize()) {
-        val bloom = 0.20f + 0.16f * share
-        Box(
-            Modifier
-                .align(Alignment.TopEnd)
-                .offset(x = 64.dp, y = (-84).dp)
-                .size(232.dp)
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(hero.accent.copy(alpha = bloom), Color.Transparent),
-                    ),
-                )
-                .frosted(radius = 44.dp),
-        )
-        Box(
-            Modifier
-                .align(Alignment.BottomStart)
-                .offset(x = (-88).dp, y = 84.dp)
-                .size(224.dp)
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(hero.accentAlt.copy(alpha = 0.30f), Color.Transparent),
-                    ),
-                )
-                .frosted(radius = 38.dp),
-        )
-    }
-}
-
-/**
- * The dial: the share of the night the accounts already cover, filled clockwise from twelve. It is
- * the same measurement as the coverage track, drawn where the label can carry it — a gauge beside
- * the night's name instead of another percentage in a sentence. The sweep is a marigold gradient
- * with a soft glow under it, so the filled arc reads as lit glass at arm's length.
- */
-@Composable
-private fun CoverDial(share: Float, hero: HeroColors, modifier: Modifier = Modifier) {
-    val filled by animateFloatAsState(
-        targetValue = share.coerceIn(0f, 1f),
-        animationSpec = MaterialTheme.motionScheme.slowSpatialSpec(),
-        label = "coverDial",
-    )
-    val percent = (filled * 100f).roundToInt()
-    Canvas(
-        modifier = modifier.semantics {
-            contentDescription = "$percent% of tonight's target is covered"
-        },
-    ) {
-        val stroke = size.minDimension * 0.13f
-        val inset = stroke / 2f + stroke * 0.25f
-        val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
-        val topLeft = Offset(inset, inset)
-        drawArc(
-            color = hero.content.copy(alpha = 0.13f),
-            startAngle = -90f,
-            sweepAngle = 360f,
-            useCenter = false,
-            topLeft = topLeft,
-            size = arcSize,
-            style = Stroke(width = stroke, cap = StrokeCap.Round),
-        )
-        if (filled > 0f) {
-            drawArc(
-                color = hero.accent.copy(alpha = 0.28f),
-                startAngle = -90f,
-                sweepAngle = 360f * filled,
-                useCenter = false,
-                topLeft = topLeft,
-                size = arcSize,
-                style = Stroke(width = stroke * 2.4f, cap = StrokeCap.Round),
-            )
-            drawArc(
-                brush = Brush.sweepGradient(
-                    listOf(hero.accentSoft, hero.accent, hero.accentSoft),
-                ),
-                startAngle = -90f,
-                sweepAngle = 360f * filled,
-                useCenter = false,
-                topLeft = topLeft,
-                size = arcSize,
-                style = Stroke(width = stroke, cap = StrokeCap.Round),
-            )
+            Spacer(Modifier.height(4.dp))
+            TextButton(
+                onClick = onOpenPlan,
+                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+            ) { Text("See the seven-night plan") }
         }
     }
 }
 
-/**
- * The coverage track under the figure: the part of the night already paid for, in the accent's own
- * gradient, over a track that is the card's own colour at low alpha. It fills with the theme's
- * spatial motion rather than jumping when the accounts change.
- */
+/** A single coverage track for the target amount. */
 @Composable
 private fun CoverageTrack(share: Float, hero: HeroColors, modifier: Modifier = Modifier) {
     val filled by animateFloatAsState(
@@ -1480,38 +1037,12 @@ private fun CoverageTrack(share: Float, hero: HeroColors, modifier: Modifier = M
 }
 
 @Composable
-private fun HeroStat(
-    label: String,
-    value: String,
-    swatch: Color,
-    hero: HeroColors,
-    modifier: Modifier = Modifier,
-) {
-    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
-        // Each half of the target keeps the colour it is drawn with everywhere else on the card, so
-        // the strip is read by colour before the label is read at all.
-        Box(
-            Modifier
-                .width(4.dp)
-                .height(28.dp)
-                .clip(CircleShape)
-                .background(swatch),
-        )
-        Spacer(Modifier.width(10.dp))
-        Column {
-            Text(label, style = MaterialTheme.typography.labelSmall, color = hero.muted)
-            Spacer(Modifier.height(3.dp))
-            Text(value, style = MaterialTheme.typography.titleMedium, color = hero.content)
-        }
-    }
-}
-
-@Composable
 private fun PaceCard(
     pace: NightPace,
     startHour: Int,
     startMinuteOfDay: Int,
     loggedCents: Long,
+    timeToTarget: TimeToTargetReading?,
 ) {
     PanelCard(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
@@ -1560,15 +1091,26 @@ private fun PaceCard(
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
             )
-            if (pace.canProject) {
+            if (timeToTarget != null) {
                 Spacer(Modifier.height(6.dp))
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
                 Text(
-                    text = "At your measured ${Money.format(pace.measuredPerHourCents)}/hr the rest of " +
-                        "the shift lands at ${Money.format(pace.projectedFinishCents)}" +
-                        if (pace.shortfallCents > 0L) {
-                            " · ${Money.format(pace.shortfallCents)} short"
+                    "Time to target · estimate",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = if (timeToTarget.minutesToTarget <= timeToTarget.minutesUntilShiftEnd) {
+                        val estimatedAt = java.time.Instant.ofEpochMilli(timeToTarget.estimatedAtMillis)
+                            .atZone(java.time.ZoneId.systemDefault())
+                        "About ${Coach.shiftHoursLabel(timeToTarget.minutesToTarget)} at the " +
+                            "observed ${Money.format(timeToTarget.observedPerHourCents)}/hr pace · " +
+                            "around ${Dates.short(estimatedAt.toLocalDate())} at " +
+                            Dates.clockLabel(estimatedAt.toLocalTime())
                         } else {
-                            " · on or over tonight's number"
+                        "At the observed ${Money.format(timeToTarget.observedPerHourCents)}/hr pace, " +
+                            "about ${Money.format(timeToTarget.estimatedShortfallAtShiftEndCents)} " +
+                            "may remain when this shift ends."
                         },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1918,14 +1460,14 @@ private fun ShiftCard(shift: Shift, onEdit: () -> Unit, onDelete: () -> Unit) {
 
 /** The night a shift logged now belongs to: the cut-off hour decides, not midnight. */
 fun defaultShiftDate(state: AppState): LocalDate =
-    Dates.nightDate(state.settings.nightCutoffHour)
+    Dates.nightDateAt(state.settings.cutoffMinuteOfDay)
 
 /**
  * The night a running clock belongs to: the calendar day the timer was started. A shift begun at 6pm
  * and ended at 2am is last night's, not the one the cut-off has already rolled over to.
  */
 fun timerStartDate(state: AppState): LocalDate? = state.activeShiftStartedAt?.let { millis ->
-    java.time.Instant.ofEpochMilli(millis).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+    Dates.nightDateAt(state.settings.cutoffMinuteOfDay, millis)
 }
 
 /** A clock that has run this long is far more likely forgotten than still driving. */
@@ -1939,17 +1481,30 @@ private fun ShiftTimer(
     state: AppState,
     actions: AppActions,
     onMessage: (String) -> Unit,
+    openStartPrompt: Boolean,
+    onStartPromptHandled: () -> Unit,
     onEndShift: () -> Unit,
 ) {
     val started = state.activeShiftStartedAt
     val onBreak = state.activeBreakStartedAt
+    val deadline = state.activeShiftEndAtMillis
     val taps = rememberTaps()
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(started, onBreak) {
+    var choosing by remember { mutableStateOf(false) }
+    LaunchedEffect(openStartPrompt, started, state.pendingShiftCloseOut) {
+        if (openStartPrompt && started == null && !state.pendingShiftCloseOut) choosing = true
+        if (openStartPrompt) onStartPromptHandled()
+    }
+    LaunchedEffect(started, onBreak, deadline) {
         while (started != null) {
-            // A running break needs a visible tick; the working clock only has to stay honest.
-            delay(if (onBreak != null) 1_000 else 30_000)
-            now = System.currentTimeMillis()
+            val current = System.currentTimeMillis()
+            now = current
+            if (deadline > 0L && current >= deadline) {
+                onEndShift()
+                break
+            }
+            val untilEnd = if (deadline > 0L) (deadline - current).coerceAtLeast(1_000L) else 30_000L
+            delay(minOf(if (onBreak != null) 1_000L else 30_000L, untilEnd))
         }
     }
 
@@ -1963,21 +1518,38 @@ private fun ShiftTimer(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(10.dp))
-                // The length is chosen here because it is the timer's, not a setting the night has to
-                // live up to: a six-hour night must not be divided as if twelve hours were left.
-                var choosing by remember { mutableStateOf(false) }
-                Button(
-                    onClick = { choosing = true },
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("Start shift") }
+                if (state.pendingShiftCloseOut) {
+                    Text(
+                        "Finish logging your previous shift before starting another.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    OutlinedButton(onClick = onEndShift, modifier = Modifier.fillMaxWidth()) {
+                        Text("Finish previous shift")
+                    }
+                } else {
+                    Button(
+                        onClick = { choosing = true },
+                        enabled = state.settings.shiftWindowMinutes in 60..720,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Start shift") }
+                }
                 if (choosing) {
                     StartShiftDialog(
                         plannedMinutes = state.settings.shiftMinutes,
+                        scheduledEndAtMillis = ShiftSchedule.nextEndAtMillis(
+                            System.currentTimeMillis(),
+                            state.settings,
+                        ),
                         onDismiss = { choosing = false },
                         onStart = { minutes ->
                             taps.on()
                             actions.startShift(minutes)
-                            onMessage("Shift timer started · ${minutes / 60}h")
+                            onMessage(
+                                if (minutes == null) "Shift timer started · ends at ${Dates.clockLabel(state.settings.shiftEndTime)}"
+                                else "Shift timer started · ${Coach.shiftHoursLabel(minutes)}"
+                            )
+                            choosing = false
                         },
                     )
                 }
@@ -1985,7 +1557,7 @@ private fun ShiftTimer(
                 val minutes = ShiftClock.workingMinutes(state, now)
                 val bankedBreak = state.activeBreakMillis + ShiftClock.breakMillis(state, now)
                 val tonight = state.shifts.filter {
-                    it.date == Dates.key(Dates.nightDate(state.settings.nightCutoffHour))
+                    it.date == Dates.key(Dates.nightDateAt(state.settings.cutoffMinuteOfDay))
                 }
                 val earned = tonight.sumOf { it.earningsCents }
                 val tips = tonight.sumOf { it.tipsCents }
@@ -2000,6 +1572,16 @@ private fun ShiftTimer(
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )
+                if (deadline > 0L) {
+                    val endLabel = java.time.Instant.ofEpochMilli(deadline)
+                        .atZone(java.time.ZoneId.systemDefault())
+                    Text(
+                        "Ends ${Dates.short(endLabel.toLocalDate())} at ${Dates.clockLabel(endLabel.toLocalTime())} · " +
+                            "${ShiftClock.ticking((deadline - now).coerceAtLeast(0L))} left",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 if (minutes >= LONG_SHIFT_MINUTES) {
                     // The clock is honest about a forgotten End shift too, so it says so before the
                     // whole day is written into tonight's hours.

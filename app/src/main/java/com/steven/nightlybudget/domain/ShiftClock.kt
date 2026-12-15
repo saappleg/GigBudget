@@ -9,8 +9,10 @@ object ShiftClock {
     /** Time actually worked since the shift started, with every break removed. Never negative. */
     fun workingMillis(state: AppState, now: Long): Long {
         val started = state.activeShiftStartedAt ?: return 0L
-        val breaking = breakMillis(state, now)
-        return (now - started - state.activeBreakMillis - breaking).coerceAtLeast(0L)
+        val effectiveNow = state.activeShiftEndAtMillis.takeIf { it > 0L }
+            ?.let { minOf(now, it) } ?: now
+        val breaking = breakMillis(state, effectiveNow)
+        return (effectiveNow - started - state.activeBreakMillis - breaking).coerceAtLeast(0L)
     }
 
     fun workingMinutes(state: AppState, now: Long): Long = workingMillis(state, now) / 60_000L
@@ -22,7 +24,8 @@ object ShiftClock {
      */
     fun plannedMinutes(state: AppState): Int {
         val running = if (state.activeShiftStartedAt != null) state.activeShiftMinutes else 0
-        return (if (running > 0) running else state.settings.shiftMinutes).coerceIn(60, 720)
+        return if (running > 0) running.coerceIn(1, 1_440)
+        else state.settings.shiftMinutes.coerceIn(60, 720)
     }
 
     /** How long the break in progress has run, or 0 when the clock is running. */

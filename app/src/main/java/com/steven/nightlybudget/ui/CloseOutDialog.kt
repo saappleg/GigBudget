@@ -28,10 +28,16 @@ import com.steven.nightlybudget.domain.Dates
 import com.steven.nightlybudget.domain.Fuel
 import com.steven.nightlybudget.domain.Money
 import com.steven.nightlybudget.domain.NightFloor
+import com.steven.nightlybudget.domain.NightRollover
 import com.steven.nightlybudget.domain.Odometer
+import com.steven.nightlybudget.domain.SetAside
 import com.steven.nightlybudget.domain.Shift
+import com.steven.nightlybudget.domain.ShiftAttribution
 import com.steven.nightlybudget.domain.ShiftClock
+import com.steven.nightlybudget.domain.ShiftProjection
+import com.steven.nightlybudget.domain.TargetEngine
 import com.steven.nightlybudget.domain.Tonight
+import com.steven.nightlybudget.domain.TonightNumber
 
 data class CloseOutDraft(
     val existing: Shift?,
@@ -39,16 +45,15 @@ data class CloseOutDraft(
     val earnings: Map<Account, String>,
     val milesText: String,
     val odometerText: String,
+    /** Earnings for later budget nights in the same timer, entered as final totals per night. */
+    val additionalEarningsByDate: Map<java.time.LocalDate, Map<Account, String>> = emptyMap(),
 )
 
 internal fun closeOutDate(state: AppState): java.time.LocalDate {
     val startMillis = state.activeShiftStartedAt
         ?: state.lastShiftStartedAtMillis.takeIf { it > 0L }
         ?: return defaultShiftDate(state)
-    val startedAt = java.time.Instant.ofEpochMilli(startMillis)
-        .atZone(java.time.ZoneId.systemDefault())
-        .toLocalDateTime()
-    return Dates.nightDate(state.settings.nightCutoffHour, startedAt)
+    return Dates.nightDateAt(state.settings.cutoffMinuteOfDay, startMillis)
 }
 
 internal fun earningsAreComplete(platforms: List<Account>, drafts: Map<Account, String>): Boolean =
@@ -61,6 +66,87 @@ internal fun closeOutExistingShift(shifts: List<Shift>, date: java.time.LocalDat
 
 internal fun preserveShiftCashRides(updated: Shift, source: Shift?): Shift =
     updated.copy(cashRides = source?.cashRides.orEmpty())
+
+private data class CloseOutPreview(
+    val nights: List<TonightNumber>,
+    val nextDate: java.time.LocalDate?,
+    val nextRemainingCents: Long,
+    val expensesCents: Long,
+)
+
+internal fun closeOutDates(state: AppState): List<java.time.LocalDate> {
+    val start = state.lastShiftStartedAtMillis.takeIf { it > 0L } ?: return listOf(closeOutDate(state))
+    val end = state.lastShiftEndedAtMillis.takeIf { it >= start } ?: return listOf(closeOutDate(state))
+    return runCatching {
+        ShiftAttribution.dates(start, end, state.settings.cutoffMinuteOfDay)
+    }.getOrDefault(listOf(closeOutDate(state)))
+}
+
+private fun closeOutDraftShift(
+    state: AppState,
+    date: java.time.LocalDate,
+    existingShift: Shift?,
+    platforms: List<Account>,
+    earnings: Map<Account, Long?>,
+    milesTenths: Int,
+    odometerTenths: Int?,
+    includeSessionDetails: Boolean = true,
+): Shift? {
+    if (platforms.isEmpty() || platforms.any { earnings[it] == null }) return null
+    val updatedGigs = existingShift?.gigCents.orEmpty().toMutableMap()
+    platforms.filter { it != Account.UBER && it != Account.LYFT }.forEach { account ->
+        val amount = earnings[account] ?: 0L
+        if (amount > 0L) updatedGigs[account] = amount else updatedGigs.remove(account)
+    }
+    val started = state.lastShiftStartedAtMillis.takeIf { it > 0L } ?: 0L
+    val startMinute = if (started > 0L) {
+        java.time.Instant.ofEpochMilli(started).atZone(java.time.ZoneId.systemDefault())
+            .toLocalTime().let { it.hour * 60 + it.minute }
+    } else {
+        -1
+    }
+    return existingShift?.copy(
+        uberCents = if (Account.UBER in platforms) earnings[Account.UBER] ?: 0L else existingShift.uberCents,
+        lyftCents = if (Account.LYFT in platforms) earnings[Account.LYFT] ?: 0L else existingShift.lyftCents,
+        gigCents = updatedGigs,
+        milesTenths = milesTenths.takeIf { it > 0 } ?: existingShift.milesTenths,
+        minutes = if (includeSessionDetails) {
+            state.lastShiftMinutes.takeIf { it > 0 } ?: existingShift.minutes
+        } else existingShift.minutes,
+        startMinute = if (includeSessionDetails && startMinute >= 0) startMinute else existingShift.startMinute,
+        odometerTenths = if (includeSessionDetails) odometerTenths ?: existingShift.odometerTenths
+            else existingShift.odometerTenths,
+    ) ?: Shift(
+        id = newShiftId(),
+        date = Dates.key(date),
+        uberCents = earnings[Account.UBER] ?: 0L,
+        lyftCents = earnings[Account.LYFT] ?: 0L,
+        gigCents = updatedGigs,
+        milesTenths = milesTenths,
+        minutes = if (includeSessionDetails) state.lastShiftMinutes else 0,
+        startMinute = if (includeSessionDetails) startMinute else -1,
+        odometerTenths = if (includeSessionDetails) odometerTenths ?: 0 else 0,
+    )
+}
+
+internal fun closeOutAdditionalShifts(state: AppState, draft: CloseOutDraft): List<Shift> =
+    draft.additionalEarningsByDate.mapNotNull { (date, entries) ->
+        val platforms = (state.platforms() + entries.keys).distinct()
+        val values = platforms.associateWith { account ->
+            entries[account]?.let(Money::parseToCents)
+        }
+        if (!earningsAreComplete(platforms, entries)) return@mapNotNull null
+        closeOutDraftShift(
+            state = state,
+            date = date,
+            existingShift = closeOutExistingShift(state.shifts, date),
+            platforms = platforms,
+            earnings = values,
+            milesTenths = 0,
+            odometerTenths = null,
+            includeSessionDetails = false,
+        )
+    }
 
 /**
  * The night closed out where it ends: in the car, straight after the clock stops.
@@ -79,24 +165,42 @@ internal fun preserveShiftCashRides(updated: Shift, source: Shift?): Shift =
 fun CloseOutDialog(
     state: AppState,
     onDismiss: () -> Unit,
-    onSubmit: (Shift) -> Unit,
+    onSubmit: (List<Shift>) -> Unit,
     onOpenFull: (CloseOutDraft) -> Unit,
 ) {
-    val date = remember(state.settings.nightCutoffHour, state.activeShiftStartedAt, state.lastShiftStartedAtMillis) {
-        closeOutDate(state)
+    val dates = remember(
+        state.settings.cutoffMinuteOfDay,
+        state.activeShiftStartedAt,
+        state.lastShiftStartedAtMillis,
+        state.lastShiftEndedAtMillis,
+    ) {
+        closeOutDates(state)
     }
-    val existingShift = remember(state.shifts, date) {
-        closeOutExistingShift(state.shifts, date)
+    val date = dates.first()
+    val existingByDate = remember(state.shifts, dates) {
+        dates.associateWith { closeOutExistingShift(state.shifts, it) }
     }
-    val platforms = remember(state.settings.enabledPlatforms, existingShift) {
+    val platforms = remember(state.settings.enabledPlatforms, existingByDate) {
         (state.platforms() + Account.GIGS.filter {
-            (existingShift?.earningsFor(it) ?: 0L) > 0L || (existingShift?.tipsFor(it) ?: 0L) > 0L
+            existingByDate.values.any { shift ->
+                (shift?.earningsFor(it) ?: 0L) > 0L || (shift?.tipsFor(it) ?: 0L) > 0L
+            }
         }).distinct()
     }
-    var drafts by remember(platforms, existingShift) {
-        mutableStateOf(platforms.associateWith { account ->
-            existingShift?.earningsFor(account)?.takeIf { it > 0L }?.let(Money::plain).orEmpty()
+    var draftsByDate by remember(platforms, existingByDate, dates) {
+        mutableStateOf(dates.associateWith { day ->
+            val saved = existingByDate[day]
+            platforms.associateWith { account ->
+                saved?.earningsFor(account)?.takeIf { it > 0L }?.let(Money::plain).orEmpty()
+            }
         })
+    }
+    val existingShift = existingByDate[date]
+    val drafts = draftsByDate[date].orEmpty()
+    val earningsByDate = dates.associateWith { day ->
+        platforms.associateWith { account ->
+            Money.parseToCents(draftsByDate[day]?.get(account).orEmpty())
+        }
     }
     var milesText by remember(existingShift) {
         mutableStateOf(existingShift?.milesTenths?.takeIf { it > 0 }?.let(Coach::tenthsToMiles).orEmpty())
@@ -104,13 +208,19 @@ fun CloseOutDialog(
     var odometerText by remember(existingShift) {
         mutableStateOf(existingShift?.odometerTenths?.takeIf { it > 0 }?.let(Fuel::odometerText).orEmpty())
     }
-    val values = platforms.associateWith { account -> Money.parseToCents(drafts[account].orEmpty()) }
-    val earned = values.values.filterNotNull().sum()
-    val completeEarnings = earningsAreComplete(platforms, drafts)
+    val values = earningsByDate[date].orEmpty()
+    val earned = earningsByDate.values.sumOf { perDate ->
+        perDate.values.filterNotNull().sum()
+    }
+    val completeEarnings = dates.all { day ->
+        earningsAreComplete(platforms, draftsByDate[day].orEmpty())
+    }
     // Read the same target Tonight shows for this exact date. The target engine owns the allocation
     // and carry calculation; do not try to reverse existing earnings from a clamped remaining value.
     val currentNight = remember(state, date) { Tonight.of(state, date) }
-    val asked = currentNight.targetCents
+    val asked = if (dates.size > 1) {
+        dates.sumOf { Tonight.of(state, it).targetCents }
+    } else currentNight.targetCents
     val odometer = Fuel.parseOdometer(odometerText)
     val derived = odometer?.let { tenths -> Odometer.measure(state, date, tenths) }
     // A reading is measured, so it wins over a typed number whenever it can be used.
@@ -118,43 +228,113 @@ fun CloseOutDialog(
     val milesValid = derived?.measured == true || milesText.isBlank() ||
         Coach.parseMilesToTenths(milesText) != null
     val odometerValid = odometerText.isBlank() || (odometer != null && derived?.problem == null)
-    val startMinute = state.lastShiftStartedAtMillis.takeIf { it > 0L }?.let { millis ->
-        java.time.Instant.ofEpochMilli(millis)
-            .atZone(java.time.ZoneId.systemDefault())
-            .toLocalTime()
-            .let { it.hour * 60 + it.minute }
-    } ?: -1
+    val draftMiles = derived?.takeIf { it.measured }?.tenths ?: Coach.parseMilesToTenths(milesText) ?: 0
+    val draftShifts = remember(
+        state,
+        dates,
+        existingByDate,
+        platforms,
+        earningsByDate,
+        draftMiles,
+        odometer,
+        completeEarnings,
+        milesValid,
+        odometerValid,
+    ) {
+        if (!completeEarnings || !milesValid || !odometerValid) null else dates.mapIndexedNotNull { index, day ->
+            closeOutDraftShift(
+                state = state,
+                date = day,
+                existingShift = existingByDate[day],
+                platforms = platforms,
+                earnings = earningsByDate[day].orEmpty(),
+                milesTenths = if (index == 0) draftMiles else 0,
+                odometerTenths = if (index == 0) odometer else null,
+                includeSessionDetails = index == 0,
+            )
+        }
+    }
+    val preview = remember(state, dates, draftShifts, milesValid, odometerValid) {
+        if (draftShifts == null || draftShifts.isEmpty() || !milesValid || !odometerValid) {
+            null
+        } else {
+            val nowMillis = System.currentTimeMillis()
+            val actualNow = java.time.Instant.ofEpochMilli(nowMillis)
+                .atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
+            val loggedProjection = draftShifts.fold(state, ShiftProjection::log)
+            val projectedState = SetAside.fit(NightRollover.record(state, loggedProjection, actualNow, nowMillis))
+            val projectedTarget = TargetEngine.compute(
+                state = projectedState,
+                today = Dates.nightDateAt(state.settings.cutoffMinuteOfDay, nowMillis),
+                now = actualNow.toLocalTime(),
+                actualNow = actualNow,
+            )
+            val finalDate = dates.last()
+            val next = projectedTarget.week.firstOrNull { it.isNight && it.date.isAfter(finalDate) }
+            val projectedRows = dates.mapNotNull { day ->
+                projectedState.shifts.firstOrNull { it.date == Dates.key(day) }
+            }
+            CloseOutPreview(
+                nights = dates.map { Tonight.of(projectedState, it, now = nowMillis) },
+                nextDate = next?.date,
+                nextRemainingCents = next?.shortfallCents ?: 0L,
+                expensesCents = projectedRows.sumOf { it.expensesCents },
+            )
+        }
+    }
     val grade = NightFloor.grade(earned, state.lastShiftMinutes, state.settings.nightFloorCents)
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Close out ${Dates.short(date)}") },
+        title = {
+            Text(
+                if (dates.size > 1) "Close out ${Dates.short(date)}–${Dates.short(dates.last())}"
+                else "Close out ${Dates.short(date)}",
+            )
+        },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    "Enter each app's earnings. Use $0.00 if you did not use it. Costs and tips stay on the full form.",
+                    if (dates.size > 1) {
+                        "This shift crossed the day cut-off. Enter each app's final total under the budget night it belongs to. Timed fares stay on their recorded night; miles and costs stay with ${Dates.short(date)}."
+                    } else {
+                        "Enter each app's earnings. Use $0.00 if you did not use it. Costs and tips stay on the full form."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                platforms.chunked(2).forEach { pair ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        pair.forEach { account ->
-                            DraftMoneyField(
-                                label = account.label,
-                                value = drafts[account].orEmpty(),
-                                onValueChange = { value -> drafts = drafts + (account to value) },
-                                modifier = Modifier.weight(1f),
-                                supporting = if (drafts[account].orEmpty().isBlank()) {
-                                    "Required · enter $0.00 if unused"
-                                } else {
-                                    null
-                                },
-                            )
+                dates.forEach { day ->
+                    Text("${Dates.short(day)} · budget night", style = MaterialTheme.typography.titleSmall)
+                    val timedTotal = existingByDate[day]?.fares.orEmpty().sumOf { it.totalCents }
+                    if (dates.size > 1 && timedTotal > 0L) {
+                        Text(
+                            "Timed fares already logged here · ${Money.format(timedTotal)}. Set each app to its final total for this night.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    platforms.chunked(2).forEach { pair ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            pair.forEach { account ->
+                                val text = draftsByDate[day]?.get(account).orEmpty()
+                                DraftMoneyField(
+                                    label = account.label,
+                                    value = text,
+                                    onValueChange = { value ->
+                                        val current = draftsByDate[day].orEmpty()
+                                        draftsByDate = draftsByDate + (day to (current + (account to value)))
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    supporting = if (text.isBlank()) {
+                                        "Required · enter $0.00 if unused"
+                                    } else null,
+                                )
+                            }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
                         }
-                        if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
                 if (platforms.isEmpty()) {
@@ -209,7 +389,8 @@ fun CloseOutDialog(
                 )
                 if (state.lastShiftMinutes > 0) {
                     Text(
-                        "${ShiftClock.short(state.lastShiftMinutes.toLong())} on the clock",
+                        "${ShiftClock.short(state.lastShiftMinutes.toLong())} worked across " +
+                            dates.joinToString(" and ") { Dates.short(it) },
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
@@ -224,15 +405,65 @@ fun CloseOutDialog(
                 if (asked > 0L && earned > 0L) {
                     Text(
                         if (earned >= asked) {
-                            "${Money.format(earned)} covers the ${Money.format(asked)} this night asked for."
+                            "${Money.format(earned)} logged across ${dates.size} budget night" +
+                                "${if (dates.size == 1) "" else "s"} · ${Money.format(asked)} asked for."
                         } else {
                             "${Money.format(asked - earned)} short of the ${Money.format(asked)} " +
-                                "this night asked for."
+                                "${if (dates.size == 1) "this night" else "across these nights"} asked for."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = if (earned >= asked) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.error,
                     )
+                }
+                preview?.let { reading ->
+                    PanelCard(Modifier.fillMaxWidth()) {
+                        Column(
+                            Modifier.fillMaxWidth().padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text("If I stop now", style = MaterialTheme.typography.titleSmall)
+                            reading.nights.forEach { night ->
+                                Text(
+                                    "${Dates.short(night.date)} · ${Money.format(night.remainingCents)} left",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                night.plan?.funded.orEmpty().mapNotNull { share ->
+                                    val left = (share.cents - share.coveredCents).coerceAtLeast(0L)
+                                    if (left > 0L) share.itemName to left else null
+                                }.take(3).forEach { (name, left) ->
+                                    Text(
+                                        "$name · ${Money.format(left)} left",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            Text(
+                                "${Money.format(reading.expensesCents)} in logged costs are included.",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            if (reading.nextDate != null) {
+                                Text(
+                                    "Next scheduled night · ${Dates.short(reading.nextDate)} · " +
+                                        "${Money.format(reading.nextRemainingCents)} left",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            } else {
+                                Text(
+                                    "No next scheduled night is planned in the coming seven days.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Text(
+                                "Preview only · uses entered earnings and logged costs. Nothing is saved yet.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                 }
                 Spacer(Modifier.height(2.dp))
             }
@@ -241,43 +472,24 @@ fun CloseOutDialog(
             TextButton(
                 enabled = completeEarnings && milesValid && odometerValid,
                 onClick = {
-                    val updatedGigs = existingShift?.gigCents.orEmpty().toMutableMap()
-                    platforms.filter { it != Account.UBER && it != Account.LYFT }.forEach { account ->
-                        val amount = values[account] ?: 0L
-                        if (amount > 0L) updatedGigs[account] = amount else updatedGigs.remove(account)
-                    }
-                    val start = state.lastShiftStartedAtMillis.takeIf { it > 0L } ?: 0L
-                    val updated = existingShift?.copy(
-                        uberCents = if (Account.UBER in platforms) values[Account.UBER] ?: 0L else existingShift.uberCents,
-                        lyftCents = if (Account.LYFT in platforms) values[Account.LYFT] ?: 0L else existingShift.lyftCents,
-                        gigCents = updatedGigs,
-                        milesTenths = miles.takeIf { it > 0 } ?: existingShift.milesTenths,
-                        minutes = state.lastShiftMinutes.takeIf { it > 0 } ?: existingShift.minutes,
-                        startMinute = if (start > 0L) {
-                            java.time.Instant.ofEpochMilli(start).atZone(java.time.ZoneId.systemDefault())
-                                .toLocalTime().let { it.hour * 60 + it.minute }
-                        } else existingShift.startMinute,
-                        odometerTenths = odometer ?: existingShift.odometerTenths,
-                    ) ?: Shift(
-                            id = newShiftId(),
-                            date = Dates.key(date),
-                            uberCents = values[Account.UBER] ?: 0L,
-                            lyftCents = values[Account.LYFT] ?: 0L,
-                            gigCents = updatedGigs,
-                            milesTenths = miles,
-                            minutes = state.lastShiftMinutes,
-                            startMinute = startMinute,
-                            odometerTenths = odometer ?: 0,
-                        )
-                    onSubmit(updated)
+                    draftShifts?.let(onSubmit)
                 },
             ) { Text(if (earned > 0L) "Log ${Money.format(earned)}" else "Log the night") }
         },
         dismissButton = {
             Row {
                 TextButton(onClick = {
-                    onOpenFull(CloseOutDraft(existingShift, date, drafts, milesText, odometerText))
-                }) { Text("Full form") }
+                    onOpenFull(
+                        CloseOutDraft(
+                            existing = existingShift,
+                            date = date,
+                            earnings = drafts,
+                            milesText = milesText,
+                            odometerText = odometerText,
+                            additionalEarningsByDate = draftsByDate - date,
+                        ),
+                    )
+                }, enabled = dates.size == 1 || completeEarnings) { Text("Full form") }
                 TextButton(onClick = onDismiss) { Text("Not now") }
             }
         },

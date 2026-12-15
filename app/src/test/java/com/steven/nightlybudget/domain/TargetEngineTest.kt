@@ -7,6 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 
 class TargetEngineTest {
@@ -78,6 +79,119 @@ class TargetEngineTest {
         assertEquals(2_500L, shares[monday])
         assertEquals(2_500L, shares[monday.plusDays(1)])
         assertEquals(0L, shares[monday.plusDays(2)])
+    }
+
+    @Test
+    fun `a late Sunday payment stays a seven-night share until the four am budget cutoff`() {
+        val sunday = LocalDate.of(2026, 12, 13)
+        val state = AppState(
+            balances = Account.entries.associateWith { 0L },
+            items = listOf(
+                BudgetItem(
+                    id = "pinned",
+                    name = "Sunday bill",
+                    amountCents = 18_600L,
+                    dueDate = Dates.key(sunday),
+                    pinnedNight = Dates.key(sunday),
+                ),
+                BudgetItem(
+                    id = "late",
+                    name = "Late Sunday payment",
+                    amountCents = 9_800L,
+                    dueDate = Dates.key(sunday),
+                    dueTime = "21:30",
+                ),
+            ),
+            settings = Settings(
+                gasAllowanceCents = 0L,
+                foodAllowanceCents = 0L,
+                drivingDays = DayOfWeek.entries.toSet(),
+                nightCutoffHour = 4,
+                nightCutoffMinuteOfDay = 4 * 60,
+            ),
+        )
+        val moments = listOf(
+            LocalDateTime.of(2026, 12, 13, 23, 59),
+            LocalDateTime.of(2026, 12, 14, 0, 0),
+            LocalDateTime.of(2026, 12, 14, 1, 0),
+            LocalDateTime.of(2026, 12, 14, 3, 59, 59),
+        )
+
+        moments.forEach { moment ->
+            val budgetDate = Dates.nightDateAt(4 * 60, moment)
+            val result = TargetEngine.compute(state, budgetDate, moment.toLocalTime(), moment)
+            assertEquals(sunday, result.today)
+            assertEquals(20_000L, result.nextShift?.totalCents)
+            val lateBill = result.items.single { it.item.id == "late" }
+            assertEquals(1_400L, lateBill.perNightCents)
+            assertEquals(7, lateBill.fundingNights.size)
+        }
+
+        val atCutoff = LocalDateTime.of(2026, 12, 14, 4, 0)
+        assertEquals(sunday.plusDays(1), Dates.nightDateAt(4 * 60, atCutoff))
+        assertEquals(
+            sunday.plusDays(1),
+            TargetEngine.compute(state, Dates.nightDateAt(4 * 60, atCutoff), atCutoff.toLocalTime(), atCutoff).today,
+        )
+    }
+
+    @Test
+    fun `a Monday two am deadline is assigned to Sunday night but is not late before two`() {
+        val sunday = LocalDate.of(2026, 12, 13)
+        val due = BudgetItem(
+            id = "early-monday",
+            name = "Monday 2 AM payment",
+            amountCents = 7_000L,
+            dueDate = Dates.key(sunday.plusDays(1)),
+            dueTime = "02:00",
+        )
+        val state = AppState(
+            balances = Account.entries.associateWith { 0L },
+            items = listOf(due),
+            settings = Settings(
+                gasAllowanceCents = 0L,
+                foodAllowanceCents = 0L,
+                drivingDays = DayOfWeek.entries.toSet(),
+                nightCutoffHour = 4,
+            ),
+        )
+        val beforeDeadline = LocalDateTime.of(2026, 12, 14, 1, 0)
+        val plan = TargetEngine.compute(state, sunday, beforeDeadline.toLocalTime(), beforeDeadline)
+
+        assertEquals(sunday, plan.nextShift?.date)
+        assertEquals(7_000L, plan.nextShift?.dueCents)
+        assertFalse(plan.items.single().catchUp)
+        assertFalse(plan.items.single().urgent)
+    }
+
+    @Test
+    fun `a due time changes the amount after its deadline and does not change back at midnight`() {
+        val sunday = LocalDate.of(2026, 12, 13)
+        val state = AppState(
+            balances = Account.entries.associateWith { 0L },
+            items = listOf(
+                BudgetItem(
+                    id = "timed",
+                    name = "Timed payment",
+                    amountCents = 9_800L,
+                    dueDate = Dates.key(sunday),
+                    dueTime = "21:30",
+                ),
+            ),
+            settings = Settings(
+                gasAllowanceCents = 0L,
+                foodAllowanceCents = 0L,
+                drivingDays = DayOfWeek.entries.toSet(),
+            ),
+        )
+        fun totalAt(moment: LocalDateTime): Long {
+            val night = Dates.nightDateAt(4 * 60, moment)
+            return TargetEngine.compute(state, night, moment.toLocalTime(), moment).nextShift!!.dueCents
+        }
+
+        assertEquals(9_800L, totalAt(LocalDateTime.of(2026, 12, 13, 21, 30)))
+        assertEquals(1_400L, totalAt(LocalDateTime.of(2026, 12, 13, 21, 30, 0, 1_000_000)))
+        assertEquals(1_400L, totalAt(LocalDateTime.of(2026, 12, 14, 0, 0)))
     }
 
     @Test

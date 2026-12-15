@@ -1,6 +1,7 @@
 package com.steven.nightlybudget.domain
 
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 
 /**
@@ -49,10 +50,11 @@ object NightOff {
         today: LocalDate,
         date: LocalDate,
         now: LocalTime = LocalTime.NOON,
+        actualNow: LocalDateTime = LocalDateTime.of(today, now),
     ): NightOffReading {
-        val base = TargetEngine.compute(state, today, now)
+        val base = TargetEngine.compute(state, today, now, actualNow)
         val off = state.copy(timeOff = state.timeOff + Dates.key(date))
-        val without = TargetEngine.compute(off, today, now)
+        val without = TargetEngine.compute(off, today, now, actualNow)
         return NightOffReading(
             date = date,
             isNight = Schedule.isNight(state, date),

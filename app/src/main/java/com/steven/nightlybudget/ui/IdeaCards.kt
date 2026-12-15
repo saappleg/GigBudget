@@ -156,7 +156,10 @@ fun NightOffCard(state: AppState, today: LocalDate, actions: AppActions) {
         Schedule.nextNight(state, today.plusDays(1)) ?: today.plusDays(1)
     }
     var date by remember { mutableStateOf(suggested) }
-    val reading = remember(state, date, today) { NightOff.read(state, today, date) }
+    val actualNow = java.time.LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MINUTES)
+    val reading = remember(state, date, today, actualNow) {
+        NightOff.read(state, today, date, actualNow.toLocalTime(), actualNow)
+    }
 
     PanelCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {

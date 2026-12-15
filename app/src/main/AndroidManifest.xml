@@ -85,6 +85,14 @@
             android:name=".reminders.RolloverReceiver"
             android:exported="false" />
 
+        <receiver
+            android:name=".reminders.ShiftEndAlarm$ShiftEndReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".reminders.TargetBoundaryAlarm$TargetBoundaryReceiver"
+            android:exported="false" />
+
         <!-- Every event that lets the app forget what it armed: a reboot, an app update (which
              drops all of its alarms), a manual clock or time-zone change, and the driver finally
              allowing exact alarms. Without the last three the reminder could stay silent until

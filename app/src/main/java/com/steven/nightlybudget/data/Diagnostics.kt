@@ -23,28 +23,39 @@ object Diagnostics {
     fun snapshot(
         context: Context,
         state: AppState,
-        now: LocalDateTime = LocalDateTime.now(),
+        now: LocalDateTime? = null,
+        nowMillis: Long = System.currentTimeMillis(),
     ): String {
+        val moment = now ?: java.time.Instant.ofEpochMilli(nowMillis)
+            .atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
+        val momentMillis = if (now != null) {
+            now.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        } else nowMillis
         // The same night the hero, the shade, the widget and the tile are showing. This read the
         // calendar date, so between midnight and the cut-off a report taken at 1:42 AM described the
         // night after the one on the screen: the split of a bill over two nights instead of three,
         // and a target the driver could not find anywhere in the app. Both dates are printed when
         // they differ, so a report taken in those hours still says when it was taken.
-        val today = Dates.nightDate(state.settings.nightCutoffHour, now)
-        val calendar = now.toLocalDate()
-        val number = Tonight.of(state, today, onBreak = state.activeBreakStartedAt != null)
-        val plan = TargetEngine.compute(state, today)
+        val today = Dates.nightDateAt(state.settings.cutoffMinuteOfDay, momentMillis)
+        val calendar = moment.toLocalDate()
+        val number = Tonight.of(
+            state,
+            today,
+            onBreak = state.activeBreakStartedAt != null,
+            now = momentMillis,
+        )
+        val plan = TargetEngine.compute(state, today, moment.toLocalTime(), moment)
         val next = plan.nextShift
         val nudge = Nudges.balanceCheck(state, today)
 
         return buildString {
             appendLine("Gig Budget diagnostics")
-            appendLine("taken ${now.withSecond(0).withNano(0)}")
+            appendLine("taken ${moment.withSecond(0).withNano(0)}")
             appendLine()
             appendLine("— tonight —")
             append("date ${Dates.key(today)}")
             if (today != calendar) append(" · calendar ${Dates.key(calendar)}")
-            appendLine(" · cutoff ${state.settings.nightCutoffHour}h")
+            appendLine(" · cutoff ${Dates.clockLabel(state.settings.cutoffTime)}")
             appendLine("target ${Money.format(number.targetCents)}")
             appendLine("covered ${Money.format(number.coveredCents)}")
             appendLine("remaining ${Money.format(number.remainingCents)}")

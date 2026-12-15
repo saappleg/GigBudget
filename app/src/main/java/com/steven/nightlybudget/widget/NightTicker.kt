@@ -8,6 +8,7 @@ import androidx.work.Worker
 import androidx.work.WorkerParameters
 import com.steven.nightlybudget.data.AppLog
 import com.steven.nightlybudget.data.BudgetStore
+import com.steven.nightlybudget.data.BudgetRepository
 import com.steven.nightlybudget.reminders.LiveTonight
 import java.util.concurrent.TimeUnit
 
@@ -18,7 +19,9 @@ import java.util.concurrent.TimeUnit
  */
 class NightWidgetWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
     override fun doWork(): Result {
-        val state = BudgetStore.load(applicationContext)
+        val repository = BudgetRepository.get(applicationContext)
+        repository.reconcileExpiredShift()
+        val state = repository.state.value
         if (state.settings.onboarded) {
             WidgetUpdater.request(applicationContext)
             LiveTonight.sync(applicationContext, state)

@@ -117,4 +117,33 @@ class PaceTest {
         assertEquals(300, result.minutesLeft)
         assertEquals(2_280L, result.neededPerHourCents)
     }
+
+    @Test
+    fun `a minute precision cutoff keeps an overnight shift active until its selected end`() {
+        val beforeEnd = Pace.compute(
+            targetCents = 6_000L,
+            earnedCents = 0L,
+            startHour = 22,
+            shiftMinutes = 270,
+            now = LocalTime.of(2, 29),
+            earlyHourCutoff = 4,
+            startMinuteOfDay = 22 * 60,
+            earlyCutoffMinuteOfDay = 4 * 60 + 15,
+        )
+        val afterEnd = Pace.compute(
+            targetCents = 6_000L,
+            earnedCents = 0L,
+            startHour = 22,
+            shiftMinutes = 270,
+            now = LocalTime.of(2, 30),
+            earlyHourCutoff = 4,
+            startMinuteOfDay = 22 * 60,
+            earlyCutoffMinuteOfDay = 4 * 60 + 15,
+        )
+
+        assertEquals(PaceStage.DURING, beforeEnd.stage)
+        assertEquals(1, beforeEnd.minutesLeft)
+        assertEquals(PaceStage.AFTER, afterEnd.stage)
+        assertEquals(0, afterEnd.minutesLeft)
+    }
 }

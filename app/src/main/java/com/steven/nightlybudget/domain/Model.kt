@@ -616,6 +616,8 @@ data class Settings(
      * writes this for any time of day, including a shift that starts after noon or before dawn.
      */
     val shiftStartMinuteOfDay: Int = -1,
+    /** Explicit clock time the shift should end. -1 migrates older duration-only settings. */
+    val shiftEndTimeMinuteOfDay: Int = -1,
     val drivingDays: Set<DayOfWeek> = setOf(
         DayOfWeek.MONDAY,
         DayOfWeek.TUESDAY,
@@ -626,6 +628,10 @@ data class Settings(
     ),
     /** A shift logged before this hour belongs to the previous day. */
     val nightCutoffHour: Int = 4,
+    /** Minute precision cutoff. -1 keeps the older whole-hour setting. */
+    val nightCutoffMinuteOfDay: Int = -1,
+    /** When enabled, the budget-day boundary follows the configured shift end. */
+    val nightCutoffFollowsShiftEnd: Boolean = false,
     /**
      * The weekday each platform pays out, which is also when a driver's week starts. The weekly
      * summary and the history charts are aligned to this day, not to Monday.
@@ -739,10 +745,21 @@ data class Settings(
 
     /** The scheduled end, wrapping past midnight for an evening shift. */
     val shiftEndMinuteOfDay: Int
-        get() = (startMinuteOfDay + shiftMinutes.coerceIn(60, 720)) % 1_440
+        get() = shiftEndTimeMinuteOfDay.takeIf { it in 0..1_439 }
+            ?: (startMinuteOfDay + shiftMinutes.coerceIn(60, 720)) % 1_440
 
     val shiftEndTime: LocalTime
         get() = LocalTime.of(shiftEndMinuteOfDay / 60, shiftEndMinuteOfDay % 60)
+
+    val shiftWindowMinutes: Int
+        get() = (shiftEndMinuteOfDay - startMinuteOfDay + 1_440) % 1_440
+
+    val cutoffMinuteOfDay: Int
+        get() = nightCutoffMinuteOfDay.takeIf { it in 0..1_439 }
+            ?: nightCutoffHour.coerceIn(0, 23) * 60
+
+    val cutoffTime: LocalTime
+        get() = LocalTime.of(cutoffMinuteOfDay / 60, cutoffMinuteOfDay % 60)
 
     /** "6:00 PM – 11:00 PM", with the end on the next calendar day when it wraps. */
     val shiftWindowLabel: String
@@ -812,6 +829,9 @@ data class AppState(
     val backupBalanceOwed: Map<Account, Long> = emptyMap(),
     /** Epoch millis the current shift started at, or null when no shift is running. */
     val activeShiftStartedAt: Long? = null,
+    /** Stable id and resolved local end instant for this timer. */
+    val activeShiftSessionId: String? = null,
+    val activeShiftEndAtMillis: Long = 0L,
     /**
      * How long the running shift was started for, in minutes. 0 falls back to the Settings figure, so
      * a night the clock has not started keeps reading the plan. It is the timer's own length: a
@@ -829,6 +849,10 @@ data class AppState(
     val lastShiftMinutes: Int = 0,
     /** When the last finished shift started, so its window survives "End shift" too. */
     val lastShiftStartedAtMillis: Long = 0L,
+    /** Actual instant the last shift stopped, retained so close-out can split at a budget cutoff. */
+    val lastShiftEndedAtMillis: Long = 0L,
+    /** An automatically or manually ended timer still needs its earnings close-out logged. */
+    val pendingShiftCloseOut: Boolean = false,
     /**
      * Dates the driver chose to drive even though they are not usual nights. The weekly pattern is
      * the plan; this is the week as it actually happened, one date at a time.

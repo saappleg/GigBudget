@@ -4,6 +4,8 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.Instant
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -95,7 +97,30 @@ object Dates {
      */
     fun nightDate(cutoffHour: Int, at: LocalDateTime = LocalDateTime.now()): LocalDate {
         val calendar = at.toLocalDate()
-        return if (at.hour < cutoffHour.coerceIn(0, 12)) calendar.minusDays(1) else calendar
+        return if (at.hour < cutoffHour.coerceIn(0, 23)) calendar.minusDays(1) else calendar
+    }
+
+    /** Minute-precision version used by the saved cutoff setting and current device clock. */
+    fun nightDateAt(cutoffMinuteOfDay: Int): LocalDate =
+        nightDateAt(cutoffMinuteOfDay, System.currentTimeMillis())
+
+    /** Fixed local clock overload for deterministic callers that do not need a DST offset. */
+    fun nightDateAt(cutoffMinuteOfDay: Int, at: LocalDateTime): LocalDate {
+        val zone = ZoneId.systemDefault()
+        return nightDateAt(cutoffMinuteOfDay, at.atZone(zone).toInstant().toEpochMilli(), zone)
+    }
+
+    /** Uses the actual instant so the repeated fall-back hour cannot move the budget date twice. */
+    fun nightDateAt(
+        cutoffMinuteOfDay: Int,
+        atMillis: Long,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): LocalDate {
+        val cutoff = cutoffMinuteOfDay.coerceIn(0, 1_439)
+        val at = Instant.ofEpochMilli(atMillis).atZone(zone)
+        val cutoffTime = LocalTime.of(cutoff / 60, cutoff % 60)
+        val boundary = ShiftSchedule.localDateTimeAtMillis(at.toLocalDate(), cutoffTime, zone)
+        return if (atMillis < boundary) at.toLocalDate().minusDays(1) else at.toLocalDate()
     }
 
     /**

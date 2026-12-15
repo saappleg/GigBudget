@@ -1,6 +1,8 @@
 package com.steven.nightlybudget.domain
 
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.temporal.ChronoUnit
 
 /**
@@ -60,7 +62,13 @@ object SettleUp {
      */
     fun of(state: AppState, target: TargetResult): WeekClose {
         val week = target.weekSummary
-        val next = TargetEngine.compute(state, week.end.plusDays(1)).weekSummary
+        val actualNow = LocalDateTime.now()
+        val next = TargetEngine.compute(
+            state,
+            week.end.plusDays(1),
+            LocalTime.now(),
+            actualNow,
+        ).weekSummary
         return WeekClose(
             start = week.start,
             end = week.end,

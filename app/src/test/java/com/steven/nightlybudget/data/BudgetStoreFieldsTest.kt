@@ -82,4 +82,37 @@ class BudgetStoreFieldsTest {
         assertFalse(old.settings.paceAlertEnabled)
         assertEquals(21, old.settings.paceAlertHour)
     }
+
+    @Test
+    fun shiftEndCutoffAndActiveDeadlineSurviveARoundTrip() {
+        val original = AppState(
+            settings = Settings(
+                shiftStartMinuteOfDay = 22 * 60,
+                shiftEndTimeMinuteOfDay = 4 * 60 + 15,
+                nightCutoffHour = 4,
+                nightCutoffMinuteOfDay = 4 * 60 + 15,
+                nightCutoffFollowsShiftEnd = true,
+            ),
+            activeShiftStartedAt = 1_800_000_000_000L,
+            activeShiftSessionId = "night-session",
+            activeShiftEndAtMillis = 1_800_021_300_000L,
+            activeShiftMinutes = 355,
+            lastShiftStartedAtMillis = 1_800_000_000_000L,
+            lastShiftEndedAtMillis = 1_800_021_300_000L,
+            pendingShiftCloseOut = true,
+        )
+
+        val restored = BudgetStore.decode(BudgetStore.encode(original))
+
+        assertEquals(4 * 60 + 15, restored.settings.shiftEndMinuteOfDay)
+        assertEquals(4 * 60 + 15, restored.settings.cutoffMinuteOfDay)
+        assertTrue(restored.settings.nightCutoffFollowsShiftEnd)
+        assertEquals(original.activeShiftStartedAt, restored.activeShiftStartedAt)
+        assertEquals(original.activeShiftSessionId, restored.activeShiftSessionId)
+        assertEquals(original.activeShiftEndAtMillis, restored.activeShiftEndAtMillis)
+        assertEquals(original.activeShiftMinutes, restored.activeShiftMinutes)
+        assertEquals(original.lastShiftStartedAtMillis, restored.lastShiftStartedAtMillis)
+        assertEquals(original.lastShiftEndedAtMillis, restored.lastShiftEndedAtMillis)
+        assertTrue(restored.pendingShiftCloseOut)
+    }
 }

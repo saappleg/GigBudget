@@ -89,84 +89,15 @@ fun PlanScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item(key = "week-strip") {
-            val nightMax = target.week.maxOfOrNull { it.totalCents } ?: 0L
-            PanelCard(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text("The week at a glance", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "Compare each night's target before choosing when to drive.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth().height(72.dp),
-                        verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        target.week.forEach { plan ->
-                            val ratio = if (nightMax > 0L) plan.totalCents.toFloat() / nightMax else 0f
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                Box(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .height((8 + 44 * ratio).dp)
-                                        .clip(
-                                            RoundedCornerShape(
-                                                topStart = 12.dp,
-                                                topEnd = 12.dp,
-                                                bottomStart = 4.dp,
-                                                bottomEnd = 4.dp,
-                                            ),
-                                        )
-                                        .background(
-                                            when {
-                                                plan.date == today -> MaterialTheme.colorScheme.primary
-                                                plan.isNight -> MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
-                                                else -> MaterialTheme.colorScheme.surfaceVariant
-                                            },
-                                        ),
-                                )
-                                Spacer(Modifier.height(6.dp))
-                                Text(
-                                    text = plan.date.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.US),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (plan.date == today) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        item(key = "which-nights") {
-            WeekPlanCard(plan = weekPlan)
-        }
-
         item(key = "days-header") {
             Column {
-                // The count and the money come from the same rolling seven nights the list below
-                // shows, not from the pay cycle: on a Sunday the pay week had ended, so this header
-                // read "0 nights left" above six nights and a bill due on Tuesday.
                 SectionHeader(
                     text = "Next seven days",
                     trailing = "${target.nextSeven.nightsLeft} nights left",
                 )
                 Text(
-                    text = "${Money.format(target.nextSeven.targetCents)} still to make " +
-                        "(${Money.format(target.nextSeven.dueCents)} dues" +
-                        (if (target.nextSeven.goalCents > 0L) {
-                            " + ${Money.format(target.nextSeven.goalCents)} goals"
-                        } else {
-                            ""
-                        }) +
-                        " + ${Money.format(target.nextSeven.allowanceCents)} gas & food)" +
+                    text = "${Money.format(target.nextSeven.stillNeededCents)} left to earn " +
+                        "across the next seven days" +
                         if (target.nextSeven.carriedCents > 0L) {
                             " · ${Money.format(target.nextSeven.carriedCents)} carried over"
                         } else {
@@ -190,6 +121,10 @@ fun PlanScreen(
                     onNotOff = { actions.setTimeOff(plan.date, plan.date, false) },
                 )
             }
+        }
+
+        item(key = "week-plan") {
+            WeekPlanCard(plan = weekPlan)
         }
 
         item(key = "ahead-header") {
@@ -363,11 +298,20 @@ private fun DayRow(
     onDrive: () -> Unit,
     onNotOff: () -> Unit,
 ) {
-    val isScheduled = plan.isScheduled
+    var expanded by rememberSaveable(plan.date.toString()) { mutableStateOf(false) }
     val label = when {
         plan.date == today -> "Tonight · ${Dates.short(plan.date)}"
         plan.date == today.plusDays(1) -> "Tomorrow · ${Dates.short(plan.date)}"
         else -> Dates.short(plan.date)
+    }
+    val state = when {
+        plan.isOff -> "Off"
+        plan.isSkipped -> "Skipped"
+        !plan.isNight -> "Rest day"
+        plan.totalCents > 0L && plan.shortfallCents == 0L -> "Covered"
+        plan.totalCents == 0L -> "No target"
+        plan.rolledCents > 0L -> "Includes ${Money.format(plan.rolledCents)} carried"
+        else -> "Bills and gas & food"
     }
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -379,57 +323,91 @@ private fun DayRow(
                     else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    text = when {
-                        plan.isOff -> "Time off · planned"
-                        plan.isSkipped -> "Skipped"
-                        plan.isNight && !isScheduled -> "Added night · ${Money.format(plan.totalCents)}"
-                        !isScheduled -> "Rest day"
-                        plan.totalCents == 0L -> "No target"
-                        else -> buildString {
-                            append("${Money.format(plan.dueCents)} bills")
-                            if (plan.goalCents > 0L) {
-                                append(" · ${Money.format(plan.goalCents)} goals")
-                            }
-                            append(" · ${Money.format(plan.allowanceCents)} gas & food")
-                        }
-                    },
+                    text = state,
                     style = MaterialTheme.typography.bodySmall,
-                    color = when {
-                        plan.isSkipped -> MaterialTheme.colorScheme.error
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                    },
+                    color = if (plan.isSkipped) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (plan.rolledCents > 0L) {
-                    Text(
-                        text = "Includes ${Money.format(plan.rolledCents)} carried forward",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (plan.isNight && plan.funded.isNotEmpty()) {
-                    Text(
-                        text = "Funds " + plan.funded.first().itemName +
-                            if (plan.funded.size > 1) " +${plan.funded.size - 1} more" else "",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    )
+            }
+            Column(
+                horizontalAlignment = Alignment.End,
+                modifier = Modifier.semantics {
+                    contentDescription = if (plan.isNight) {
+                        "${Money.format(plan.shortfallCents)} left for $label"
+                    } else state
+                },
+            ) {
+                Text(
+                    text = if (plan.isNight) Money.format(plan.shortfallCents) else "—",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = if (plan.isNight) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (plan.isNight) MaterialTheme.colorScheme.onSurface
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (plan.isNight) {
+                    Text("left", style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            Text(
-                text = if (plan.isNight) Money.format(plan.totalCents) else "—",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = if (plan.isNight) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (plan.isNight) MaterialTheme.colorScheme.onSurface
-                else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.width(8.dp))
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(onClick = { expanded = !expanded }) {
+                Text(if (expanded) "Hide details" else "Details")
+            }
+            Spacer(Modifier.weight(1f))
             when {
                 plan.isOff -> TextButton(onClick = onNotOff) { Text("Not off") }
                 plan.isSkipped -> TextButton(onClick = onRestore) { Text("Restore") }
                 plan.isNight -> TextButton(onClick = onSkip) { Text("Rest") }
                 else -> TextButton(onClick = onDrive) { Text("Drive") }
+            }
+        }
+        if (expanded) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(start = 12.dp, bottom = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (!plan.isNight) {
+                    Text(state, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    if (plan.funded.isEmpty()) {
+                        Text("No bill shares assigned to this night.",
+                            style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        plan.funded.forEach { share ->
+                            val due = share.dueDate?.let { day ->
+                                if (share.dueTime != null) "due ${Dates.short(day)} at ${Dates.clockLabel(share.dueTime)}"
+                                else "due ${Dates.short(day)}"
+                            } ?: "no due date"
+                            Text(
+                                "${share.itemName} · ${Money.format((share.cents - share.coveredCents).coerceAtLeast(0L))} left · $due",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                    if (plan.allowanceCents > 0L) {
+                        Text("Gas & food · ${Money.format(plan.allowanceCents)}",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (plan.goalCents > 0L) {
+                        Text("Goal · ${Money.format(plan.goalCents)}",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (plan.coveredCents > 0L) {
+                        Text("Covered by available balances · ${Money.format(plan.coveredCents)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (plan.rolledCents > 0L) {
+                        Text("Carried from an earlier night · ${Money.format(plan.rolledCents)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
             }
         }
         if (!isLast) {
@@ -499,11 +477,14 @@ private fun TimeOffCard(state: AppState, actions: AppActions, today: LocalDate) 
 @Composable
 private fun WhatIfCard(state: AppState, target: TargetResult) {
     val today = target.today
+    val actualNow = java.time.LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MINUTES)
     var skip by remember { mutableStateOf(false) }
     var billText by remember { mutableStateOf("") }
 
     val skippedState = if (skip) state.copy(skipped = state.skipped + Dates.key(today)) else state
-    val alt = remember(skippedState) { TargetEngine.compute(skippedState, today) }
+    val alt = remember(skippedState, today, actualNow) {
+        TargetEngine.compute(skippedState, today, actualNow.toLocalTime(), actualNow)
+    }
 
     val billCents = Money.parseToCents(billText)
     val billState = if (billCents != null && billCents > 0L) {
@@ -518,7 +499,9 @@ private fun WhatIfCard(state: AppState, target: TargetResult) {
     } else {
         state
     }
-    val billTarget = remember(billState) { TargetEngine.compute(billState, today) }
+    val billTarget = remember(billState, today, actualNow) {
+        TargetEngine.compute(billState, today, actualNow.toLocalTime(), actualNow)
+    }
 
     PanelCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {

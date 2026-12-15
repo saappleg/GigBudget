@@ -24,6 +24,8 @@ interface AppActions {
     fun transfer(from: Account, to: Account, cents: Long): Boolean
     fun setAllowances(gasCents: Long, foodCents: Long)
     fun setCutoffHour(hour: Int)
+    fun setCutoffTime(minuteOfDay: Int)
+    fun setCutoffFollowsShiftEnd(follows: Boolean)
 
     /** Light, dark, or follow the phone. */
     fun setThemeMode(mode: ThemeMode)
@@ -39,6 +41,8 @@ interface AppActions {
 
     /** The usual shift end, at any time of day, as minutes after midnight. */
     fun setShiftEndTime(minuteOfDay: Int)
+    /** Applies a newly chosen end time to the running session as well as future settings. */
+    fun applyShiftEndToActiveShift(minuteOfDay: Int): Boolean
     fun toggleDrivingDay(day: DayOfWeek)
     fun setDrivingDays(days: Set<DayOfWeek>)
     fun setPayoutDay(day: DayOfWeek)
@@ -253,12 +257,15 @@ object NoopActions : AppActions {
     override fun transfer(from: Account, to: Account, cents: Long): Boolean = false
     override fun setAllowances(gasCents: Long, foodCents: Long) = Unit
     override fun setCutoffHour(hour: Int) = Unit
+    override fun setCutoffTime(minuteOfDay: Int) = Unit
+    override fun setCutoffFollowsShiftEnd(follows: Boolean) = Unit
     override fun setThemeMode(mode: ThemeMode) = Unit
     override fun setTier(tier: Tier) = Unit
     override fun setShiftMinutes(minutes: Int) = Unit
     override fun setShiftStartHour(hour: Int) = Unit
     override fun setShiftStartTime(minuteOfDay: Int) = Unit
     override fun setShiftEndTime(minuteOfDay: Int) = Unit
+    override fun applyShiftEndToActiveShift(minuteOfDay: Int) = false
     override fun toggleDrivingDay(day: DayOfWeek) = Unit
     override fun setDrivingDays(days: Set<DayOfWeek>) = Unit
     override fun setPayoutDay(day: DayOfWeek) = Unit

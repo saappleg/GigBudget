@@ -51,10 +51,14 @@ object LiveTonight {
         }
         ensureChannel(context)
         // Every figure comes from the balances, so money already spent cannot reappear here.
+        val nowMillis = System.currentTimeMillis()
+        val actualNow = java.time.Instant.ofEpochMilli(nowMillis)
+            .atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
         val number = Tonight.display(
             state,
-            Dates.nightDate(state.settings.nightCutoffHour),
+            Dates.nightDateAt(state.settings.cutoffMinuteOfDay, nowMillis),
             onBreak = state.activeBreakStartedAt != null,
+            now = nowMillis,
         )
         // One number, worked out once: the three lines, the chip figure and the bar all quote it.
         val shade = ShadeText.of(number)

@@ -72,11 +72,13 @@ import com.steven.nightlybudget.domain.AppState
 import com.steven.nightlybudget.domain.Dates
 import com.steven.nightlybudget.domain.Money
 import com.steven.nightlybudget.domain.TargetEngine
+import com.steven.nightlybudget.reminders.TargetBoundaryAlarm
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 
 enum class Tab(val label: String, val icon: ImageVector) {
@@ -108,6 +110,8 @@ fun BudgetApp(
     /** Opened from a notification action that asked to log a shift. */
     openShiftOnLaunch: Boolean = false,
     onShiftLaunchHandled: () -> Unit = {},
+    openStartShiftOnLaunch: Boolean = false,
+    onStartShiftLaunchHandled: () -> Unit = {},
     openTipOnLaunch: Boolean = false,
     onTipLaunchHandled: () -> Unit = {},
     /** Opened from the widget's fare action: straight to the pad, no tab hunting. */
@@ -128,14 +132,21 @@ fun BudgetApp(
         balanceAccounts.associateWith { Money.plain(state.balance(it)) }
     }
     var balanceDrafts by remember(savedBalanceDrafts) { mutableStateOf(savedBalanceDrafts) }
+    // Read one instant for the date, deadline checks and visible freshness label. At the cutoff,
+    // the screen must not combine yesterday's budget date with today's clock.
+    var actualNowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
+    var actualNow by remember {
+        mutableStateOf(java.time.Instant.ofEpochMilli(actualNowMillis)
+            .atZone(java.time.ZoneId.systemDefault()).toLocalDateTime())
+    }
     // The cut-off hour decides which night is running, not the calendar: at 2 a.m. the night that
     // was driven is still the one on screen.
     var today by remember {
-        mutableStateOf(todayOverride ?: Dates.nightDate(state.settings.nightCutoffHour))
+        mutableStateOf(todayOverride ?: Dates.nightDateAt(state.settings.cutoffMinuteOfDay, actualNowMillis))
     }
     // When the figure on screen was worked out. The shade has carried a stamp since 9.0; the hero
     // now says the same thing, so a stale number is visible before it is acted on.
-    var computedAt by remember { mutableStateOf(LocalTime.now()) }
+    var computedAt by remember { mutableStateOf(actualNow.toLocalTime()) }
     // The target is a pure function of the document and the date, but it also reads the clock to
     // decide which bills are late. A refresh has to ask for it again rather than trust the value
     // this composition was built with.
@@ -168,26 +179,38 @@ fun BudgetApp(
         // A ticker alone is not enough: Android can freeze an app left in the background for hours,
         // so coming back to it re-reads the clock at once instead of waiting on the next minute.
         val lifecycle = LocalLifecycleOwner.current
-        DisposableEffect(lifecycle, state.settings.nightCutoffHour) {
+        DisposableEffect(lifecycle, state.settings.cutoffMinuteOfDay) {
             val observer = LifecycleEventObserver { _, event ->
                 if (event == Lifecycle.Event.ON_RESUME) {
-                    today = Dates.nightDate(state.settings.nightCutoffHour)
-                    computedAt = LocalTime.now()
+                    actualNowMillis = System.currentTimeMillis()
+                    actualNow = java.time.Instant.ofEpochMilli(actualNowMillis)
+                        .atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
+                    today = Dates.nightDateAt(state.settings.cutoffMinuteOfDay, actualNowMillis)
+                    computedAt = actualNow.toLocalTime()
                     refreshTick++
                 }
             }
             lifecycle.lifecycle.addObserver(observer)
             onDispose { lifecycle.lifecycle.removeObserver(observer) }
         }
-        LaunchedEffect(state.settings.nightCutoffHour) {
-            today = Dates.nightDate(state.settings.nightCutoffHour)
+        LaunchedEffect(state.settings.cutoffMinuteOfDay, state.items) {
+            actualNowMillis = System.currentTimeMillis()
+            actualNow = java.time.Instant.ofEpochMilli(actualNowMillis)
+                .atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
+            today = Dates.nightDateAt(state.settings.cutoffMinuteOfDay, actualNowMillis)
+            computedAt = actualNow.toLocalTime()
             while (true) {
-                delay(30_000)
-                val current = Dates.nightDate(state.settings.nightCutoffHour)
+                val boundary = TargetBoundaryAlarm.nextBoundaryAtMillis(state, actualNowMillis)
+                delay(minOf(30_000L, (boundary - actualNowMillis).coerceAtLeast(1L)))
+                actualNowMillis = System.currentTimeMillis()
+                actualNow = java.time.Instant.ofEpochMilli(actualNowMillis)
+                    .atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
+                val current = Dates.nightDateAt(state.settings.cutoffMinuteOfDay, actualNowMillis)
                 if (current != today) {
                     today = current
-                    computedAt = LocalTime.now()
                 }
+                computedAt = actualNow.toLocalTime()
+                refreshTick++
             }
         }
     }
@@ -196,7 +219,17 @@ fun BudgetApp(
         if (sharedImage != null) tab = Tab.COACH
     }
 
-    val target = remember(state, today, refreshTick) { TargetEngine.compute(state, today) }
+    val calculationMoment = if (todayOverride != null) {
+        LocalDateTime.of(todayOverride, nowOverride ?: computedAt)
+    } else actualNow
+    val target = remember(state, today, refreshTick, calculationMoment) {
+        TargetEngine.compute(
+            state = state,
+            today = today,
+            now = calculationMoment.toLocalTime(),
+            actualNow = calculationMoment,
+        )
+    }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     LaunchedEffect(saveError) {
@@ -211,10 +244,13 @@ fun BudgetApp(
     // The one manual way out of a figure that sat on screen across midnight: re-read the clock, work
     // the night out again, and make the shade and widget follow this screen.
     val refreshNight: () -> Unit = {
-        val night = todayOverride ?: Dates.nightDate(state.settings.nightCutoffHour)
+        actualNowMillis = System.currentTimeMillis()
+        actualNow = java.time.Instant.ofEpochMilli(actualNowMillis)
+            .atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
+        val night = todayOverride ?: Dates.nightDateAt(state.settings.cutoffMinuteOfDay, actualNowMillis)
         val moved = night != today
         today = night
-        computedAt = LocalTime.now()
+        computedAt = actualNow.toLocalTime()
         refreshTick++
         actions.refreshNight()
         message(
@@ -477,6 +513,7 @@ fun BudgetApp(
                         onUndo = undo,
                         onOpenBalances = { tab = Tab.BALANCES },
                         onRefreshNight = refreshNight,
+                        onOpenPlan = { tab = Tab.PLAN },
                         computedAt = computedAt,
                         recovery = recovery,
                         onRecover = onRecoverRecovery,
@@ -490,6 +527,8 @@ fun BudgetApp(
                             openShiftFromMount = false
                             closeOutDraftFromMount = null
                         },
+                        openStartShiftOnLaunch = openStartShiftOnLaunch,
+                        onStartShiftLaunchHandled = onStartShiftLaunchHandled,
                         openTipOnLaunch = openTipOnLaunch,
                         onTipLaunchHandled = onTipLaunchHandled,
                     )

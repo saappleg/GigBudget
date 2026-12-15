@@ -99,6 +99,7 @@ fun MountedScreen(
     // Stopping the clock is the moment the night's numbers exist, so the close-out opens here
     // instead of waiting for the driver to remember it later.
     var closingOut by remember { mutableStateOf(false) }
+    val taps = rememberTaps()
     LaunchedEffect(state.activeShiftStartedAt, state.activeBreakStartedAt, state.activeShiftEndAtMillis) {
         while (state.activeShiftStartedAt != null) {
             val current = System.currentTimeMillis()
@@ -278,7 +279,6 @@ private fun FigureBlock(
             }
         }
         Spacer(Modifier.height(14.dp))
-        val taps = rememberTaps()
         if (state.activeShiftStartedAt == null) {
             if (state.pendingShiftCloseOut) {
                 OutlinedButton(onClick = onEndShift, modifier = Modifier.fillMaxWidth()) {

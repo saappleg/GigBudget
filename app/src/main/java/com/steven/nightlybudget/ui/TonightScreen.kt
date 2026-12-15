@@ -945,7 +945,7 @@ private fun TargetHero(
                             lookingAhead && activeNightCovered -> "${Dates.short(today)} covered"
                             lookingAhead -> "Next target · ${Dates.short(night.targetDate)}"
                             total <= 0L -> "Nothing due · ${Dates.short(today)}"
-                            else -> "Tonight · ${Dates.short(today)}",
+                            else -> "Tonight · ${Dates.short(today)}"
                         },
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,

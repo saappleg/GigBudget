@@ -1,13 +1,16 @@
 package com.steven.nightlybudget.reminders
 
+import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import com.steven.nightlybudget.MainActivity
 import com.steven.nightlybudget.QuickEntryActivity
 import com.steven.nightlybudget.R
@@ -46,6 +49,13 @@ object LiveTonight {
 
     fun sync(context: Context, state: AppState) {
         if (!state.settings.liveNotificationEnabled || !state.settings.onboarded) {
+            cancel(context)
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
             cancel(context)
             return
         }

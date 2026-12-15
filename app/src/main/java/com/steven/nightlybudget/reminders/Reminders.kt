@@ -1,5 +1,6 @@
 package com.steven.nightlybudget.reminders
 
+import android.Manifest
 import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,11 +8,13 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.RemoteInput
+import androidx.core.content.ContextCompat
 import com.steven.nightlybudget.MainActivity
 import com.steven.nightlybudget.R
 import com.steven.nightlybudget.data.AppLog
@@ -244,6 +247,10 @@ object Reminders {
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .build()
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) return
         runCatching { NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification) }
             .onFailure { AppLog.record(context, "reminder", it) }
     }
@@ -346,6 +353,10 @@ object PaceAlert {
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .build()
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) return
         runCatching { NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification) }
     }
 }
@@ -439,6 +450,10 @@ object RolloverAlert {
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .build()
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) return
         runCatching { NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification) }
             .onFailure { AppLog.record(context, "new night", it) }
     }

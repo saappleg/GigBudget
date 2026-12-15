@@ -73,6 +73,7 @@ import com.steven.nightlybudget.domain.Dates
 import com.steven.nightlybudget.domain.Money
 import com.steven.nightlybudget.domain.PayoutTiming
 import com.steven.nightlybudget.domain.ProFeature
+import com.steven.nightlybudget.domain.ShiftSchedule
 import com.steven.nightlybudget.domain.ThemeMode
 import com.steven.nightlybudget.domain.Tier
 import com.steven.nightlybudget.reminders.Reminders
@@ -123,6 +124,11 @@ fun SettingsScreen(
     var folderPassphrase by remember { mutableStateOf(false) }
     var pickingShiftStart by remember { mutableStateOf(false) }
     var pickingShiftEnd by remember { mutableStateOf(false) }
+    var pickingCutoffTime by remember { mutableStateOf(false) }
+    var pendingShiftEndMinute by remember { mutableStateOf<Int?>(null) }
+    var confirmingShiftEndChange by remember { mutableStateOf(false) }
+    var confirmingPassedShiftEnd by remember { mutableStateOf(false) }
+    var shiftWindowError by remember { mutableStateOf<String?>(null) }
     val backupFolderSet = remember(refresh, folderPassphrase) { BackupFolder.isSetUp(context) }
 
     // One group open at a time. The screen used to draw every card at once, so finding the Gemini key
@@ -176,6 +182,23 @@ fun SettingsScreen(
         } else {
             settingAfterPermission = setting
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    fun requestShiftEndChange(minuteOfDay: Int) {
+        val minute = minuteOfDay.coerceIn(0, 1_439)
+        val length = (minute - state.settings.startMinuteOfDay + 1_440) % 1_440
+        if (length !in 60..720) {
+            shiftWindowError = "That end creates a shift shorter than 1 hour or longer than 12 hours. The saved time was left unchanged."
+            return
+        }
+        shiftWindowError = null
+        if (state.activeShiftStartedAt != null) {
+            pendingShiftEndMinute = minute
+            confirmingShiftEndChange = true
+        } else {
+            actions.setShiftEndTime(minute)
+            onMessage("Shift end saved · ${Dates.clockLabel(java.time.LocalTime.of(minute / 60, minute % 60))}")
         }
     }
 
@@ -509,9 +532,8 @@ fun SettingsScreen(
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
                     Text("Shift window", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "When you usually drive. Any time of day works — an early shift, a midday " +
-                            "one, or a shift that runs past midnight. The coach reads the target below " +
-                            "as an hourly floor from this window.",
+                        "The shift stops automatically at Ends. Day cut-off decides which budget night " +
+                            "receives earnings and bills. They can match or use separate times.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -539,47 +561,100 @@ fun SettingsScreen(
                     Spacer(Modifier.height(6.dp))
                     Text(
                         "${state.settings.shiftWindowLabel} · " +
-                            "${Coach.shiftHoursLabel(state.settings.shiftMinutes)} hours",
+                            "${Coach.shiftHoursLabel(state.settings.shiftWindowMinutes)} hours",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary,
                     )
+                    val shownEndAt = state.activeShiftEndAtMillis.takeIf {
+                        state.activeShiftStartedAt != null && it > 0L
+                    } ?: ShiftSchedule.nextEndAtMillis(System.currentTimeMillis(), state.settings)
+                    Text(
+                        (if (state.activeShiftStartedAt != null) "This shift ends " else "Next shift ends ") +
+                            settingsDateTime(shownEndAt),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    val windowMinutes = (state.settings.shiftEndMinuteOfDay - state.settings.startMinuteOfDay + 1_440) % 1_440
+                    if (windowMinutes !in 60..720) {
+                        Text(
+                            "Choose an end time 1 to 12 hours after the start time before starting a shift.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    shiftWindowError?.let { error ->
+                        Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    }
+                    val exactAlarmsAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+                        context.getSystemService(android.app.AlarmManager::class.java)?.canScheduleExactAlarms() == true
+                    if (!exactAlarmsAllowed) {
+                        Text(
+                            "Android may delay automatic stopping while this app is closed until exact alarms are allowed.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(onClick = {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(AndroidSettings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
+                                        .setData(android.net.Uri.parse("package:${context.packageName}")),
+                                )
+                            }.onFailure { onMessage("Open Android settings and allow alarms and reminders for Gig Budget.") }
+                        }) { Text("Allow exact alarms") }
+                    }
                     Spacer(Modifier.height(12.dp))
                     Text(
                         "Quick length",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    Text(
+                        "Choosing a length changes Ends. The new time is confirmed before it is saved.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     Spacer(Modifier.height(4.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(240, 300, 360, 420, 480, 600, 720).forEach { minutes ->
+                            val suggestedEnd = (state.settings.startMinuteOfDay + minutes) % 1_440
                             FilterChip(
                                 selected = state.settings.shiftMinutes == minutes,
-                                onClick = { actions.setShiftMinutes(minutes) },
+                                onClick = { requestShiftEndChange(suggestedEnd) },
                                 label = { Text("${Coach.shiftHoursLabel(minutes)} hr") },
                             )
                         }
                     }
                     Spacer(Modifier.height(12.dp))
-                    Text(
-                        "Day cut-off",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        (0..12).forEach { hour ->
-                            FilterChip(
-                                selected = state.settings.nightCutoffHour == hour,
-                                onClick = { actions.setCutoffHour(hour) },
-                                label = { Text(settingsClock(hour)) },
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Day cut-off", style = MaterialTheme.typography.labelMedium)
+                            Text(
+                                "Next budget night starts " + settingsDateTime(
+                                    ShiftSchedule.nextEndAtMillis(
+                                        System.currentTimeMillis(),
+                                        state.settings.copy(
+                                            shiftEndTimeMinuteOfDay = state.settings.cutoffMinuteOfDay,
+                                        ),
+                                    ),
+                                ) + ".",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                        OutlinedButton(
+                            onClick = { pickingCutoffTime = true },
+                            enabled = !state.settings.nightCutoffFollowsShiftEnd,
+                        ) { Text(Dates.clockLabel(state.settings.cutoffTime)) }
                     }
-                    Spacer(Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Use shift end as day cut-off", modifier = Modifier.weight(1f))
+                        Switch(
+                            checked = state.settings.nightCutoffFollowsShiftEnd,
+                            onCheckedChange = actions::setCutoffFollowsShiftEnd,
+                        )
+                    }
                     Text(
-                        "A shift logged before this hour counts under the previous day, so a 1 AM " +
-                            "finish stays on the shift it belongs to. Set midnight for a daytime " +
-                            "schedule.",
+                        "The cutoff assigns this night’s earnings. It does not stop the timer unless it matches Ends.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1568,7 +1643,8 @@ fun SettingsScreen(
         val initial = if (editingStart) {
             state.settings.shiftStartTime
         } else {
-            state.settings.shiftEndTime
+            pendingShiftEndMinute?.let { java.time.LocalTime.of(it / 60, it % 60) }
+                ?: state.settings.shiftEndTime
         }
         val picker = rememberTimePickerState(
             initialHour = initial.hour,
@@ -1578,6 +1654,9 @@ fun SettingsScreen(
             onDismissRequest = {
                 pickingShiftStart = false
                 pickingShiftEnd = false
+                if (pendingShiftEndMinute != null && !confirmingPassedShiftEnd) {
+                    pendingShiftEndMinute = null
+                }
             },
             title = { Text(if (editingStart) "Shift starts" else "Shift ends") },
             text = {
@@ -1586,11 +1665,9 @@ fun SettingsScreen(
                     Spacer(Modifier.height(8.dp))
                     Text(
                         if (editingStart) {
-                            "Any time of day. The length stays where it is, so the end moves " +
-                                "with the new start."
+                            "Any time of day. The saved end stays fixed; choose a start that leaves a 1 to 12 hour window."
                         } else {
-                            "An end earlier than the start means the next morning, so 10:00 PM " +
-                                "to 2:00 AM is four hours."
+                            "An end earlier than the start means the next morning. The next actual date is shown in Settings."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1601,13 +1678,23 @@ fun SettingsScreen(
                 TextButton(
                     onClick = {
                         val minute = picker.hour * 60 + picker.minute
+                        val candidateStart = if (editingStart) minute else state.settings.startMinuteOfDay
+                        val candidateEnd = if (editingStart) state.settings.shiftEndMinuteOfDay else minute
+                        val candidateLength = (candidateEnd - candidateStart + 1_440) % 1_440
+                        if (candidateLength !in 60..720) {
+                            shiftWindowError = "That time creates a shift shorter than 1 hour or longer than 12 hours. The saved time was left unchanged."
+                            return@TextButton
+                        }
                         if (editingStart) {
                             actions.setShiftStartTime(minute)
                         } else {
-                            actions.setShiftEndTime(minute)
+                            requestShiftEndChange(minute)
                         }
                         pickingShiftStart = false
                         pickingShiftEnd = false
+                        if (pendingShiftEndMinute != null && !confirmingPassedShiftEnd) {
+                            pendingShiftEndMinute = null
+                        }
                     },
                 ) { Text("Set time") }
             },
@@ -1621,6 +1708,125 @@ fun SettingsScreen(
             },
         )
     }
+
+    if (pickingCutoffTime) {
+        val picker = rememberTimePickerState(
+            initialHour = state.settings.cutoffTime.hour,
+            initialMinute = state.settings.cutoffTime.minute,
+        )
+        AlertDialog(
+            onDismissRequest = { pickingCutoffTime = false },
+            title = { Text("Budget day changes") },
+            text = { TimePicker(state = picker) },
+            confirmButton = {
+                TextButton(onClick = {
+                    actions.setCutoffTime(picker.hour * 60 + picker.minute)
+                    pickingCutoffTime = false
+                }) { Text("Set time") }
+            },
+            dismissButton = { TextButton(onClick = { pickingCutoffTime = false }) { Text("Cancel") } },
+        )
+    }
+
+    val pendingEnd = pendingShiftEndMinute
+    if (confirmingShiftEndChange && pendingEnd != null) {
+        val currentDeadline = state.activeShiftEndAtMillis
+        val proposedDeadline = state.activeShiftStartedAt?.let { startedAt ->
+            ShiftSchedule.editedEndForCurrentWindowAtMillis(
+                startedAtMillis = startedAt,
+                currentEndAtMillis = currentDeadline,
+                settings = state.settings,
+                newEndMinuteOfDay = pendingEnd,
+            )
+        }
+        AlertDialog(
+            onDismissRequest = {
+                confirmingShiftEndChange = false
+                pendingShiftEndMinute = null
+            },
+            title = { Text("A shift is running") },
+            text = {
+                Text(
+                    "This shift is set to end ${settingsDateTime(currentDeadline)}. The selected " +
+                        "end would be ${proposedDeadline?.let(::settingsDateTime) ?: "unavailable"}. " +
+                        "Choose whether to apply it to this shift or save it for future shifts.",
+                )
+            },
+            confirmButton = {
+                Column(horizontalAlignment = Alignment.End) {
+                    TextButton(onClick = {
+                        actions.setShiftEndTime(pendingEnd)
+                        confirmingShiftEndChange = false
+                        pendingShiftEndMinute = null
+                        onMessage("End time saved for future shifts")
+                    }) { Text("Future shifts only") }
+                    TextButton(onClick = {
+                        val deadline = proposedDeadline
+                        if (deadline == null || deadline <= System.currentTimeMillis()) {
+                            confirmingShiftEndChange = false
+                            confirmingPassedShiftEnd = true
+                        } else if (actions.applyShiftEndToActiveShift(pendingEnd)) {
+                            confirmingShiftEndChange = false
+                            pendingShiftEndMinute = null
+                            onMessage("This shift will end ${settingsDateTime(deadline)}")
+                        } else {
+                            shiftWindowError = "Could not apply that end time. Check storage and try again."
+                            confirmingShiftEndChange = false
+                        }
+                    }) { Text("Apply to current shift") }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    confirmingShiftEndChange = false
+                    pendingShiftEndMinute = null
+                }) { Text("Cancel") }
+            },
+        )
+    }
+
+    if (confirmingPassedShiftEnd && pendingEnd != null) {
+        val proposedDeadline = state.activeShiftStartedAt?.let { startedAt ->
+            ShiftSchedule.editedEndForCurrentWindowAtMillis(
+                startedAtMillis = startedAt,
+                currentEndAtMillis = state.activeShiftEndAtMillis,
+                settings = state.settings,
+                newEndMinuteOfDay = pendingEnd,
+            )
+        }
+        AlertDialog(
+            onDismissRequest = { confirmingPassedShiftEnd = false },
+            title = { Text("That time has passed") },
+            text = {
+                Text(
+                    "The selected end ${proposedDeadline?.let(::settingsDateTime) ?: ""} is already " +
+                        "past for this shift. Close the shift now or edit the end time. It will not " +
+                        "be moved to tomorrow automatically.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    actions.setShiftEndTime(pendingEnd)
+                    actions.stopShift()
+                    confirmingPassedShiftEnd = false
+                    pendingShiftEndMinute = null
+                    onMessage("Shift closed now · finish logging the night")
+                }) { Text("Close shift now") }
+            },
+            dismissButton = {
+                Column(horizontalAlignment = Alignment.End) {
+                    TextButton(onClick = {
+                        confirmingPassedShiftEnd = false
+                        pickingShiftEnd = true
+                    }) { Text("Edit time") }
+                    TextButton(onClick = {
+                        confirmingPassedShiftEnd = false
+                        pendingShiftEndMinute = null
+                    }) { Text("Cancel") }
+                }
+            },
+        )
+    }
 }
 
 private fun settingsClock(hour: Int): String = when {
@@ -1628,6 +1834,12 @@ private fun settingsClock(hour: Int): String = when {
     hour < 12 -> "${hour}a"
     hour == 12 -> "12p"
     else -> "${hour - 12}p"
+}
+
+private fun settingsDateTime(epochMillis: Long): String {
+    val local = java.time.Instant.ofEpochMilli(epochMillis)
+        .atZone(java.time.ZoneId.systemDefault())
+    return "${Dates.short(local.toLocalDate())} at ${Dates.clockLabel(local.toLocalTime())}"
 }
 
 /**

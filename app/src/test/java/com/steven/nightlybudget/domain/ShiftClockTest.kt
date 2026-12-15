@@ -49,6 +49,22 @@ class ShiftClockTest {
     }
 
     @Test
+    fun `the selected end caps work time and removes only the break before it`() {
+        val end = start + 5 * 60 * minute
+        val state = stateAt(start, banked = 30 * minute).copy(activeShiftEndAtMillis = end)
+
+        assertEquals(270L, ShiftClock.workingMinutes(state, end + 90 * minute))
+    }
+
+    @Test
+    fun `a break still running at the deadline is counted only until the deadline`() {
+        val end = start + 5 * 60 * minute
+        val state = stateAt(start, breakStartedAt = end - 20 * minute).copy(activeShiftEndAtMillis = end)
+
+        assertEquals(280L, ShiftClock.workingMinutes(state, end + 90 * minute))
+    }
+
+    @Test
     fun `durations read the way the timer prints them`() {
         assertEquals("0m", ShiftClock.short(0))
         assertEquals("25m", ShiftClock.short(25))

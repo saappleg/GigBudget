@@ -251,9 +251,14 @@ class BudgetWidgetReceiver : AppWidgetProvider() {
                 // The widget follows the same cut-off the screen does, so it cannot call a new night
                 // tonight while the app still shows the one that is running.
                 val state = BudgetStore.load(context)
+                val nowMillis = System.currentTimeMillis()
+                val actualNow = java.time.Instant.ofEpochMilli(nowMillis)
+                    .atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
                 val target = TargetEngine.compute(
                     state,
-                    Dates.nightDate(state.settings.nightCutoffHour),
+                    Dates.nightDateAt(state.settings.cutoffMinuteOfDay, nowMillis),
+                    actualNow.toLocalTime(),
+                    actualNow,
                 )
                 ids.forEach { id ->
                     val options = manager.getAppWidgetOptions(id)

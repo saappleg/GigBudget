@@ -3,6 +3,7 @@ package com.steven.nightlybudget.widget
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.steven.nightlybudget.MainActivity
 import com.steven.nightlybudget.data.BudgetRepository
 import com.steven.nightlybudget.data.WidgetLog
 
@@ -23,7 +24,11 @@ class WidgetActionReceiver : BroadcastReceiver() {
             if (repository.state.value.activeShiftStartedAt != null) {
                 repository.stopShift()
             } else {
-                repository.startShift()
+                context.startActivity(
+                    Intent(context, MainActivity::class.java)
+                        .putExtra(MainActivity.EXTRA_START_SHIFT, true)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                )
             }
         } catch (error: Exception) {
             WidgetLog.failed(context, error)

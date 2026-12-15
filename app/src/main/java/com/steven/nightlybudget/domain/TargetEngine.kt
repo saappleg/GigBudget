@@ -163,14 +163,18 @@ object TargetEngine {
     const val SOON_DAYS = 7
 
     /**
-     * [now] is the clock the due times are read against. A bill due at 9:30 PM is late after 9:30 PM,
-     * not from midnight, and that is the same rule [BudgetItem.lateSince] uses on the item card.
+     * [today] is the active budget date. [actualNow] is the actual local wall-clock moment used for
+     * bill deadlines, so a previous budget date is never paired with a post-midnight clock time.
+     * The default stays date-controlled for deterministic domain callers; live callers pass the
+     * moment they already used to resolve their budget date.
      */
     fun compute(
         state: AppState,
         today: LocalDate = LocalDate.now(),
         now: LocalTime = LocalTime.now(),
-    ): TargetResult = computeInternal(state, today, withCarry = true, now = now)
+        /** Actual wall-clock moment, distinct from [today] when the cutoff keeps last night's plan open. */
+        actualNow: java.time.LocalDateTime = java.time.LocalDateTime.of(today, now),
+    ): TargetResult = computeInternal(state, today, withCarry = true, now = now, actualNow = actualNow)
 
     /**
      * Computes the next target after an earlier night has already consumed its allocated share of
@@ -182,11 +186,13 @@ object TargetEngine {
         today: LocalDate,
         availableCents: Long,
         now: LocalTime = LocalTime.now(),
+        actualNow: java.time.LocalDateTime = java.time.LocalDateTime.of(today, now),
     ): TargetResult = computeInternal(
         state,
         today,
         withCarry = true,
         now = now,
+        actualNow = actualNow,
         startingAvailableCents = availableCents.coerceAtLeast(0L),
     )
 
@@ -195,6 +201,7 @@ object TargetEngine {
         today: LocalDate,
         withCarry: Boolean,
         now: LocalTime,
+        actualNow: java.time.LocalDateTime = java.time.LocalDateTime.of(today, now),
         startingAvailableCents: Long? = null,
     ): TargetResult {
         val drivingDays = state.settings.drivingDays
@@ -376,11 +383,14 @@ object TargetEngine {
             // A due time makes that moment exact: a bill due tonight at 9:30 PM is not past due at
             // nine in the morning, so it is not caught up before its own time. A bill with just a
             // date keeps its whole day, which is how every bill behaved before times existed.
+            // The budget date can still be Sunday at 1 a.m. Monday. Compare a bill with the real
+            // local moment so an overdue Sunday payment cannot become current again at midnight.
             val late = when {
-                payBy.isBefore(today) -> true
-                payBy.isAfter(today) -> false
-                // "Any time" is the whole day, so it stays on time until midnight.
-                else -> item.dueClock?.let { !now.isBefore(it) } ?: false
+                actualNow.toLocalDate().isAfter(payBy) -> true
+                actualNow.toLocalDate().isBefore(payBy) -> false
+                item.dueClock != null -> actualNow.toLocalTime().isAfter(item.dueClock)
+                // Date-only bills stay current for their full calendar day.
+                else -> false
             }
             val nights = Schedule.nightsBetween(state, firstNight, if (late) windowEnd.plusDays(1) else payBy)
 

@@ -75,6 +75,7 @@ class MainActivity : ComponentActivity() {
      */
     private var sharedImage by mutableStateOf<Uri?>(null)
     private var logShiftRequested by mutableStateOf(false)
+    private var startShiftRequested by mutableStateOf(false)
     private var logTipRequested by mutableStateOf(false)
     private var logFareRequested by mutableStateOf(false)
     /** Which platform the card's button asked for, so the pad opens already on it. */
@@ -101,7 +102,9 @@ class MainActivity : ComponentActivity() {
         }
 
         AppLog.install(this)
-        val startup = runCatching { BudgetStore.load(this) }.getOrDefault(Blank.state())
+        val repository = BudgetRepository.get(this)
+        repository.reconcileExpiredShift()
+        val startup = runCatching { repository.state.value }.getOrDefault(Blank.state())
         // A document that could not be read leaves an empty week; the copy that was kept is offered
         // on the first screen instead of waiting to be found in Settings.
         val recoveryOffer = runCatching { BudgetStore.recoveryCandidate(this) }.getOrNull()
@@ -121,7 +124,7 @@ class MainActivity : ComponentActivity() {
         Reminders.syncRollover(
             this,
             startup.settings.remindersEnabled,
-            startup.settings.nightCutoffHour,
+            startup.settings.cutoffMinuteOfDay,
         )
         // The launcher does not reliably ask for a redraw, so opening the app refreshes the widget.
         WidgetUpdater.request(this)
@@ -227,6 +230,8 @@ class MainActivity : ComponentActivity() {
                         onSaveErrorShown = viewModel::clearSaveError,
                         openShiftOnLaunch = logShiftRequested,
                         onShiftLaunchHandled = { logShiftRequested = false },
+                        openStartShiftOnLaunch = startShiftRequested,
+                        onStartShiftLaunchHandled = { startShiftRequested = false },
                         openTipOnLaunch = logTipRequested,
                         onTipLaunchHandled = { logTipRequested = false },
                         openFareOnLaunch = logFareRequested,
@@ -262,7 +267,9 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         Thread {
             runCatching {
-                LiveTonight.sync(this, BudgetStore.load(this))
+                val repository = BudgetRepository.get(this)
+                repository.reconcileExpiredShift()
+                LiveTonight.sync(this, repository.state.value)
             }.onFailure { AppLog.record(this, "live notification", it) }
         }.start()
     }
@@ -277,6 +284,7 @@ class MainActivity : ComponentActivity() {
     private fun readIntent(intent: Intent?) {
         sharedImage = intent.sharedImage()
         logShiftRequested = intent?.getBooleanExtra(EXTRA_LOG_SHIFT, false) == true
+        startShiftRequested = intent?.getBooleanExtra(EXTRA_START_SHIFT, false) == true
         logTipRequested = intent?.getBooleanExtra(EXTRA_LOG_TIP, false) == true
         farePlatformRequested = intent?.getStringExtra(EXTRA_FARE_PLATFORM)
             ?.let { name -> runCatching { Account.valueOf(name) }.getOrNull() }
@@ -298,7 +306,7 @@ class MainActivity : ComponentActivity() {
             if (repository.state.value.activeShiftStartedAt != null) {
                 repository.stopShift()
             } else {
-                repository.startShift()
+                startShiftRequested = true
             }
         }.onFailure { AppLog.record(this, "shortcut", it) }
     }
@@ -321,6 +329,9 @@ class MainActivity : ComponentActivity() {
     companion object {
         /** Notification actions use this to ask the app to open the log-shift dialog. */
         const val EXTRA_LOG_SHIFT = "com.steven.nightlybudget.LOG_SHIFT"
+
+        /** A widget or shortcut asks the screen to confirm the configured end before starting. */
+        const val EXTRA_START_SHIFT = "com.steven.nightlybudget.START_SHIFT"
 
         /** The ongoing notification's Tip action asks the app to open the tip pad. */
         const val EXTRA_LOG_TIP = "com.steven.nightlybudget.LOG_TIP"

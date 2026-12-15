@@ -15,6 +15,8 @@ import com.steven.nightlybudget.BuildConfig
 import com.steven.nightlybudget.domain.AppState
 import com.steven.nightlybudget.reminders.LiveTonight
 import com.steven.nightlybudget.reminders.Reminders
+import com.steven.nightlybudget.reminders.ShiftEndAlarm
+import com.steven.nightlybudget.reminders.TargetBoundaryAlarm
 import com.steven.nightlybudget.reminders.TonightTileService
 import com.steven.nightlybudget.widget.BudgetWidgetReceiver
 import com.steven.nightlybudget.widget.WidgetUpdater
@@ -62,7 +64,9 @@ object SelfCheck {
             LiveTonight.sync(context, state)
             Reminders.sync(context, state.settings.remindersEnabled, state.settings.startMinuteOfDay)
             Reminders.syncPace(context, state.settings.paceAlertEnabled, state.settings.paceAlertHour)
-            Reminders.syncRollover(context, state.settings.remindersEnabled, state.settings.nightCutoffHour)
+            Reminders.syncRollover(context, state.settings.remindersEnabled, state.settings.cutoffMinuteOfDay)
+            ShiftEndAlarm.sync(context, state)
+            TargetBoundaryAlarm.sync(context, state)
             TonightTileService.refresh(context)
             BudgetStore.snapshot(context, state, "health-repair")
         }.onFailure { AppLog.record(context, "health repair", it) }

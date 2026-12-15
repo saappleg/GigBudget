@@ -1,5 +1,6 @@
 package com.steven.nightlybudget.reminders
 
+import android.Manifest
 import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,11 +8,13 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.RemoteInput
+import androidx.core.content.ContextCompat
 import com.steven.nightlybudget.MainActivity
 import com.steven.nightlybudget.R
 import com.steven.nightlybudget.data.AppLog
@@ -119,12 +122,14 @@ object Reminders {
     /** The epoch time this reminder next fires at, shared with the mid-shift alert. */
     fun nextTriggerAt(hour: Int): Long = nextTriggerMillis(hour.coerceIn(0, 23) * 60)
 
+    fun nextTriggerAtMinute(minuteOfDay: Int): Long = nextTriggerMillis(minuteOfDay.coerceIn(0, 1_439))
+
     /** One scheduler for every alert, so callers never have to know how many alarms there are. */
     fun syncPace(context: Context, enabled: Boolean, hour: Int) = PaceAlert.sync(context, enabled, hour)
 
     /** The cut-off alarm, which starts the new night in the shade and the widget. */
-    fun syncRollover(context: Context, enabled: Boolean, hour: Int) =
-        RolloverAlert.sync(context, enabled, hour)
+    fun syncRollover(context: Context, enabled: Boolean, minuteOfDay: Int) =
+        RolloverAlert.sync(context, enabled, minuteOfDay)
 
     /** Removes the evening reminder from the shade, after its own "Skip tonight" action. */
     fun dismiss(context: Context) {
@@ -150,8 +155,11 @@ object Reminders {
         val state = BudgetStore.load(context)
         if (!state.settings.remindersEnabled) return
 
-        val today = Dates.nightDate(state.settings.nightCutoffHour)
-        val target = TargetEngine.compute(state, today)
+        val nowMillis = System.currentTimeMillis()
+        val actualNow = java.time.Instant.ofEpochMilli(nowMillis)
+            .atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
+        val today = Dates.nightDateAt(state.settings.cutoffMinuteOfDay, nowMillis)
+        val target = TargetEngine.compute(state, today, actualNow.toLocalTime(), actualNow)
         val week = target.weekSummary
         // The reminder is about the night ahead. That is tonight when tonight is a driving night,
         // and the next planned night otherwise; calling tomorrow "Tonight" was wrong every rest day.
@@ -239,6 +247,10 @@ object Reminders {
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .build()
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) return
         runCatching { NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification) }
             .onFailure { AppLog.record(context, "reminder", it) }
     }
@@ -252,7 +264,7 @@ object PaceAlert {
     private const val REQUEST_CODE = 1002
     private const val NOTIFICATION_ID = 43
 
-    fun sync(context: Context, enabled: Boolean, hour: Int) {
+    fun sync(context: Context, enabled: Boolean, minuteOfDay: Int) {
         Reminders.ensureChannel(context)
         val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return
         val pending = pendingIntent(context)
@@ -260,7 +272,7 @@ object PaceAlert {
             alarmManager.cancel(pending)
             return
         }
-        Reminders.schedule(context, Reminders.nextTriggerAt(hour), pending)
+        Reminders.schedule(context, Reminders.nextTriggerAtMinute(minuteOfDay), pending)
     }
 
     private fun pendingIntent(context: Context): PendingIntent {
@@ -282,7 +294,7 @@ object PaceAlert {
         val state = BudgetStore.load(context)
         if (!state.settings.paceAlertEnabled) return
 
-        val today = Dates.nightDate(state.settings.nightCutoffHour)
+        val today = Dates.nightDateAt(state.settings.cutoffMinuteOfDay)
         // The same two figures the Tonight screen's pace card uses, so the warning cannot contradict
         // the card: the night's target, and how much of it the money on hand already covers.
         val number = Tonight.of(state, today)
@@ -312,6 +324,7 @@ object PaceAlert {
                 now = LocalTime.now(),
                 earlyHourCutoff = state.settings.nightCutoffHour,
                 startMinuteOfDay = state.settings.startMinuteOfDay,
+                earlyCutoffMinuteOfDay = state.settings.cutoffMinuteOfDay,
             )
         }
         if (pace.stage != PaceStage.DURING || pace.onPace) return
@@ -340,6 +353,10 @@ object PaceAlert {
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .build()
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) return
         runCatching { NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification) }
     }
 }
@@ -391,8 +408,11 @@ object RolloverAlert {
         val state = BudgetStore.load(context)
         if (!state.settings.remindersEnabled) return
         ensureChannel(context)
-        val night = Dates.nightDate(state.settings.nightCutoffHour)
-        val target = TargetEngine.compute(state, night)
+        val nowMillis = System.currentTimeMillis()
+        val actualNow = java.time.Instant.ofEpochMilli(nowMillis)
+            .atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
+        val night = Dates.nightDateAt(state.settings.cutoffMinuteOfDay, nowMillis)
+        val target = TargetEngine.compute(state, night, actualNow.toLocalTime(), actualNow)
         val plan = target.week.firstOrNull { it.date == night } ?: return
         if (!plan.isNight) return
         val remaining = (plan.totalCents - plan.coveredCents).coerceAtLeast(0L)
@@ -430,6 +450,10 @@ object RolloverAlert {
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .build()
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) return
         runCatching { NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification) }
             .onFailure { AppLog.record(context, "new night", it) }
     }
@@ -447,7 +471,7 @@ class RolloverReceiver : BroadcastReceiver() {
             val state = BudgetStore.load(context)
             LiveTonight.sync(context, state)
             WidgetUpdater.request(context)
-            Reminders.syncRollover(context, state.settings.remindersEnabled, state.settings.nightCutoffHour)
+            Reminders.syncRollover(context, state.settings.remindersEnabled, state.settings.cutoffMinuteOfDay)
         }.onFailure { AppLog.record(context, "new night", it) }
     }
 
@@ -500,7 +524,7 @@ class ReminderReceiver : BroadcastReceiver() {
                 ACTION_SKIP_TONIGHT -> {
                     val state = BudgetStore.load(context)
                     BudgetRepository.get(context)
-                        .setSkipped(Dates.nightDate(state.settings.nightCutoffHour), true)
+                        .setSkipped(Dates.nightDateAt(state.settings.cutoffMinuteOfDay), true)
                     Reminders.dismiss(context)
                 }
                 // Android 14 lets an ongoing card be swiped away. The document decides whether the
@@ -541,7 +565,7 @@ class ReminderReceiver : BroadcastReceiver() {
         }
         val repository = BudgetRepository.get(context)
         repository.quickLog(platform, entry.fareCents, entry.tipCents)
-        val today = Dates.key(Dates.nightDate(repository.state.value.settings.nightCutoffHour))
+        val today = Dates.key(Dates.nightDateAt(repository.state.value.settings.cutoffMinuteOfDay))
         val tonight = repository.state.value.shifts.filter { it.date == today }
         val total = tonight.sumOf { it.earningsCents }
         val tips = tonight.sumOf { it.tipsCents }
@@ -578,18 +602,29 @@ class ReminderBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         val action = intent?.action ?: return
         if (action !in RESTORED) return
+        val repository = runCatching { BudgetRepository.get(context) }
+            .onFailure { AppLog.record(context, "restore after $action", it) }
+            .getOrNull()
+        repository?.let {
+            runCatching { it.reloadFromDisk() }
+                .onFailure { error -> AppLog.record(context, "reload after $action", error) }
+            runCatching { it.reconcileExpiredShift() }
+                .onFailure { error -> AppLog.record(context, "restore shift end after $action", error) }
+        }
         val state = runCatching { BudgetStore.load(context) }
             .onFailure { AppLog.record(context, "restore after $action", it) }
             .getOrNull() ?: return
         // Each surface is rebuilt on its own: one that cannot (a launcher that refuses a redraw,
         // say) must not stop the others, and above all must not stop the alarms being re-armed.
         runCatching {
+            ShiftEndAlarm.sync(context, state)
+            TargetBoundaryAlarm.sync(context, state)
             Reminders.sync(context, state.settings.remindersEnabled, state.settings.startMinuteOfDay)
             Reminders.syncPace(context, state.settings.paceAlertEnabled, state.settings.paceAlertHour)
             Reminders.syncRollover(
                 context,
                 state.settings.remindersEnabled,
-                state.settings.nightCutoffHour,
+                state.settings.cutoffMinuteOfDay,
             )
         }.onFailure { AppLog.record(context, "restore after $action", it) }
         runCatching { LiveTonight.sync(context, state) }

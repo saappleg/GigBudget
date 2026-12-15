@@ -84,11 +84,17 @@ class ShiftLengthTest {
     }
 
     @Test
-    fun `starting a shift with nothing chosen takes the plan's length`() {
+    fun `starting a shift with nothing chosen resolves the configured clock end`() {
         val repo = BudgetRepository(RuntimeEnvironment.getApplication())
 
         repo.startShift()
 
-        assertEquals(repo.state.value.settings.shiftMinutes, repo.state.value.activeShiftMinutes)
+        val startedAt = requireNotNull(repo.state.value.activeShiftStartedAt)
+        val expectedEnd = ShiftSchedule.nextEndAtMillis(startedAt, repo.state.value.settings)
+        assertEquals(expectedEnd, repo.state.value.activeShiftEndAtMillis)
+        assertEquals(
+            ShiftSchedule.minutesUntilEnd(startedAt, expectedEnd),
+            repo.state.value.activeShiftMinutes,
+        )
     }
 }

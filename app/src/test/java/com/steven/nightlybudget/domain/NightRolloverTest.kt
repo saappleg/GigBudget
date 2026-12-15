@@ -96,6 +96,7 @@ class NightRolloverTest {
         assertEquals(0L, TargetEngine.compute(running, tuesday).nextShift!!.rolledCents)
         val ended = NightRollover.record(running, running.copy(
             activeShiftStartedAt = null, lastShiftMinutes = 60, lastShiftStartedAtMillis = startedAt,
+            pendingShiftCloseOut = true,
         ), tuesday.atTime(6, 0))
         assertTrue(ended.shifts.isEmpty())
         assertEquals(15_000L, TargetEngine.compute(ended, tuesday).nextShift!!.rolledCents)

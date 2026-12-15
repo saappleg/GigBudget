@@ -39,6 +39,8 @@ class BudgetViewModel(private val repository: BudgetRepository) : ViewModel(), A
     override fun setAllowances(gasCents: Long, foodCents: Long) = repository.setAllowances(gasCents, foodCents)
 
     override fun setCutoffHour(hour: Int) = repository.setCutoffHour(hour)
+    override fun setCutoffTime(minuteOfDay: Int) = repository.setCutoffTime(minuteOfDay)
+    override fun setCutoffFollowsShiftEnd(follows: Boolean) = repository.setCutoffFollowsShiftEnd(follows)
 
     override fun setThemeMode(mode: ThemeMode) = repository.setThemeMode(mode)
 
@@ -51,6 +53,9 @@ class BudgetViewModel(private val repository: BudgetRepository) : ViewModel(), A
     override fun setShiftStartTime(minuteOfDay: Int) = repository.setShiftStartTime(minuteOfDay)
 
     override fun setShiftEndTime(minuteOfDay: Int) = repository.setShiftEndTime(minuteOfDay)
+
+    override fun applyShiftEndToActiveShift(minuteOfDay: Int) =
+        repository.applyShiftEndToActiveShift(minuteOfDay)
 
     override fun toggleDrivingDay(day: DayOfWeek) = repository.toggleDrivingDay(day)
 

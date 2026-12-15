@@ -2,6 +2,8 @@ package com.steven.nightlybudget.data
 
 import android.content.Context
 import com.steven.nightlybudget.reminders.Reminders
+import com.steven.nightlybudget.reminders.ShiftEndAlarm
+import com.steven.nightlybudget.reminders.TargetBoundaryAlarm
 import com.steven.nightlybudget.reminders.TonightTileService
 import com.steven.nightlybudget.widget.WidgetUpdater
 import com.steven.nightlybudget.domain.MoneyActivity
@@ -33,6 +35,8 @@ import com.steven.nightlybudget.domain.SetAside
 import com.steven.nightlybudget.domain.Repeat
 import com.steven.nightlybudget.domain.Shift
 import com.steven.nightlybudget.domain.ShiftClock
+import com.steven.nightlybudget.domain.ShiftSchedule
+import com.steven.nightlybudget.domain.ShiftProjection
 import com.steven.nightlybudget.domain.ThemeMode
 import com.steven.nightlybudget.domain.Tier
 import com.steven.nightlybudget.domain.Shifts
@@ -52,6 +56,48 @@ class BudgetRepository internal constructor(private val context: Context) {
     private val _saveError = MutableStateFlow<String?>(null)
     val saveError: StateFlow<String?> = _saveError.asStateFlow()
     fun clearSaveError() { _saveError.value = null }
+
+    init {
+        migrateActiveShiftClock()
+        reconcileExpiredShift()
+        com.steven.nightlybudget.reminders.ShiftEndAlarm.sync(context, _state.value)
+        TargetBoundaryAlarm.sync(context, _state.value)
+    }
+
+    /** An alarm can be delayed by Android or lost during a force-stop; reconcile from disk on open. */
+    fun reconcileExpiredShift(): Boolean {
+        val state = _state.value
+        val deadline = state.activeShiftEndAtMillis
+        if (state.activeShiftStartedAt != null && deadline > 0L && System.currentTimeMillis() >= deadline) {
+            stopShift(state.activeShiftSessionId, deadline)
+            return true
+        }
+        com.steven.nightlybudget.reminders.ShiftEndAlarm.sync(context, state)
+        TargetBoundaryAlarm.sync(context, state)
+        return false
+    }
+
+    /** Reload the saved document before rebuilding system surfaces after a clock or boot event. */
+    fun reloadFromDisk(): AppState {
+        _state.value = SetAside.fit(BudgetStore.load(context))
+        migrateActiveShiftClock()
+        return _state.value
+    }
+
+    /** Older builds saved only a duration. Preserve that timer's original end on its first upgrade. */
+    private fun migrateActiveShiftClock() {
+        val state = _state.value
+        val startedAt = state.activeShiftStartedAt ?: return
+        if (state.activeShiftEndAtMillis > 0L && !state.activeShiftSessionId.isNullOrBlank()) return
+        val duration = (state.activeShiftMinutes.takeIf { it > 0 } ?: state.settings.shiftMinutes)
+            .coerceIn(1, 1_440)
+        val migrated = state.copy(
+            activeShiftSessionId = state.activeShiftSessionId ?: UUID.randomUUID().toString(),
+            activeShiftEndAtMillis = state.activeShiftEndAtMillis.takeIf { it > 0L }
+                ?: startedAt + duration * 60_000L,
+        )
+        if (BudgetStore.save(context, migrated)) _state.value = migrated
+    }
 
     /**
      * The one-step undo behind the money moves. Marking a bill paid, landing a payout, reconciling
@@ -87,6 +133,8 @@ class BudgetRepository internal constructor(private val context: Context) {
         /** Set when the movement belongs to one bill, so that bill can show its own history. */
         itemId: String? = null,
         recordActivityWithoutBalanceChanges: Boolean = false,
+        /** Shared instant for the timer start and the budget-night snapshot. */
+        atMillis: Long? = null,
         transform: (AppState) -> AppState,
     ) {
         // Anything else that writes makes the last money move no longer the last thing that happened.
@@ -96,7 +144,10 @@ class BudgetRepository internal constructor(private val context: Context) {
         // funded by money that is gone and the week comes up short. Every write goes through here,
         // so a withdrawal, a spend the app did not see and a balance typed down all trim in one
         // place.
-        val transformed = NightRollover.record(previous, transform(previous))
+        val nowMillis = atMillis ?: System.currentTimeMillis()
+        val at = java.time.Instant.ofEpochMilli(nowMillis)
+            .atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
+        val transformed = NightRollover.record(previous, transform(previous), at, nowMillis)
         var next = SetAside.fit(transformed)
         if (next == previous) return
         val changes = Account.entries.associateWith { next.balance(it) - previous.balance(it) }
@@ -139,6 +190,8 @@ class BudgetRepository internal constructor(private val context: Context) {
         }
         _saveError.value = null
         _state.value = next
+        ShiftEndAlarm.sync(context, next)
+        TargetBoundaryAlarm.sync(context, next)
         // A trim is a change to the plan even though no balance moved, so it is put back with the
         // same one-step undo as a mis-tapped payment.
         if (trimmed.isNotEmpty()) rememberMoneyMove("Set-aside trimmed to the money on hand", previous)
@@ -163,11 +216,11 @@ class BudgetRepository internal constructor(private val context: Context) {
             )
         }
         if (next.settings.remindersEnabled != previous.settings.remindersEnabled ||
-            next.settings.nightCutoffHour != previous.settings.nightCutoffHour) {
+            next.settings.cutoffMinuteOfDay != previous.settings.cutoffMinuteOfDay) {
             Reminders.syncRollover(
                 context,
                 next.settings.remindersEnabled,
-                next.settings.nightCutoffHour,
+                next.settings.cutoffMinuteOfDay,
             )
         }
     }
@@ -179,7 +232,7 @@ class BudgetRepository internal constructor(private val context: Context) {
      */
     fun refreshNight() {
         val state = _state.value
-        val night = Dates.nightDate(state.settings.nightCutoffHour)
+        val night = Dates.nightDateAt(state.settings.cutoffMinuteOfDay)
         // A manual refresh is rare enough to belong in the problem log: a repeat of a stale figure
         // can then be read off the phone instead of guessed at.
         AppLog.record(
@@ -367,8 +420,24 @@ class BudgetRepository internal constructor(private val context: Context) {
         )
     }
 
-    fun setCutoffHour(hour: Int) = update { state ->
-        state.copy(settings = state.settings.copy(nightCutoffHour = hour.coerceIn(0, 12)))
+    fun setCutoffHour(hour: Int) = setCutoffTime(hour.coerceIn(0, 23) * 60)
+
+    fun setCutoffTime(minuteOfDay: Int) = update { state ->
+        val minute = minuteOfDay.coerceIn(0, 1_439)
+        state.copy(settings = state.settings.copy(
+            nightCutoffHour = minute / 60,
+            nightCutoffMinuteOfDay = minute,
+            nightCutoffFollowsShiftEnd = false,
+        ))
+    }
+
+    fun setCutoffFollowsShiftEnd(follows: Boolean) = update { state ->
+        val minute = if (follows) state.settings.shiftEndMinuteOfDay else state.settings.cutoffMinuteOfDay
+        state.copy(settings = state.settings.copy(
+            nightCutoffHour = minute / 60,
+            nightCutoffMinuteOfDay = minute,
+            nightCutoffFollowsShiftEnd = follows,
+        ))
     }
 
     fun setThemeMode(mode: ThemeMode) = update { state ->
@@ -384,7 +453,17 @@ class BudgetRepository internal constructor(private val context: Context) {
     }
 
     fun setShiftMinutes(minutes: Int) = update { state ->
-        state.copy(settings = state.settings.copy(shiftMinutes = minutes.coerceIn(60, 720)))
+        val safe = minutes.coerceIn(60, 720)
+        // Once a clock time has been confirmed, length is derived from that endpoint. A stray
+        // duration update must not move an end time the driver explicitly selected.
+        if (state.settings.shiftEndTimeMinuteOfDay in 0..1_439) return@update state
+        val end = (state.settings.startMinuteOfDay + safe) % 1_440
+        state.copy(settings = state.settings.copy(
+            shiftMinutes = safe,
+            shiftEndTimeMinuteOfDay = end,
+            nightCutoffHour = if (state.settings.nightCutoffFollowsShiftEnd) end / 60 else state.settings.nightCutoffHour,
+            nightCutoffMinuteOfDay = if (state.settings.nightCutoffFollowsShiftEnd) end else state.settings.cutoffMinuteOfDay,
+        ))
     }
 
     fun setShiftStartHour(hour: Int) = update { state ->
@@ -399,31 +478,70 @@ class BudgetRepository internal constructor(private val context: Context) {
 
     /** The scheduled start, at any hour and minute of the day. */
     fun setShiftStartTime(minuteOfDay: Int) = update { state ->
-        val safe = minuteOfDay.coerceIn(0, 1_439)
+        if (minuteOfDay !in 0..1_439) return@update state
+        val safe = minuteOfDay
+        val duration = (state.settings.shiftEndMinuteOfDay - safe + 1_440) % 1_440
+        if (duration !in 60..720) return@update state
         state.copy(
             settings = state.settings.copy(
                 shiftStartHour = safe / 60,
                 shiftStartMinuteOfDay = safe,
+                shiftMinutes = duration,
             ),
         )
     }
 
-    /**
-     * The scheduled end. The length is what the rest of the app reads, so an end earlier than the
-     * start is the next morning (10:00 PM to 2:00 AM is four hours, not twenty). A length under an
-     * hour is rounded up to one; over twelve is capped, which is the same range the timer uses.
-     */
+    /** The saved clock end. Invalid windows are rejected instead of being silently changed. */
     fun setShiftEndTime(minuteOfDay: Int) = update { state ->
         val end = minuteOfDay.coerceIn(0, 1_439)
         val start = state.settings.startMinuteOfDay
         val crossed = (end - start + 1_440) % 1_440
-        val minutes = when {
-            crossed == 0 -> state.settings.shiftMinutes
-            crossed < 60 -> 60
-            crossed > 720 -> 720
-            else -> crossed
+        if (crossed !in 60..720) return@update state
+        state.copy(settings = state.settings.copy(
+            shiftMinutes = crossed,
+            shiftEndTimeMinuteOfDay = end,
+            nightCutoffHour = if (state.settings.nightCutoffFollowsShiftEnd) end / 60 else state.settings.nightCutoffHour,
+            nightCutoffMinuteOfDay = if (state.settings.nightCutoffFollowsShiftEnd) end else state.settings.cutoffMinuteOfDay,
+        ))
+    }
+
+    /** Applies the saved end to the running session after Settings has shown its actual date. */
+    fun applyShiftEndToActiveShift(minuteOfDay: Int): Boolean {
+        val before = _state.value
+        val startedAt = before.activeShiftStartedAt ?: return false
+        val end = minuteOfDay.coerceIn(0, 1_439)
+        val windowMinutes = (end - before.settings.startMinuteOfDay + 1_440) % 1_440
+        if (windowMinutes !in 60..720) return false
+        val settings = before.settings.copy(
+            shiftEndTimeMinuteOfDay = end,
+            shiftMinutes = windowMinutes,
+            nightCutoffHour = if (before.settings.nightCutoffFollowsShiftEnd) end / 60
+                else before.settings.nightCutoffHour,
+            nightCutoffMinuteOfDay = if (before.settings.nightCutoffFollowsShiftEnd) end
+                else before.settings.cutoffMinuteOfDay,
+        )
+        val currentDeadline = before.activeShiftEndAtMillis
+        if (currentDeadline <= 0L) return false
+        val deadline = ShiftSchedule.editedEndForCurrentWindowAtMillis(
+            startedAtMillis = startedAt,
+            currentEndAtMillis = currentDeadline,
+            settings = before.settings,
+            newEndMinuteOfDay = end,
+        )
+        if (deadline <= System.currentTimeMillis()) return false
+        val duration = ShiftSchedule.minutesUntilEnd(startedAt, deadline)
+        update(recordActivity = false) { state ->
+            if (state.activeShiftStartedAt != startedAt) state
+            else state.copy(
+                settings = settings,
+                activeShiftEndAtMillis = deadline,
+                activeShiftMinutes = duration,
+            )
         }
-        state.copy(settings = state.settings.copy(shiftMinutes = minutes))
+        val updated = _state.value
+        return updated.activeShiftStartedAt == startedAt &&
+            updated.activeShiftEndAtMillis == deadline &&
+            updated.settings.shiftEndMinuteOfDay == end
     }
 
     fun toggleDrivingDay(day: DayOfWeek) = update { state ->
@@ -564,33 +682,63 @@ class BudgetRepository internal constructor(private val context: Context) {
      * Starts the clock. [minutes] is how long tonight runs, and it is what the hourly figures divide
      * while the clock is going; null takes the Settings figure as the default.
      */
-    fun startShift(minutes: Int? = null) = update(recordActivity = false) { state ->
-        if (state.activeShiftStartedAt != null) state
-        else state.copy(
-            activeShiftStartedAt = System.currentTimeMillis(),
-            activeShiftMinutes = (minutes ?: state.settings.shiftMinutes).coerceIn(60, 720),
-            activeBreakStartedAt = null,
-            activeBreakMillis = 0L,
-            // A fresh clock replaces whatever the last night left behind.
-            lastShiftMinutes = 0,
-            lastShiftStartedAtMillis = 0L,
-        )
+    fun startShift(minutes: Int? = null) {
+        val startedAt = System.currentTimeMillis()
+        update(recordActivity = false, atMillis = startedAt) { state ->
+            if (state.activeShiftStartedAt != null || state.pendingShiftCloseOut ||
+                state.settings.shiftWindowMinutes !in 60..720
+            ) state
+            else {
+                val deadline = if (minutes == null) {
+                    ShiftSchedule.nextEndAtMillis(startedAt, state.settings)
+                } else {
+                    startedAt + minutes.coerceIn(1, 720) * 60_000L
+                }
+                val duration = ShiftSchedule.minutesUntilEnd(startedAt, deadline)
+                state.copy(
+                    activeShiftStartedAt = startedAt,
+                    activeShiftSessionId = UUID.randomUUID().toString(),
+                    activeShiftEndAtMillis = deadline,
+                    activeShiftMinutes = duration,
+                    activeBreakStartedAt = null,
+                    activeBreakMillis = 0L,
+                    // A fresh clock replaces whatever the last night left behind.
+                    lastShiftMinutes = 0,
+                    lastShiftStartedAtMillis = 0L,
+                    lastShiftEndedAtMillis = 0L,
+                )
+            }
+        }
     }
 
     /**
      * Stops the clock and keeps its minutes. Ending a shift used to throw the hours away, so the
      * night logged straight afterwards arrived with nothing to prefill.
      */
-    fun stopShift() = update(recordActivity = false) { state ->
-        val worked = ShiftClock.workingMinutes(state, System.currentTimeMillis()).toInt()
+    fun stopShift(expectedSessionId: String? = null, endedAtMillis: Long? = null) = update(recordActivity = false) { state ->
+        val activeSession = state.activeShiftSessionId
+        if (state.activeShiftStartedAt == null ||
+            (expectedSessionId != null && expectedSessionId != activeSession)
+        ) return@update state
+        val now = System.currentTimeMillis()
+        val selectedEnd = state.activeShiftEndAtMillis.takeIf { it > 0L }
+        val scheduledStop = endedAtMillis ?: selectedEnd?.takeIf { it <= now }
+        val stoppedAt = scheduledStop ?: now
+        val worked = ShiftClock.workingMinutes(state, stoppedAt).toInt()
+        val savedMinutes = if (scheduledStop != null) worked.coerceIn(0, 1_440)
+            else ShiftClock.settledMinutes(worked)
         state.copy(
             activeShiftStartedAt = null,
+            activeShiftSessionId = null,
+            activeShiftEndAtMillis = 0L,
             activeBreakStartedAt = null,
             activeBreakMillis = 0L,
-            lastShiftMinutes = ShiftClock.settledMinutes(worked),
+            lastShiftMinutes = savedMinutes,
             // The window is kept too: "End shift" then "Log shift" should arrive with the start
             // time the clock actually saw, not a blank the driver has to remember.
             lastShiftStartedAtMillis = state.activeShiftStartedAt ?: 0L,
+            lastShiftEndedAtMillis = stoppedAt,
+            pendingShiftCloseOut = true,
         )
     }
 
@@ -985,6 +1133,8 @@ class BudgetRepository internal constructor(private val context: Context) {
         WidgetUpdater.request(context)
         TonightTileService.refresh(context)
         LiveTonight.sync(context, fitted)
+        ShiftEndAlarm.sync(context, fitted)
+        TargetBoundaryAlarm.sync(context, fitted)
         Reminders.sync(
             context,
             fitted.settings.remindersEnabled,
@@ -994,7 +1144,7 @@ class BudgetRepository internal constructor(private val context: Context) {
         Reminders.syncRollover(
             context,
             fitted.settings.remindersEnabled,
-            fitted.settings.nightCutoffHour,
+            fitted.settings.cutoffMinuteOfDay,
         )
         return true
     }
@@ -1245,78 +1395,16 @@ class BudgetRepository internal constructor(private val context: Context) {
      */
     fun logShift(shift: Shift) {
         val replacing = _state.value.shifts.any { it.date == shift.date && it.id != shift.id }
-        update(if (replacing) "Shift replaced · ${shift.date}" else "Shift logged · ${shift.date}") { state ->
-            // Food can be logged on its own before the night is written, which leaves a row holding
-            // costs and no takings. Writing that night must not throw the cost away, so the row is
-            // carried onto the night unless the dialog already brought costs of its own.
-            val costOnly = state.shifts.firstOrNull {
-                it.date == shift.date && it.id != shift.id && it.costOnly
-            }?.takeIf { shift.foodCents == 0L && shift.gasCents == 0L && shift.otherCents == 0L }
-            val incoming = costOnly?.let { row ->
-                shift.copy(
-                    gasCents = row.gasCents,
-                    gasAccount = row.gasAccount,
-                    foodCents = row.foodCents,
-                    foodAccount = row.foodAccount,
-                    // The meals and spends carry the accounts they were paid from, so they have to
-                    // come across with the night or their money would be charged to the wrong one.
-                    foodItems = row.foodItems,
-                    otherCents = row.otherCents,
-                    otherAccount = row.otherAccount,
-                    otherItems = row.otherItems,
-                )
-            } ?: shift
-            val timingPrevious = state.shifts.firstOrNull { it.id == incoming.id }
-                ?: state.shifts.firstOrNull { it.date == incoming.date }
-            val classified = classifyPendingEarnings(state, timingPrevious, incoming)
-            val merged = Shifts.upsert(state.shifts, classified)
-            val previous = merged.replaced ?: timingPrevious
-            state.copy(
-                balances = applyShift(
-                    if (previous == null) state.balances else applyShift(state.balances, previous, -1),
-                    classified,
-                    1,
-                ),
-                pending = applyPending(
-                    state,
-                    if (previous == null) state.pending else applyPending(state, state.pending, previous, -1),
-                    classified,
-                    1,
-                ),
-                shifts = merged.shifts,
-                // The night is saved, so the finished clock has done its job.
-                lastShiftMinutes = 0,
-                lastShiftStartedAtMillis = 0L,
-            )
+        update(if (replacing) "Shift replaced · ${shift.date}" else "Shift logged · ${shift.date}") {
+            state -> ShiftProjection.log(state, shift)
         }
     }
 
-    /** Imports several nights from one screenshot in a single write, so balances move once. */
-    fun logShifts(shifts: List<Shift>) = update("Earnings imported · ${shifts.size} nights") { state ->
-        if (shifts.isEmpty()) return@update state
-        var next = state
-        shifts.forEach { shift ->
-            val timingPrevious = next.shifts.firstOrNull { it.id == shift.id }
-                ?: next.shifts.firstOrNull { it.date == shift.date }
-            val classified = classifyPendingEarnings(next, timingPrevious, shift)
-            val merged = Shifts.upsert(next.shifts, classified)
-            val previous = merged.replaced ?: timingPrevious
-            next = next.copy(
-                balances = applyShift(
-                    if (previous == null) next.balances else applyShift(next.balances, previous, -1),
-                    classified,
-                    1,
-                ),
-                pending = applyPending(
-                    next,
-                    if (previous == null) next.pending else applyPending(next, next.pending, previous, -1),
-                    classified,
-                    1,
-                ),
-                shifts = merged.shifts,
-            )
+    /** Logs several budget nights atomically, using the same replacement rules as a single close-out. */
+    fun logShifts(shifts: List<Shift>) = update("Shifts logged · ${shifts.size} budget nights") { state ->
+        shifts.distinctBy { it.date }.fold(state) { current, shift ->
+            ShiftProjection.log(current, shift)
         }
-        next
     }
 
     /**
@@ -1335,7 +1423,7 @@ class BudgetRepository internal constructor(private val context: Context) {
         if (cents <= 0L && tipCents <= 0L) return
         // Before the cut-off hour a fare still belongs to the night that started yesterday, unless
         // the driver picked a date on the pad.
-        val nightDate = night ?: Dates.nightDate(_state.value.settings.nightCutoffHour)
+        val nightDate = night ?: Dates.nightDateAt(_state.value.settings.cutoffMinuteOfDay)
         val date = Dates.key(nightDate)
         val fare = FareEntry(
             id = UUID.randomUUID().toString(),
@@ -1419,7 +1507,7 @@ class BudgetRepository internal constructor(private val context: Context) {
     fun logFood(cents: Long, account: Account = Account.BANK, night: LocalDate? = null) {
         if (cents <= 0L) return
         // Before the cut-off hour a late dinner still belongs to the night that started yesterday.
-        val date = Dates.key(night ?: Dates.nightDate(_state.value.settings.nightCutoffHour))
+        val date = Dates.key(night ?: Dates.nightDateAt(_state.value.settings.cutoffMinuteOfDay))
         update("Food · ${Money.format(cents)}") { state ->
             val existing = state.shifts.firstOrNull { it.date == date }
             val cost = NightCost("Food", cents, account)
@@ -1467,7 +1555,7 @@ class BudgetRepository internal constructor(private val context: Context) {
     ) {
         if (cents <= 0L) return
         val what = label.trim().take(40).ifBlank { "Spend" }
-        val date = Dates.key(night ?: Dates.nightDate(_state.value.settings.nightCutoffHour))
+        val date = Dates.key(night ?: Dates.nightDateAt(_state.value.settings.cutoffMinuteOfDay))
         update("$what · ${Money.format(cents)}") { state ->
             val existing = state.shifts.firstOrNull { it.date == date }
             val cost = NightCost(what, cents, account)
@@ -1511,7 +1599,7 @@ class BudgetRepository internal constructor(private val context: Context) {
     ) {
         if (cashCents <= 0L) return
         val fare = if (fareCents > 0L) fareCents else cashCents
-        val date = Dates.key(night ?: Dates.nightDate(_state.value.settings.nightCutoffHour))
+        val date = Dates.key(night ?: Dates.nightDateAt(_state.value.settings.cutoffMinuteOfDay))
         val ride = CashRide(
             id = UUID.randomUUID().toString(),
             fareCents = fare,

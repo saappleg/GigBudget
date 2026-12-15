@@ -1,13 +1,16 @@
 package com.steven.nightlybudget.reminders
 
+import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import com.steven.nightlybudget.MainActivity
 import com.steven.nightlybudget.QuickEntryActivity
 import com.steven.nightlybudget.R
@@ -49,12 +52,23 @@ object LiveTonight {
             cancel(context)
             return
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            cancel(context)
+            return
+        }
         ensureChannel(context)
         // Every figure comes from the balances, so money already spent cannot reappear here.
+        val nowMillis = System.currentTimeMillis()
+        val actualNow = java.time.Instant.ofEpochMilli(nowMillis)
+            .atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
         val number = Tonight.display(
             state,
-            Dates.nightDate(state.settings.nightCutoffHour),
+            Dates.nightDateAt(state.settings.cutoffMinuteOfDay, nowMillis),
             onBreak = state.activeBreakStartedAt != null,
+            now = nowMillis,
         )
         // One number, worked out once: the three lines, the chip figure and the bar all quote it.
         val shade = ShadeText.of(number)

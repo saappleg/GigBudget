@@ -1,5 +1,6 @@
 package com.steven.nightlybudget.reminders
 
+import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.app.StatusBarManager
 import android.content.ComponentName
@@ -33,6 +34,10 @@ class TonightTileService : TileService() {
         val open = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
+        collapseToApp(open)
+    }
+
+    private fun collapseToApp(open: Intent) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startActivityAndCollapse(
                 PendingIntent.getActivity(
@@ -43,10 +48,14 @@ class TonightTileService : TileService() {
                 ),
             )
         } else {
-            @Suppress("DEPRECATION")
-            startActivityAndCollapse(open)
+            collapseToAppLegacy(open)
         }
     }
+
+    // API 24–33 have no PendingIntent overload; API 34+ is handled above.
+    @SuppressLint("StartActivityAndCollapseDeprecated")
+    @Suppress("DEPRECATION")
+    private fun collapseToAppLegacy(open: Intent) = startActivityAndCollapse(open)
 
     private fun render() {
         val tile = qsTile ?: return
@@ -61,10 +70,14 @@ class TonightTileService : TileService() {
             tile.updateTile()
             return
         }
+        val nowMillis = System.currentTimeMillis()
+        val actualNow = java.time.Instant.ofEpochMilli(nowMillis)
+            .atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
         val night = Tonight.of(
             state,
-            Dates.nightDate(state.settings.nightCutoffHour),
+            Dates.nightDateAt(state.settings.cutoffMinuteOfDay, nowMillis),
             onBreak = state.activeBreakStartedAt != null,
+            now = nowMillis,
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             // The tile says the same thing as the shade, and adds the clock while a shift runs.

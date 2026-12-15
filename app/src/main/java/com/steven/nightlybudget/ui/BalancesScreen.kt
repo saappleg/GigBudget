@@ -164,7 +164,7 @@ fun BalancesScreen(
             ) {
                 Column(Modifier.fillMaxWidth().padding(24.dp)) {
                     Text(
-                        accounts.joinToString(" · ") { it.label },
+                        "Total in ${accounts.joinToString(" · ") { it.label }}",
                         style = MaterialTheme.typography.labelSmall,
                         color = hero.muted,
                     )
@@ -187,7 +187,7 @@ fun BalancesScreen(
                             )
                         }
                         StatTile(
-                            "Unassigned",
+                            "Available to assign",
                             Money.format(state.unassigned()),
                             Modifier.weight(1f),
                             labelColor = hero.muted,
@@ -223,6 +223,48 @@ fun BalancesScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = hero.muted,
                         )
+                    }
+                }
+            }
+        }
+
+        item(key = "account-balances") {
+            PanelCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Text("Account balances", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "Pending payouts and backup advances are listed separately below; they are not added to this total.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    accounts.forEachIndexed { index, account ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(account.label, style = MaterialTheme.typography.bodyMedium)
+                                val pending = state.pendingBalance(account).takeIf {
+                                    account.gig && state.payoutTiming(account) == PayoutTiming.WEEKLY && it > 0L
+                                }
+                                if (pending != null) {
+                                    Text(
+                                        "Pending payout · ${Money.format(pending)}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            Text(
+                                Money.format(state.balance(account)),
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                        if (index < accounts.lastIndex) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                        }
                     }
                 }
             }

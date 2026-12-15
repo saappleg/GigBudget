@@ -54,6 +54,7 @@ import com.steven.nightlybudget.domain.Offer
 import com.steven.nightlybudget.domain.Policy
 import com.steven.nightlybudget.domain.QuickLog
 import com.steven.nightlybudget.domain.ShiftClock
+import com.steven.nightlybudget.domain.ShiftSchedule
 import com.steven.nightlybudget.domain.TargetResult
 import com.steven.nightlybudget.domain.Tonight
 import com.steven.nightlybudget.domain.TonightNumber
@@ -98,11 +99,20 @@ fun MountedScreen(
     // Stopping the clock is the moment the night's numbers exist, so the close-out opens here
     // instead of waiting for the driver to remember it later.
     var closingOut by remember { mutableStateOf(false) }
-    LaunchedEffect(state.activeShiftStartedAt, state.activeBreakStartedAt) {
+    LaunchedEffect(state.activeShiftStartedAt, state.activeBreakStartedAt, state.activeShiftEndAtMillis) {
         while (state.activeShiftStartedAt != null) {
+            val current = System.currentTimeMillis()
+            now = current
+            if (state.activeShiftEndAtMillis > 0L && current >= state.activeShiftEndAtMillis) {
+                actions.stopShift()
+                closingOut = true
+                break
+            }
             delay(1_000)
-            now = System.currentTimeMillis()
         }
+    }
+    LaunchedEffect(state.pendingShiftCloseOut) {
+        if (state.pendingShiftCloseOut) closingOut = true
     }
     // The rate is for the time left, so it is re-read every minute the clock runs rather than only
     // when the document changes.
@@ -196,10 +206,11 @@ fun MountedScreen(
         CloseOutDialog(
             state = state,
             onDismiss = { closingOut = false },
-            onSubmit = { shift ->
-                actions.logShift(shift)
+            onSubmit = { shifts ->
+                actions.logShifts(shifts)
                 closingOut = false
-                onMessage("Night logged · ${Money.format(shift.earningsCents)}")
+                onMessage("${shifts.size} budget night${if (shifts.size == 1) "" else "s"} logged · " +
+                    Money.format(shifts.sumOf { it.earningsCents }))
             },
             onOpenFull = { draft ->
                 closingOut = false
@@ -222,6 +233,8 @@ private fun FigureBlock(
     modifier: Modifier = Modifier,
 ) {
     val hero = LocalHeroColors.current
+    var choosingShift by remember { mutableStateOf(false) }
+    val taps = rememberTaps()
     Column(modifier = modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -266,17 +279,17 @@ private fun FigureBlock(
             }
         }
         Spacer(Modifier.height(14.dp))
-        val taps = rememberTaps()
         if (state.activeShiftStartedAt == null) {
-            Button(
-                onClick = {
-                    taps.on()
-                    actions.startShift()
-                    onMessage("Shift timer started")
-                },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("Start shift")
+            if (state.pendingShiftCloseOut) {
+                OutlinedButton(onClick = onEndShift, modifier = Modifier.fillMaxWidth()) {
+                    Text("Finish previous shift")
+                }
+            } else {
+                Button(
+                    onClick = { choosingShift = true },
+                    enabled = state.settings.shiftWindowMinutes in 60..720,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Start shift") }
             }
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -302,6 +315,22 @@ private fun FigureBlock(
         }
         Spacer(Modifier.height(8.dp))
         Button(onClick = onOpenShift, modifier = Modifier.fillMaxWidth()) { Text("Log the night") }
+    }
+    if (choosingShift) {
+        StartShiftDialog(
+            plannedMinutes = state.settings.shiftMinutes,
+            scheduledEndAtMillis = ShiftSchedule.nextEndAtMillis(System.currentTimeMillis(), state.settings),
+            onDismiss = { choosingShift = false },
+            onStart = { minutes ->
+                taps.on()
+                actions.startShift(minutes)
+                onMessage(
+                    if (minutes == null) "Shift timer started · ends at ${Dates.clockLabel(state.settings.shiftEndTime)}"
+                    else "Shift timer started · ${Coach.shiftHoursLabel(minutes)}",
+                )
+                choosingShift = false
+            },
+        )
     }
 }
 

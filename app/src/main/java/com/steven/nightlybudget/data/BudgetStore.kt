@@ -505,7 +505,10 @@ object BudgetStore {
             put("shiftMinutes", state.settings.shiftMinutes)
             put("shiftStartHour", state.settings.shiftStartHour)
             put("shiftStartMinuteOfDay", state.settings.shiftStartMinuteOfDay)
+            put("shiftEndTimeMinuteOfDay", state.settings.shiftEndMinuteOfDay)
             put("nightCutoffHour", state.settings.nightCutoffHour)
+            put("nightCutoffMinuteOfDay", state.settings.cutoffMinuteOfDay)
+            put("nightCutoffFollowsShiftEnd", state.settings.nightCutoffFollowsShiftEnd)
             put("drivingDays", JSONArray(state.settings.drivingDays.map { it.value }))
             put("payoutDay", state.settings.payoutDay.name)
             put("remindersEnabled", state.settings.remindersEnabled)
@@ -603,11 +606,15 @@ object BudgetStore {
         // Omitting it instead put the old start time back on every save, and a stopped shift
         // restarted itself the next time the document was loaded.
         put("activeShiftStartedAt", state.activeShiftStartedAt ?: JSONObject.NULL)
+        put("activeShiftSessionId", state.activeShiftSessionId ?: JSONObject.NULL)
+        put("activeShiftEndAtMillis", state.activeShiftEndAtMillis)
         put("activeBreakStartedAt", state.activeBreakStartedAt ?: JSONObject.NULL)
         put("activeShiftMinutes", state.activeShiftMinutes)
         put("activeBreakMillis", state.activeBreakMillis)
         put("lastShiftMinutes", state.lastShiftMinutes)
         put("lastShiftStartedAtMillis", state.lastShiftStartedAtMillis)
+        put("lastShiftEndedAtMillis", state.lastShiftEndedAtMillis)
+        put("pendingShiftCloseOut", state.pendingShiftCloseOut)
         put("drivenAnyway", JSONArray(state.drivenAnyway.toList()))
         put("timeOff", JSONArray(state.timeOff.toList()))
         put("completedNightTargets", JSONArray(state.completedNightTargets.sorted()))
@@ -806,8 +813,13 @@ object BudgetStore {
             shiftStartHour = settingsJson.optInt("shiftStartHour", 18).coerceIn(0, 23),
             shiftStartMinuteOfDay = settingsJson.optInt("shiftStartMinuteOfDay", -1)
                 .coerceIn(-1, 1_439),
+            shiftEndTimeMinuteOfDay = settingsJson.optInt("shiftEndTimeMinuteOfDay", -1)
+                .coerceIn(-1, 1_439),
             drivingDays = if (days.isEmpty()) Settings().drivingDays else days,
-            nightCutoffHour = settingsJson.optInt("nightCutoffHour", 4).coerceIn(0, 12),
+            nightCutoffHour = settingsJson.optInt("nightCutoffHour", 4).coerceIn(0, 23),
+            nightCutoffMinuteOfDay = settingsJson.optInt("nightCutoffMinuteOfDay", -1)
+                .coerceIn(-1, 1_439),
+            nightCutoffFollowsShiftEnd = settingsJson.optBoolean("nightCutoffFollowsShiftEnd", false),
             payoutDay = runCatching { DayOfWeek.valueOf(settingsJson.optString("payoutDay", DayOfWeek.MONDAY.name)) }
                 .getOrDefault(DayOfWeek.MONDAY),
             remindersEnabled = settingsJson.optBoolean("remindersEnabled", true),
@@ -1194,12 +1206,18 @@ object BudgetStore {
             carCosts = carCosts,
             payouts = payouts,
             activeShiftStartedAt = json.optLong("activeShiftStartedAt", 0L).takeIf { it > 0L },
+            activeShiftSessionId = json.optString("activeShiftSessionId", "")
+                .takeIf { it.isNotBlank() && it != "null" },
+            activeShiftEndAtMillis = json.optLong("activeShiftEndAtMillis", 0L).coerceAtLeast(0L),
             activeBreakStartedAt = json.optLong("activeBreakStartedAt", 0L).takeIf { it > 0L },
             activeShiftMinutes = json.optInt("activeShiftMinutes", 0).coerceIn(0, 1_440),
             activeBreakMillis = json.optLong("activeBreakMillis", 0L).coerceAtLeast(0L),
             lastShiftMinutes = json.optInt("lastShiftMinutes", 0).coerceIn(0, 1_440),
             lastShiftStartedAtMillis = json.optLong("lastShiftStartedAtMillis", 0L)
                 .takeIf { it > 0L } ?: 0L,
+            lastShiftEndedAtMillis = json.optLong("lastShiftEndedAtMillis", 0L)
+                .takeIf { it > 0L } ?: 0L,
+            pendingShiftCloseOut = json.optBoolean("pendingShiftCloseOut", false),
             drivenAnyway = drivenAnyway,
             timeOff = timeOff,
             balances = balances,

@@ -6,6 +6,11 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Tag to create after the signed artifacts pass verification
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -41,6 +46,7 @@ jobs:
       - name: Signing key
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          RELEASE_TAG_INPUT: ${{ inputs.release_tag }}
         run: |
           if [ -z "$KEYSTORE_BASE64" ]; then
             echo "KEYSTORE_BASE64 is not set. Add the four signing secrets before a release." >&2
@@ -71,6 +77,11 @@ jobs:
           }
           VERSION=$(grep -m1 'versionName = ' app/build.gradle.kts | sed 's/.*"\(.*\)".*/\1/')
           CODE=$(grep -m1 'versionCode = ' app/build.gradle.kts | tr -dc '0-9')
+          EXPECTED_TAG="v$VERSION"
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "$RELEASE_TAG_INPUT" != "$EXPECTED_TAG" ]; then
+            echo "Release tag must be $EXPECTED_TAG for this app version." >&2
+            exit 1
+          fi
           printf 'VERSION=%s\nCODE=%s\n' "$VERSION" "$CODE" >> "$GITHUB_ENV"
           mkdir -p out
           cp "$APK" "out/GigBudget-$VERSION-build$CODE.apk"
@@ -82,6 +93,8 @@ jobs:
 
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ inputs.release_tag || github.ref_name }}
+          target_commitish: ${{ github.sha }}
           draft: true
           body_path: out/RELEASE_NOTES.md
           fail_on_unmatched_files: true

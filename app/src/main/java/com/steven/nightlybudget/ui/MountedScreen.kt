@@ -99,7 +99,6 @@ fun MountedScreen(
     // Stopping the clock is the moment the night's numbers exist, so the close-out opens here
     // instead of waiting for the driver to remember it later.
     var closingOut by remember { mutableStateOf(false) }
-    val taps = rememberTaps()
     LaunchedEffect(state.activeShiftStartedAt, state.activeBreakStartedAt, state.activeShiftEndAtMillis) {
         while (state.activeShiftStartedAt != null) {
             val current = System.currentTimeMillis()
@@ -235,6 +234,7 @@ private fun FigureBlock(
 ) {
     val hero = LocalHeroColors.current
     var choosingShift by remember { mutableStateOf(false) }
+    val taps = rememberTaps()
     Column(modifier = modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(

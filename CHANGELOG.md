@@ -6,6 +6,7 @@ human label shown in **Money → bottom of the screen**.
 
 | versionName | versionCode | What changed |
 | --- | --- | --- |
+| 11.55 | 124 | **Reliable night close-out and current stable dependencies.** Carry forward only what remains unfunded, respect weekly payout availability, preserve mounted shift details, and keep Plaid balance replacement behind a complete fresh review. |
 | 11.55-test.3 | 123 | **Signed test only.** Unfunded bill shares from worked nights move to the next driving night, without duplicating bill amounts. Tonight and Plan show the per-bill carry. |
 | 11.55-test.2 | 122 | **Signed test only.** Review exactly what Plaid will change in Money before confirming. |
 | 11.55-test.1 | 121 | **Signed test only.** Record advances as debt only when already in Money; block incomplete Plaid syncs from replacing Money balances. Not a production release. |

@@ -21,8 +21,8 @@ android {
         // The on-device smoke suite: the only check that proves the real store, the real clock and a
         // real Compose tree work on the phone rather than only under Robolectric.
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 123
-        versionName = "11.55-test.3"
+        versionCode = 124
+        versionName = "11.55"
 
         ndk {
             // The bundled text recogniser ships native libraries; package only phone ABIs so the
@@ -92,7 +92,7 @@ android {
 }
 
 dependencies {
-    implementation(platform("androidx.compose:compose-bom:2026.11.01"))
+    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.core:core-ktx:1.19.1")
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
@@ -104,9 +104,9 @@ dependencies {
     implementation("com.plaid.link:sdk-core:6.4.0")
     // Frosted chrome (material-3-frosted skill): real backdrop blur for the app bar and the nav
     // capsule, over the content that scrolls beneath them. All Haze artifacts share one version.
-    implementation("dev.chrisbanes.haze:haze:2.1.0")
-    implementation("dev.chrisbanes.haze:haze-blur:2.1.0")
-    implementation("dev.chrisbanes.haze:haze-blur-materials:2.1.0")
+    implementation("dev.chrisbanes.haze:haze:2.2.0")
+    implementation("dev.chrisbanes.haze:haze-blur:2.2.0")
+    implementation("dev.chrisbanes.haze:haze-blur-materials:2.2.0")
     implementation("androidx.glance:glance-appwidget:1.2.0")
     implementation("androidx.glance:glance-material3:1.2.0")
     // A widget the launcher forgot to redraw still follows the clock while the app is shut.
@@ -116,7 +116,7 @@ dependencies {
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 
-    androidTestImplementation(platform("androidx.compose:compose-bom:2026.11.01"))
+    androidTestImplementation(platform("androidx.compose:compose-bom:2026.12.00"))
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")

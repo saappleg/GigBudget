@@ -355,6 +355,20 @@ data class Shift(
             cashTipsCents + cashRideCents + adjustmentCents
     val expensesCents: Long get() = gasCents + foodCents + otherCents
 
+    /** Earnings from this shift that already contributed to balances spendable by the target. */
+    fun availableEarningsCents(state: AppState): Long {
+        val platformEarnings = Account.GIGS.sumOf { earningsFor(it) + tipsFor(it) }
+        val pending = pendingEarnings?.values?.sum() ?: Account.GIGS.sumOf { platform ->
+            if (state.payoutTiming(platform) == PayoutTiming.WEEKLY) {
+                earningsFor(platform) + tipsFor(platform)
+            } else {
+                0L
+            }
+        }
+        return platformEarnings - pending.coerceIn(0L, platformEarnings) +
+            cashTipsCents + cashRideCents + adjustmentCents
+    }
+
     /**
      * The night's food money split by the account it came out of. Each meal logged on its own names
      * its own account; a figure typed into the shift dialog is the single [foodAccount]. Whatever

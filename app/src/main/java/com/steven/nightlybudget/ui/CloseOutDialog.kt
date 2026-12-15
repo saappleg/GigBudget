@@ -31,7 +31,36 @@ import com.steven.nightlybudget.domain.NightFloor
 import com.steven.nightlybudget.domain.Odometer
 import com.steven.nightlybudget.domain.Shift
 import com.steven.nightlybudget.domain.ShiftClock
-import com.steven.nightlybudget.domain.TargetResult
+import com.steven.nightlybudget.domain.Tonight
+
+data class CloseOutDraft(
+    val existing: Shift?,
+    val date: java.time.LocalDate,
+    val earnings: Map<Account, String>,
+    val milesText: String,
+    val odometerText: String,
+)
+
+internal fun closeOutDate(state: AppState): java.time.LocalDate {
+    val startMillis = state.activeShiftStartedAt
+        ?: state.lastShiftStartedAtMillis.takeIf { it > 0L }
+        ?: return defaultShiftDate(state)
+    val startedAt = java.time.Instant.ofEpochMilli(startMillis)
+        .atZone(java.time.ZoneId.systemDefault())
+        .toLocalDateTime()
+    return Dates.nightDate(state.settings.nightCutoffHour, startedAt)
+}
+
+internal fun earningsAreComplete(platforms: List<Account>, drafts: Map<Account, String>): Boolean =
+    platforms.isNotEmpty() && platforms.all { account ->
+        drafts[account].orEmpty().isNotBlank() && Money.parseToCents(drafts[account].orEmpty()) != null
+    }
+
+internal fun closeOutExistingShift(shifts: List<Shift>, date: java.time.LocalDate): Shift? =
+    shifts.firstOrNull { it.date == Dates.key(date) && !it.costOnly }
+
+internal fun preserveShiftCashRides(updated: Shift, source: Shift?): Shift =
+    updated.copy(cashRides = source?.cashRides.orEmpty())
 
 /**
  * The night closed out where it ends: in the car, straight after the clock stops.
@@ -49,30 +78,46 @@ import com.steven.nightlybudget.domain.TargetResult
 @Composable
 fun CloseOutDialog(
     state: AppState,
-    target: TargetResult,
     onDismiss: () -> Unit,
     onSubmit: (Shift) -> Unit,
-    onOpenFull: () -> Unit,
+    onOpenFull: (CloseOutDraft) -> Unit,
 ) {
-    // The close-out asks each app that is switched on what it paid, so a delivery driver is not
-    // handed two empty Uber and Lyft fields and a night that can never be closed out.
-    val platforms = state.platforms()
-    var drafts by remember(platforms) { mutableStateOf(platforms.associateWith { "" }) }
-    var milesText by remember { mutableStateOf("") }
-    var odometerText by remember { mutableStateOf("") }
-
-    val values = platforms.associateWith { account ->
-        Money.parseToCents(drafts[account].orEmpty()) ?: 0L
+    val date = remember(state.settings.nightCutoffHour, state.activeShiftStartedAt, state.lastShiftStartedAtMillis) {
+        closeOutDate(state)
     }
-    val earned = values.values.sum()
-    val night = target.nextShift
-    val date = defaultShiftDate(state)
-    // The ask belongs to the night the clock belonged to, not to whatever the next live night is.
-    val asked = if (night?.date == date) night.totalCents else 0L
+    val existingShift = remember(state.shifts, date) {
+        closeOutExistingShift(state.shifts, date)
+    }
+    val platforms = remember(state.settings.enabledPlatforms, existingShift) {
+        (state.platforms() + Account.GIGS.filter {
+            (existingShift?.earningsFor(it) ?: 0L) > 0L || (existingShift?.tipsFor(it) ?: 0L) > 0L
+        }).distinct()
+    }
+    var drafts by remember(platforms, existingShift) {
+        mutableStateOf(platforms.associateWith { account ->
+            existingShift?.earningsFor(account)?.takeIf { it > 0L }?.let(Money::plain).orEmpty()
+        })
+    }
+    var milesText by remember(existingShift) {
+        mutableStateOf(existingShift?.milesTenths?.takeIf { it > 0 }?.let(Coach::tenthsToMiles).orEmpty())
+    }
+    var odometerText by remember(existingShift) {
+        mutableStateOf(existingShift?.odometerTenths?.takeIf { it > 0 }?.let(Fuel::odometerText).orEmpty())
+    }
+    val values = platforms.associateWith { account -> Money.parseToCents(drafts[account].orEmpty()) }
+    val earned = values.values.filterNotNull().sum()
+    val completeEarnings = earningsAreComplete(platforms, drafts)
+    // Read the same target Tonight shows for this exact date. The target engine owns the allocation
+    // and carry calculation; do not try to reverse existing earnings from a clamped remaining value.
+    val currentNight = remember(state, date) { Tonight.of(state, date) }
+    val asked = currentNight.targetCents
     val odometer = Fuel.parseOdometer(odometerText)
     val derived = odometer?.let { tenths -> Odometer.measure(state, date, tenths) }
     // A reading is measured, so it wins over a typed number whenever it can be used.
     val miles = derived?.takeIf { it.measured }?.tenths ?: Coach.parseMilesToTenths(milesText) ?: 0
+    val milesValid = derived?.measured == true || milesText.isBlank() ||
+        Coach.parseMilesToTenths(milesText) != null
+    val odometerValid = odometerText.isBlank() || (odometer != null && derived?.problem == null)
     val startMinute = state.lastShiftStartedAtMillis.takeIf { it > 0L }?.let { millis ->
         java.time.Instant.ofEpochMilli(millis)
             .atZone(java.time.ZoneId.systemDefault())
@@ -90,7 +135,7 @@ fun CloseOutDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    "What the apps paid and how far you drove. Costs and tips stay on the full form.",
+                    "Enter each app's earnings. Use $0.00 if you did not use it. Costs and tips stay on the full form.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -102,6 +147,11 @@ fun CloseOutDialog(
                                 value = drafts[account].orEmpty(),
                                 onValueChange = { value -> drafts = drafts + (account to value) },
                                 modifier = Modifier.weight(1f),
+                                supporting = if (drafts[account].orEmpty().isBlank()) {
+                                    "Required · enter $0.00 if unused"
+                                } else {
+                                    null
+                                },
                             )
                         }
                         if (pair.size == 1) Spacer(Modifier.weight(1f))
@@ -120,9 +170,12 @@ fun CloseOutDialog(
                     label = { Text("Miles driven") },
                     singleLine = true,
                     enabled = derived?.measured != true,
+                    isError = derived?.measured != true && milesText.isNotBlank() && !milesValid,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     supportingText = if (derived?.measured == true) {
                         { Text("Measured from the odometer below.") }
+                    } else if (milesText.isNotBlank() && !milesValid) {
+                        { Text("Enter a valid number of miles.") }
                     } else {
                         null
                     },
@@ -133,7 +186,7 @@ fun CloseOutDialog(
                     onValueChange = { text -> odometerText = text.filter { it.isDigit() || it == '.' } },
                     label = { Text("Odometer now") },
                     singleLine = true,
-                    isError = derived?.problem != null,
+                    isError = odometerText.isNotBlank() && (odometer == null || derived?.problem != null),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     supportingText = {
                         val problem = derived?.problem
@@ -141,6 +194,8 @@ fun CloseOutDialog(
                         val from = measured?.from
                         Text(
                             when {
+                                odometerText.isNotBlank() && odometer == null ->
+                                    "Enter a valid odometer reading."
                                 problem != null -> problem
                                 measured != null && from != null ->
                                     "${Coach.tenthsToMiles(measured.tenths)} mi since " +
@@ -184,32 +239,45 @@ fun CloseOutDialog(
         },
         confirmButton = {
             TextButton(
-                enabled = earned > 0L,
+                enabled = completeEarnings && milesValid && odometerValid,
                 onClick = {
-                    onSubmit(
-                        Shift(
+                    val updatedGigs = existingShift?.gigCents.orEmpty().toMutableMap()
+                    platforms.filter { it != Account.UBER && it != Account.LYFT }.forEach { account ->
+                        val amount = values[account] ?: 0L
+                        if (amount > 0L) updatedGigs[account] = amount else updatedGigs.remove(account)
+                    }
+                    val start = state.lastShiftStartedAtMillis.takeIf { it > 0L } ?: 0L
+                    val updated = existingShift?.copy(
+                        uberCents = if (Account.UBER in platforms) values[Account.UBER] ?: 0L else existingShift.uberCents,
+                        lyftCents = if (Account.LYFT in platforms) values[Account.LYFT] ?: 0L else existingShift.lyftCents,
+                        gigCents = updatedGigs,
+                        milesTenths = miles.takeIf { it > 0 } ?: existingShift.milesTenths,
+                        minutes = state.lastShiftMinutes.takeIf { it > 0 } ?: existingShift.minutes,
+                        startMinute = if (start > 0L) {
+                            java.time.Instant.ofEpochMilli(start).atZone(java.time.ZoneId.systemDefault())
+                                .toLocalTime().let { it.hour * 60 + it.minute }
+                        } else existingShift.startMinute,
+                        odometerTenths = odometer ?: existingShift.odometerTenths,
+                    ) ?: Shift(
                             id = newShiftId(),
                             date = Dates.key(date),
                             uberCents = values[Account.UBER] ?: 0L,
                             lyftCents = values[Account.LYFT] ?: 0L,
-                            gigCents = platforms
-                                .filter {
-                                    it != Account.UBER && it != Account.LYFT &&
-                                        (values[it] ?: 0L) > 0L
-                                }
-                                .associateWith { values[it] ?: 0L },
+                            gigCents = updatedGigs,
                             milesTenths = miles,
                             minutes = state.lastShiftMinutes,
                             startMinute = startMinute,
                             odometerTenths = odometer ?: 0,
-                        ),
-                    )
+                        )
+                    onSubmit(updated)
                 },
             ) { Text(if (earned > 0L) "Log ${Money.format(earned)}" else "Log the night") }
         },
         dismissButton = {
             Row {
-                TextButton(onClick = onOpenFull) { Text("Full form") }
+                TextButton(onClick = {
+                    onOpenFull(CloseOutDraft(existingShift, date, drafts, milesText, odometerText))
+                }) { Text("Full form") }
                 TextButton(onClick = onDismiss) { Text("Not now") }
             }
         },

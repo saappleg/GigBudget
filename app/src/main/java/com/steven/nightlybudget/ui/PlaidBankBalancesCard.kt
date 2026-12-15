@@ -81,7 +81,7 @@ fun PlaidBankBalancesCard(
             is LinkSuccess -> scope.launch {
                 val institution = result.metadata.institution?.name ?: "Bank account"
                 runCatching { controller.finishLink(result.publicToken, institution) }
-                    .onSuccess { onMessage("Bank connected and balances refreshed.") }
+                    .onSuccess { onMessage("Bank connected. Refresh balances before syncing Money.") }
                     .onFailure { onMessage(it.message ?: "Could not finish connecting this bank.") }
             }
             is LinkExit -> result.error?.displayMessage?.let(onMessage)

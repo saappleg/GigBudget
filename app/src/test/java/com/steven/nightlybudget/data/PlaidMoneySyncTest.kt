@@ -2,6 +2,8 @@ package com.steven.nightlybudget.data
 
 import com.steven.nightlybudget.domain.Account
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertNotEquals
 import org.junit.Test
@@ -69,6 +71,17 @@ class PlaidMoneySyncTest {
             items = listOf(item("bank", 12_000L, 300L)), moneySyncBatchAtMillis = 300L,
         ).moneySyncReview { 15_000L })
         assertNull(state.copy(isLoading = true).moneySyncReview { 15_000L })
+    }
+
+    @Test
+    fun `missing or reclassified assigned accounts block refresh while Plaid-only accounts may disappear`() {
+        val assignment = mapOf("mapped" to Account.BANK)
+        val reclassified = PlaidBankAccountSnapshot(
+            "mapped", "Card", null, "credit", "credit card", 8_000L, 8_000L, "USD", Account.BANK,
+        )
+        assertTrue(hasMissingAssignedAccount(assignment, emptyList()))
+        assertTrue(hasMissingAssignedAccount(assignment, listOf(reclassified)))
+        assertFalse(hasMissingAssignedAccount(mapOf("private" to null), emptyList()))
     }
 
 }

@@ -5,6 +5,14 @@ import com.steven.nightlybudget.domain.Account
 internal fun PlaidBankAccountSnapshot.isMoneyEligible(): Boolean =
     type.equals("depository", ignoreCase = true) && currencyCode.equals("USD", ignoreCase = true)
 
+internal fun hasMissingAssignedAccount(
+    previousAssignments: Map<String, Account?>,
+    refreshedAccounts: List<PlaidBankAccountSnapshot>,
+): Boolean {
+    val eligibleIds = refreshedAccounts.filter { it.isMoneyEligible() }.mapTo(mutableSetOf()) { it.accountId }
+    return previousAssignments.any { (id, target) -> target != null && id !in eligibleIds }
+}
+
 /** Never mix cached balances with a fresh refresh when replacing Money balances. */
 internal fun PlaidBalanceState.moneySyncPreview(): Map<Account, Long>? {
     if (isLoading || isLocked) return null

@@ -93,7 +93,7 @@ object NightRollover {
             }
             .maxOrNull() ?: return emptyMap()
         val shift = logged[key]
-        var earned = ((shift?.earningsCents ?: 0L) - state.spentGasOn(key) -
+        var earned = ((shift?.availableEarningsCents(state) ?: 0L) - state.spentGasOn(key) -
             (shift?.foodCents ?: 0L) - (shift?.otherCents ?: 0L)).coerceAtLeast(0L)
         val items = state.items.associateBy { it.id }
         return buildMap {

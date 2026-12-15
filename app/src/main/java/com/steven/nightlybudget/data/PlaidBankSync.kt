@@ -182,8 +182,7 @@ class PlaidBankSync(context: Context) {
             account.copy(assignedBudgetAccount = previousAssignments[account.accountId])
         }
         // A missing or reclassified assigned account must not silently drop cash from Money.
-        val eligibleIds = accounts.filter { it.isMoneyEligible() }.mapTo(mutableSetOf()) { it.accountId }
-        if (previousAssignments.any { (id, target) -> target != null && id !in eligibleIds }) {
+        if (hasMissingAssignedAccount(previousAssignments, accounts)) {
             throw IOException("An assigned bank account is missing or no longer eligible. Review its Money assignment.")
         }
         val updatedItem = item.copy(

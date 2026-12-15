@@ -130,6 +130,7 @@ fun TonightScreen(
     onOpenMount: () -> Unit = {},
     /** Set when the app was opened from a "Log shift" notification action. */
     openShiftOnLaunch: Boolean = false,
+    closeOutDraftFromMount: CloseOutDraft? = null,
     onShiftLaunchHandled: () -> Unit = {},
     /** Set when the app was opened from the notification's Tip action. */
     openTipOnLaunch: Boolean = false,
@@ -150,10 +151,12 @@ fun TonightScreen(
     /** Anything that is not gas or food: a toll, parking, a car wash, a top-up. */
     var loggingSpend by rememberSaveable { mutableStateOf(false) }
     var loggingCashRide by rememberSaveable { mutableStateOf(false) }
+    var closingOut by rememberSaveable { mutableStateOf(false) }
     var quickActionsOpen by rememberSaveable { mutableStateOf(false) }
     var editingShift by remember { mutableStateOf<Shift?>(null) }
     var reserving by remember { mutableStateOf<BudgetItem?>(null) }
     var shiftDraft by remember { mutableStateOf<Shift?>(null) }
+    var mountedShiftDraft by remember { mutableStateOf<CloseOutDraft?>(null) }
     var scanningEarnings by remember { mutableStateOf(false) }
     var skippingNight by remember { mutableStateOf(false) }
     var importingEarnings by remember { mutableStateOf(false) }
@@ -175,8 +178,9 @@ fun TonightScreen(
         }
     }
 
-    LaunchedEffect(openShiftOnLaunch) {
+    LaunchedEffect(openShiftOnLaunch, closeOutDraftFromMount) {
         if (openShiftOnLaunch) {
+            mountedShiftDraft = closeOutDraftFromMount
             loggingShift = true
             onShiftLaunchHandled()
         }
@@ -302,6 +306,20 @@ fun TonightScreen(
             )
         }
 
+        // Put the stateful shift control directly below the target so starting or ending work is
+        // the next clear action, before the planning and history cards.
+        item(key = "timer") {
+            ShiftTimer(
+                state = state,
+                actions = actions,
+                onMessage = onMessage,
+                onEndShift = {
+                    actions.stopShift()
+                    closingOut = true
+                },
+            )
+        }
+
         // The hero says what is left of tonight; this answers the question that follows it — what
         // the nights after tonight ask for, and what each one still needs with the money in hand.
         if (target.week.any { it.isNight && it.totalCents > 0L }) {
@@ -358,54 +376,22 @@ fun TonightScreen(
             }
         }
 
-        item(key = "timer") { ShiftTimer(state = state, actions = actions, onMessage = onMessage) }
-
         if (state.quests.any { !it.done }) {
             item(key = "quest-line") { QuestLine(state.quests.filter { !it.done }) }
         }
 
         item(key = "actions") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val logPress = remember { MutableInteractionSource() }
-                    val skipPress = remember { MutableInteractionSource() }
-                    Button(
-                        onClick = { loggingShift = true },
-                        interactionSource = logPress,
-                        modifier = Modifier.weight(1f).pressScale(logPress),
-                    ) { Text("Log shift") }
-                    OutlinedButton(
-                        onClick = { if (next != null) skippingNight = true },
-                        enabled = next != null,
-                        interactionSource = skipPress,
-                        modifier = Modifier.weight(1f).pressScale(skipPress),
-                    ) { Text("Skip night") }
-                }
-                // The two costs that are not a night's takings each get a button, so nothing has to
-                // go through the shift dialog (which replaces the night) to be recorded.
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val foodPress = remember { MutableInteractionSource() }
-                    OutlinedButton(
-                        onClick = { loggingFood = true },
-                        interactionSource = foodPress,
-                        modifier = Modifier.weight(1f).pressScale(foodPress),
-                    ) { Text("Log food", maxLines = 1) }
-                    val spendPress = remember { MutableInteractionSource() }
-                    OutlinedButton(
-                        onClick = { loggingSpend = true },
-                        interactionSource = spendPress,
-                        modifier = Modifier.weight(1f).pressScale(spendPress),
-                    ) { Text("Log a spend", maxLines = 1) }
-                }
-                val cashRidePress = remember { MutableInteractionSource() }
+                val skipPress = remember { MutableInteractionSource() }
                 OutlinedButton(
-                    onClick = { loggingCashRide = true },
-                    interactionSource = cashRidePress,
-                    modifier = Modifier.fillMaxWidth().pressScale(cashRidePress),
-                ) { Text("Cash ride · the passenger paid you in the hand") }
+                    onClick = { if (next != null) skippingNight = true },
+                    enabled = next != null && state.activeShiftStartedAt == null,
+                    interactionSource = skipPress,
+                    modifier = Modifier.fillMaxWidth().pressScale(skipPress),
+                ) { Text("Skip night") }
                 Text(
-                    "Food, spends and cash rides go on tonight without a shift running. Gas is a " +
-                        "fill-up on the Balances screen.",
+                    "Use Log for food, spends, cash rides or a shift without starting the timer. " +
+                        "Gas is logged on Balances.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -685,8 +671,10 @@ fun TonightScreen(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text("Quick log", style = MaterialTheme.typography.titleSmall)
-                TextButton(onClick = { quickActionsOpen = false; loggingShift = true }) {
-                    Text("Log shift")
+                if (state.activeShiftStartedAt == null) {
+                    TextButton(onClick = { quickActionsOpen = false; loggingShift = true }) {
+                        Text("Log shift")
+                    }
                 }
                 TextButton(onClick = { quickActionsOpen = false; loggingFood = true }) {
                     Text("Log food")
@@ -805,31 +793,52 @@ fun TonightScreen(
         ShiftDialog(
             initial = null,
             draft = shiftDraft,
-            prefill = if (shiftDraft == null) logExisting ?: repeatShift else null,
+            quickDraft = mountedShiftDraft,
+            prefill = if (shiftDraft == null && mountedShiftDraft == null) logExisting ?: repeatShift else null,
             prefillNote = when {
                 shiftDraft != null -> null
+                mountedShiftDraft != null -> "Your close-out entries are carried into this form."
                 logExisting != null ->
                     "This night is already logged, so saving replaces it rather than adding a second row."
                 repeatShift != null -> "Copied from your last $weekday shift. Change anything that differs."
                 else -> null
             },
-            defaultDate = loggingFor ?: shiftDraft?.let { Dates.parse(it.date) }
+            defaultDate = mountedShiftDraft?.date ?: loggingFor ?: shiftDraft?.let { Dates.parse(it.date) }
                 ?: timerStartDate(state) ?: logDate,
             state = state,
             onDismiss = {
                 loggingShift = false
                 shiftDraft = null
+                mountedShiftDraft = null
                 loggingFor = null
             },
             onSubmit = { shift ->
                 actions.logShift(shift)
                 loggingShift = false
                 shiftDraft = null
+                mountedShiftDraft = null
                 loggingFor = null
                 onMessage(
                     if (logExisting != null) "Shift replaced for ${Dates.short(Dates.parse(shift.date) ?: today)}"
                     else "Shift saved for ${Dates.short(Dates.parse(shift.date) ?: today)}",
                 )
+            },
+        )
+    }
+
+    if (closingOut) {
+        CloseOutDialog(
+            state = state,
+            onDismiss = { closingOut = false },
+            onSubmit = { shift ->
+                actions.logShift(shift)
+                closingOut = false
+                onMessage("Night logged · ${Money.format(shift.earningsCents)}")
+            },
+            onOpenFull = { draft ->
+                mountedShiftDraft = draft
+                closingOut = false
+                loggingShift = true
             },
         )
     }
@@ -1905,7 +1914,12 @@ fun newShiftId(): String = UUID.randomUUID().toString()
 
 /** Start/stop the night and read the running hourly rate from what has been logged so far. */
 @Composable
-private fun ShiftTimer(state: AppState, actions: AppActions, onMessage: (String) -> Unit) {
+private fun ShiftTimer(
+    state: AppState,
+    actions: AppActions,
+    onMessage: (String) -> Unit,
+    onEndShift: () -> Unit,
+) {
     val started = state.activeShiftStartedAt
     val onBreak = state.activeBreakStartedAt
     val taps = rememberTaps()
@@ -2008,8 +2022,7 @@ private fun ShiftTimer(state: AppState, actions: AppActions, onMessage: (String)
                     OutlinedButton(
                         onClick = {
                             taps.off()
-                            actions.stopShift()
-                            onMessage("Shift timer stopped")
+                            onEndShift()
                         },
                         modifier = Modifier.weight(1f),
                     ) { Text("End shift") }

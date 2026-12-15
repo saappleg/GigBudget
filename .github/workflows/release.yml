@@ -27,10 +27,16 @@ jobs:
         run: |
           SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-          # compileSdk 37.2 is newer than the runner image ships. The id is slash-separated for a
-          # minor platform; AGP can install it too, so a miss here is not fatal.
           "$SDK/cmdline-tools/latest/bin/sdkmanager" "platforms/android-37.2" || true
 
+      - name: Compile debug Kotlin
+        run: ./gradlew --no-daemon :app:compileDebugKotlin
+
+      - name: Unit tests
+        run: ./gradlew --no-daemon :app:testDebugUnitTest
+
+      - name: Assemble debug APK
+        run: ./gradlew --no-daemon :app:assembleDebug
 
       - name: Signing key
         env:
@@ -48,16 +54,21 @@ jobs:
           keyPassword=${{ secrets.KEY_PASSWORD }}
           EOF
 
-      - name: Build, test, sign
-        run: ./gradlew --no-daemon assembleRelease bundleRelease testDebugUnitTest
+      - name: Build signed release APK and bundle
+        run: ./gradlew --no-daemon :app:assembleRelease :app:bundleRelease
 
       - name: Verify signature and checksum the artifacts
         run: |
+          set -euo pipefail
           APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
           AAB=$(ls app/build/outputs/bundle/release/*.aab | head -1)
-          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1)
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           "$BT/apksigner" verify --print-certs "$APK" | tee signer.txt
-          grep -q "certificate SHA-256 digest" signer.txt
+          EXPECTED_CERTIFICATE=56498d841813607a0d378dbbac73dce1bd4f61ecd70346cf218d17166f123fff
+          grep -Fq "certificate SHA-256 digest: $EXPECTED_CERTIFICATE" signer.txt || {
+            echo "Unexpected signing certificate; expected SHA-256 $EXPECTED_CERTIFICATE." >&2
+            exit 1
+          }
           VERSION=$(grep -m1 'versionName = ' app/build.gradle.kts | sed 's/.*"\(.*\)".*/\1/')
           CODE=$(grep -m1 'versionCode = ' app/build.gradle.kts | tr -dc '0-9')
           printf 'VERSION=%s\nCODE=%s\n' "$VERSION" "$CODE" >> "$GITHUB_ENV"
@@ -67,7 +78,6 @@ jobs:
           ( cd out && sha256sum ./* > SHA256SUMS.txt && cat SHA256SUMS.txt )
 
       - name: Release notes from the changelog
-        # One source of truth: the CHANGELOG row is what the release body says.
         run: python3 tools/release_notes.py "$VERSION" > out/RELEASE_NOTES.md
 
       - uses: softprops/action-gh-release@v2

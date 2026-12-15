@@ -9,8 +9,9 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -27,13 +28,27 @@ jobs:
         run: |
           SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-          # compileSdk 37.2 is newer than the runner image ships. The id is slash-separated for a
-          # minor platform; AGP can install it too, so a miss here is not fatal.
           "$SDK/cmdline-tools/latest/bin/sdkmanager" "platforms/android-37.2" || true
 
+      - name: Compile debug Kotlin
+        run: ./gradlew --no-daemon :app:compileDebugKotlin
 
-      - name: Build and test
-        run: ./gradlew --no-daemon assembleDebug testDebugUnitTest
+      - name: Unit tests
+        run: ./gradlew --no-daemon :app:testDebugUnitTest
+
+      - name: Assemble debug APK
+        run: ./gradlew --no-daemon :app:assembleDebug
+
+      - name: Emulator UI and document smoke tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 37
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          emulator-boot-timeout: 900
+          script: ./gradlew --no-daemon -PemuAbi :app:connectedDebugAndroidTest
 
       - name: Keep the JUnit report
         if: always()

@@ -151,4 +151,35 @@ class NightRolloverTest {
         assertEquals(2_000L, target.nextShift.allowanceCents)
         assertEquals(13_000L, target.nextShift.coveredCents)
     }
+    @Test fun weeklyEarningsStayInCarryUntilThePayoutIsRecorded() {
+        val weeklySettings = settings.copy(
+            pendingEnabled = true,
+            payoutTimings = mapOf(Account.UBER to PayoutTiming.WEEKLY),
+        )
+        val weekly = AppState(settings = weeklySettings, items = listOf(item))
+        val shift = Shift(
+            id = "weekly-$monday",
+            date = monday.toString(),
+            uberCents = 10_000L,
+            minutes = 60,
+            pendingEarnings = mapOf(Account.UBER to 10_000L),
+        )
+        val recorded = NightRollover.record(
+            weekly,
+            weekly.copy(
+                shifts = listOf(shift),
+                balances = mapOf(Account.UBER to 10_000L),
+                pending = mapOf(Account.UBER to 10_000L),
+            ),
+            monday.atTime(20, 0),
+        )
+
+        assertEquals(15_000L, NightRollover.unpaid(recorded, tuesday)[item.id]?.cents)
+        val paid = recorded.copy(
+            shifts = listOf(shift.copy(pendingEarnings = emptyMap())),
+            pending = emptyMap(),
+        )
+        assertEquals(5_000L, NightRollover.unpaid(paid, tuesday)[item.id]?.cents)
+    }
+
 }

@@ -71,10 +71,11 @@ jobs:
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           "$BT/apksigner" verify --print-certs "$APK" | tee signer.txt
           EXPECTED_CERTIFICATE=56498d841813607a0d378dbbac73dce1bd4f61ecd70346cf218d17166f123fff
-          grep -Fq "certificate SHA-256 digest: $EXPECTED_CERTIFICATE" signer.txt || {
-            echo "Unexpected signing certificate; expected SHA-256 $EXPECTED_CERTIFICATE." >&2
+          ACTUAL_CERTIFICATE=$(sed -n 's/.*certificate SHA-256 digest: *//p' signer.txt | head -1 | tr -d ':' | tr '[:upper:]' '[:lower:]')
+          if [ "$ACTUAL_CERTIFICATE" != "$EXPECTED_CERTIFICATE" ]; then
+            echo "Unexpected signing certificate; expected SHA-256 $EXPECTED_CERTIFICATE, got $ACTUAL_CERTIFICATE." >&2
             exit 1
-          }
+          fi
           VERSION=$(grep -m1 'versionName = ' app/build.gradle.kts | sed 's/.*"\(.*\)".*/\1/')
           CODE=$(grep -m1 'versionCode = ' app/build.gradle.kts | tr -dc '0-9')
           EXPECTED_TAG="v$VERSION"

@@ -27,6 +27,7 @@ import com.steven.nightlybudget.domain.Dates
 import com.steven.nightlybudget.domain.Money
 import com.steven.nightlybudget.domain.TargetEngine
 import com.steven.nightlybudget.domain.TargetResult
+import com.steven.nightlybudget.domain.TonightNumber
 import java.time.LocalDate
 import kotlin.math.abs
 
@@ -105,26 +106,35 @@ fun SkipNightDialog(
  * tap away instead of four panels of reverse-engineering.
  */
 @Composable
-fun ShowTheMath(target: TargetResult, modifier: Modifier = Modifier) {
+fun ShowTheMath(target: TargetResult, night: TonightNumber, modifier: Modifier = Modifier) {
     var open by rememberSaveable { mutableStateOf(false) }
-    val stillToEarn = (target.totalCents - target.coveredCents).coerceAtLeast(0L)
+    val plan = night.plan
+    val ahead = night.targetDate.isAfter(target.today)
+    val dueCents = (plan?.dueCents ?: 0L) + (plan?.goalCents ?: 0L)
 
     PanelCard(modifier = modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("Where tonight's number comes from", style = MaterialTheme.typography.titleSmall)
+            Text(
+                text = if (ahead) {
+                    "Where the ${Dates.short(night.targetDate)} target comes from"
+                } else {
+                    "Where tonight's number comes from"
+                },
+                style = MaterialTheme.typography.titleSmall,
+            )
             Spacer(Modifier.height(6.dp))
             if (open) {
                 MathRow(
                     label = "Gas & food allowance",
-                    value = Money.format(target.allowanceCents),
+                    value = Money.format(plan?.allowanceCents ?: 0L),
                     note = "What you set aside to spend on a shift, in Money.",
                 )
                 MathRow(
-                    label = "Bills due by ${Dates.short(target.windowEnd)}",
-                    value = Money.format(target.dueTotalCents),
+                    label = "Bills due by ${Dates.short(night.targetDate.plusDays(6))}",
+                    value = Money.format(dueCents),
                     note = "Each bill is split over the nights before its own due date.",
                 )
-                val goalCents = target.nextShift?.goalCents ?: 0L
+                val goalCents = plan?.goalCents ?: 0L
                 if (goalCents > 0L) {
                     MathRow(
                         label = "Goals counted in the number",
@@ -135,28 +145,32 @@ fun ShowTheMath(target: TargetResult, modifier: Modifier = Modifier) {
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 MathRow(
                     label = "Nightly minimum",
-                    value = Money.format(target.totalCents),
+                    value = Money.format(night.targetCents),
                     note = null,
                     emphasise = true,
                 )
-                if (target.coveredCents > 0L) {
+                if (night.coveredCents > 0L) {
                     MathRow(
                         label = "Covered by money you already have",
-                        value = "− ${Money.format(target.coveredCents)}",
-                        note = "Unassigned balances count toward the night, so you earn less.",
+                        value = "− ${Money.format(night.coveredCents)}",
+                        note = if (ahead) {
+                            "This is what remains after tonight's target is covered, so the same money is counted once."
+                        } else {
+                            "Unassigned balances count toward the night, so you earn less."
+                        },
                     )
                     MathRow(
                         label = "Still to earn",
-                        value = Money.format(stillToEarn),
+                        value = Money.format(night.remainingCents),
                         note = null,
                         emphasise = true,
                     )
                 }
-                if (target.laterCents > 0L) {
+                if (night.laterCents > 0L) {
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "${Money.format(target.laterCents)} of bills due after " +
-                            "${Dates.short(target.windowEnd)} is held back until it comes inside the " +
+                        text = "${Money.format(night.laterCents)} of bills due after " +
+                            "${Dates.short(night.windowEnd ?: target.windowEnd)} is held back until it comes inside the " +
                             "week, so no single night carries it.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

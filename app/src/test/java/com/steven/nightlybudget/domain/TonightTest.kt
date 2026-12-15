@@ -82,6 +82,54 @@ class TonightTest {
     }
 
     @Test
+    fun `the home target advances to the next scheduled night and spends tonight coverage once`() {
+        val document = AppState(
+            balances = mapOf(Account.UBER to 15_000L),
+            shifts = listOf(
+                Shift(id = "tonight", date = Dates.key(monday), uberCents = 15_000L),
+            ),
+            settings = Settings(
+                drivingDays = setOf(DayOfWeek.MONDAY),
+                gasAllowanceCents = 10_000L,
+                foodAllowanceCents = 0L,
+            ),
+        )
+
+        val current = Tonight.of(document, monday)
+        val displayed = Tonight.display(document, monday)
+
+        assertEquals(10_000L, current.targetCents)
+        assertEquals(0L, current.remainingCents)
+        assertEquals(monday.plusDays(7), displayed.targetDate)
+        assertEquals(10_000L, displayed.targetCents)
+        assertEquals(5_000L, displayed.coveredCents)
+        assertEquals(5_000L, displayed.remainingCents)
+        assertEquals(15_000L, current.coveredCents + displayed.coveredCents)
+        assertEquals(15_000L, displayed.earnedCents)
+        assertEquals("$50.00 to go for ${Dates.short(monday.plusDays(7))}", displayed.title)
+        assertTrue(displayed.detail.contains("$50.00 of $100.00 covered"))
+        assertTrue(displayed.detail.contains("$150.00 earned tonight"))
+    }
+
+    @Test
+    fun `an incomplete current target stays focused on tonight`() {
+        val document = AppState(
+            balances = mapOf(Account.UBER to 9_999L),
+            settings = Settings(
+                drivingDays = setOf(DayOfWeek.MONDAY),
+                gasAllowanceCents = 10_000L,
+                foodAllowanceCents = 0L,
+            ),
+        )
+
+        val displayed = Tonight.display(document, monday)
+
+        assertEquals(monday, displayed.targetDate)
+        assertEquals(1L, displayed.remainingCents)
+        assertEquals("$0.01 to go tonight", displayed.title)
+    }
+
+    @Test
     fun `pending money only counts when it is switched on`() {
         val off = state(pending = mapOf(Account.UBER to 1_000L), pendingEnabled = false)
         val on = state(pending = mapOf(Account.UBER to 1_000L), pendingEnabled = true)

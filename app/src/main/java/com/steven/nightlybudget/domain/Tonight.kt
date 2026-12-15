@@ -5,11 +5,9 @@ import java.time.LocalDate
 /**
  * Tonight's number, computed once.
  *
- * Every surface — the shade, the widget, the hero, the pace card, the "show the math" panel — used
- * to work this out for itself, and they had quietly drifted apart: the shade subtracted the money on
- * hand, the pace card subtracted only what had been logged, the widget did a third thing. Two bugs
- * were reported for exactly that reason. They all read this now, so a disagreement is a test failure
- * rather than a screenshot.
+ * The home hero and live notification use [Tonight.display] to move forward after a night is covered;
+ * date-specific workflows use [Tonight.of]. Both paths share this calculation and TargetEngine, so
+ * a disagreement is a test failure rather than a screenshot.
  *
  * Only money that is still there is ever counted. The Uber and Lyft figures are account balances,
  * not the night's gross takings, and "in hand" is the sum of all four accounts: a fare raises them,
@@ -47,6 +45,10 @@ data class TonightNumber(
      * back to the two named fields, which is how every caller before this field read.
      */
     val platformBalances: Map<Account, Long> = emptyMap(),
+    /** Bills held outside the selected target's funding window, for the home explanation. */
+    val laterCents: Long = 0L,
+    val laterItemCount: Int = 0,
+    val windowEnd: LocalDate? = null,
 ) {
     /** The whole shift as planned. */
     val hoursLabel: String get() = "${shiftMinutes / 60}h"
@@ -67,21 +69,42 @@ data class TonightNumber(
         }
     val isNight: Boolean get() = plan?.isNight == true
     val covered: Boolean get() = targetCents > 0L && remainingCents == 0L
+    /** The date whose target this number describes; earnings remain attached to [date]. */
+    val targetDate: LocalDate get() = plan?.date ?: date
+
+    private val targetDateLabel: String
+        get() = when {
+            targetDate == date -> "Tonight"
+            targetDate == date.plusDays(1) -> "Tomorrow night"
+            else -> Dates.short(targetDate)
+        }
+
+    private val targetDatePhrase: String
+        get() = when {
+            targetDate == date -> "tonight"
+            targetDate == date.plusDays(1) -> "tomorrow night"
+            else -> "${Dates.short(targetDate)}"
+        }
 
     /** The notification's headline, word for word. */
     val title: String
         get() = when {
-            targetCents <= 0L -> "Nothing due tonight"
-            remainingCents <= 0L -> "Tonight is covered"
-            else -> "${Money.format(remainingCents)} to go tonight"
+            targetCents <= 0L -> "Nothing due $targetDatePhrase"
+            remainingCents <= 0L -> "$targetDateLabel is covered"
+            targetDate == date -> "${Money.format(remainingCents)} to go tonight"
+            else -> "${Money.format(remainingCents)} to go for $targetDatePhrase"
         }
 
     /** The line under it, with the hourly rate and the money already on hand. */
     val detail: String
         get() {
             val line = when {
+                targetDate != date && targetCents > 0L ->
+                    "${Money.format(coveredCents)} of ${Money.format(targetCents)} covered for " +
+                        "$targetDatePhrase · ${Money.format(earnedCents)} earned tonight · " +
+                        "${Money.format(inHandCents)} in hand"
                 targetCents <= 0L ->
-                    "No bills land tonight · ${Money.format(inHandCents)} in hand"
+                    "No bills land $targetDatePhrase · ${Money.format(inHandCents)} in hand"
                 remainingCents <= 0L ->
                     "${Money.format(targetCents)} target covered · ${Money.format(inHandCents)} in hand"
                 else -> {
@@ -165,8 +188,57 @@ object Tonight {
         /** The moment being read. Pinned in tests, so a shift's hour is not the wall's. */
         now: Long = System.currentTimeMillis(),
     ): TonightNumber {
+        return calculate(state, date, onBreak, now, advanceAfterCoveredNight = false)
+    }
+
+    /**
+     * The main hero and ongoing notification move on to the next scheduled night after this one is
+     * fully covered. TargetEngine has already allocated balances in date order, so the next plan's
+     * covered amount is only the money left after tonight; it must not be added to tonight's target.
+     * Shift earnings and the running clock still describe [date].
+     */
+    fun display(
+        state: AppState,
+        date: LocalDate = LocalDate.now(),
+        onBreak: Boolean = false,
+        now: Long = System.currentTimeMillis(),
+    ): TonightNumber = calculate(state, date, onBreak, now, advanceAfterCoveredNight = true)
+
+    private fun calculate(
+        state: AppState,
+        date: LocalDate,
+        onBreak: Boolean,
+        now: Long,
+        advanceAfterCoveredNight: Boolean,
+    ): TonightNumber {
         val target = TargetEngine.compute(state, date)
-        val plan = target.week.firstOrNull { it.date == date } ?: target.nextShift
+        var selectedTarget = target
+        val datedPlan = target.week.firstOrNull { it.date == date }
+        val currentPlan = if (advanceAfterCoveredNight) {
+            datedPlan?.takeIf { it.isNight } ?: target.nextShift
+        } else {
+            datedPlan ?: target.nextShift
+        }
+        val plan = if (
+            advanceAfterCoveredNight &&
+            currentPlan != null &&
+            currentPlan.date == date &&
+            currentPlan.isNight &&
+            currentPlan.totalCents > 0L &&
+            currentPlan.shortfallCents == 0L
+        ) {
+            val availableAfterTonight =
+                (state.unassigned() - currentPlan.coveredCents).coerceAtLeast(0L)
+            val continuation = TargetEngine.computeContinuation(
+                state = state,
+                today = date.plusDays(1),
+                availableCents = availableAfterTonight,
+            )
+            if (continuation.nextShift != null) selectedTarget = continuation
+            continuation.nextShift ?: currentPlan
+        } else {
+            currentPlan
+        }
         val total = (plan?.totalCents ?: 0L).coerceAtLeast(0L)
         val covered = (plan?.coveredCents ?: 0L).coerceIn(0L, total)
         val remaining = total - covered
@@ -196,6 +268,9 @@ object Tonight {
             uberCents = state.balance(Account.UBER),
             lyftCents = state.balance(Account.LYFT),
             platformBalances = state.platforms().associateWith { state.balance(it) },
+            laterCents = selectedTarget.laterCents,
+            laterItemCount = selectedTarget.laterItems.size,
+            windowEnd = selectedTarget.windowEnd,
         )
     }
 }

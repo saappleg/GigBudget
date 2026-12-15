@@ -39,15 +39,23 @@ jobs:
       - name: Assemble debug APK
         run: ./gradlew --no-daemon :app:assembleDebug
 
+      - name: Grant the ephemeral runner KVM access
+        run: |
+          if [ ! -e /dev/kvm ]; then
+            echo "/dev/kvm is not available on this runner." >&2
+            exit 1
+          fi
+          sudo chown "$(id -un)" /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+
       - name: Emulator UI and document smoke tests
         uses: reactivecircus/android-emulator-runner@v2.38.0
-        env:
-          ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: 36
           target: google_apis
           arch: x86_64
           profile: pixel_2
+          disable-linux-hw-accel: false
           disable-animations: true
           emulator-boot-timeout: 900
           script: ./gradlew --no-daemon -PemuAbi :app:connectedDebugAndroidTest

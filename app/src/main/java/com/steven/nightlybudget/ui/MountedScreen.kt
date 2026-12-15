@@ -80,7 +80,8 @@ fun MountedScreen(
     actions: AppActions,
     onMessage: (String) -> Unit,
     onExit: () -> Unit,
-    onOpenShift: () -> Unit,
+    onOpenShift: (CloseOutDraft) -> Unit,
+    onLogShift: () -> Unit = {},
     /** Set by the shade's Uber or Lyft button, so the pad opens on the platform that was tapped. */
     initialFarePlatform: Account? = null,
     modifier: Modifier = Modifier,
@@ -132,7 +133,7 @@ fun MountedScreen(
                     actions = actions,
                     onMessage = onMessage,
                     onExit = onExit,
-                    onOpenShift = onOpenShift,
+                    onOpenShift = onLogShift,
                     onEndShift = {
                         actions.stopShift()
                         closingOut = true
@@ -194,16 +195,15 @@ fun MountedScreen(
     if (closingOut) {
         CloseOutDialog(
             state = state,
-            target = target,
             onDismiss = { closingOut = false },
             onSubmit = { shift ->
                 actions.logShift(shift)
                 closingOut = false
                 onMessage("Night logged · ${Money.format(shift.earningsCents)}")
             },
-            onOpenFull = {
+            onOpenFull = { draft ->
                 closingOut = false
-                onOpenShift()
+                onOpenShift(draft)
             },
         )
     }
@@ -230,7 +230,7 @@ private fun FigureBlock(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
             )
-            OutlinedButton(onClick = onExit) { Text("Done") }
+            OutlinedButton(onClick = onExit) { Text("Back to Tonight") }
         }
         Spacer(Modifier.height(6.dp))
         MoneyFigure(

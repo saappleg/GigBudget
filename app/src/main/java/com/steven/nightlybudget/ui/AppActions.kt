@@ -20,7 +20,7 @@ interface AppActions {
     fun setBalance(account: Account, cents: Long)
 
     /** Applies all four account balances at once so every tracker recomputes in one step. */
-    fun setBalances(balances: Map<Account, Long>)
+    fun setBalances(balances: Map<Account, Long>): Boolean
     fun transfer(from: Account, to: Account, cents: Long): Boolean
     fun setAllowances(gasCents: Long, foodCents: Long)
     fun setCutoffHour(hour: Int)
@@ -43,7 +43,7 @@ interface AppActions {
     fun setDrivingDays(days: Set<DayOfWeek>)
     fun setPayoutDay(day: DayOfWeek)
     fun setBackupBalanceLimit(platform: Account, cents: Long)
-    fun recordBackupAdvance(platform: Account, depositedTo: Account, cents: Long): Boolean
+    fun recordBackupAdvance(platform: Account, depositedTo: Account?, cents: Long): Boolean
     fun recordBackupRepayment(platform: Account, paidFrom: Account?, cents: Long): Boolean
     fun setRemindersEnabled(enabled: Boolean)
     fun markOnboarded()
@@ -249,7 +249,7 @@ interface AppActions {
 
 object NoopActions : AppActions {
     override fun setBalance(account: Account, cents: Long) = Unit
-    override fun setBalances(balances: Map<Account, Long>) = Unit
+    override fun setBalances(balances: Map<Account, Long>) = true
     override fun transfer(from: Account, to: Account, cents: Long): Boolean = false
     override fun setAllowances(gasCents: Long, foodCents: Long) = Unit
     override fun setCutoffHour(hour: Int) = Unit
@@ -263,7 +263,7 @@ object NoopActions : AppActions {
     override fun setDrivingDays(days: Set<DayOfWeek>) = Unit
     override fun setPayoutDay(day: DayOfWeek) = Unit
     override fun setBackupBalanceLimit(platform: Account, cents: Long) = Unit
-    override fun recordBackupAdvance(platform: Account, depositedTo: Account, cents: Long): Boolean = false
+    override fun recordBackupAdvance(platform: Account, depositedTo: Account?, cents: Long): Boolean = false
     override fun recordBackupRepayment(platform: Account, paidFrom: Account?, cents: Long): Boolean = false
     override fun setRemindersEnabled(enabled: Boolean) = Unit
     override fun markOnboarded() = Unit

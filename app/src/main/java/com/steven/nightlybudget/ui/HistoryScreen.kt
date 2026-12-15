@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -95,9 +96,10 @@ fun HistoryScreen(
     val insights = remember(state.shifts, state.settings.payoutDay, target.today) {
         Stats.compute(state, target.today)
     }
-    // The list is the whole log, not the last eight rows: the filter is how it is made short again.
+    // Show a short recent list before the reports; older rows stay available on demand.
     var range by remember { mutableStateOf(NightRange.ALL) }
     var platform by remember { mutableStateOf(NightPlatform.ANY) }
+    var showAllNights by rememberSaveable { mutableStateOf(false) }
     var receipt by remember { mutableStateOf<Shift?>(null) }
     var editing by remember { mutableStateOf<Shift?>(null) }
     // A filter for an app that has just been switched off falls back to "any app" rather than
@@ -114,6 +116,7 @@ fun HistoryScreen(
             payoutDay = state.settings.payoutDay,
         )
     }
+    val visibleNights = if (showAllNights) nights else nights.take(10)
     val miles = remember(state.shifts, state.offers) { Mileage.split(state) }
     val hours = remember(state.shifts) { Hours.read(state.shifts) }
     val fuel = remember(state.fillUps) { Fuel.summary(state.fillUps) }
@@ -189,6 +192,74 @@ fun HistoryScreen(
     ) {
         item(key = "hero") { IncomeHero(insights) }
 
+        item(key = "recent-header") {
+            SectionHeader(text = "Nights", trailing = Nights.label(activePlatform, nights.size))
+        }
+
+        item(key = "night-filters") {
+            PanelCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        NightRange.entries.forEach { option ->
+                            FilterChip(
+                                selected = range == option,
+                                onClick = { range = option },
+                                label = { Text(option.label) },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        NightPlatform.entries
+                            .filter { option ->
+                                option.account == null ||
+                                    option.account in state.settings.enabledPlatforms
+                            }
+                            .forEach { option ->
+                                FilterChip(
+                                    selected = activePlatform == option,
+                                    onClick = { platform = option },
+                                    label = { Text(option.label) },
+                                )
+                            }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Tap a night to see its whole receipt, or to fix it.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        if (nights.isEmpty()) {
+            item(key = "nights-empty") {
+                Text(
+                    "No nights match this filter. Widen it, or log a shift on Tonight.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        items(items = visibleNights, key = { it.id }) { shift ->
+            NightRow(
+                shift = shift,
+                floorCents = state.settings.nightFloorCents,
+                onOpen = { receipt = shift },
+            )
+        }
+        if (nights.size > 10) {
+            item(key = "night-list-toggle") {
+                TextButton(
+                    onClick = { showAllNights = !showAllNights },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(if (showAllNights) "Show fewer nights" else "Show all ${nights.size} nights")
+                }
+            }
+        }
         item(key = "week-timeline") { WeekTimeline(state, target.today) }
 
         item(key = "settle") {
@@ -496,64 +567,7 @@ fun HistoryScreen(
             }
         }
 
-        item(key = "recent-header") {
-            SectionHeader(text = "Nights", trailing = Nights.label(activePlatform, nights.size))
-        }
 
-        item(key = "night-filters") {
-            PanelCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        NightRange.entries.forEach { option ->
-                            FilterChip(
-                                selected = range == option,
-                                onClick = { range = option },
-                                label = { Text(option.label) },
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        NightPlatform.entries
-                            .filter { option ->
-                                option.account == null ||
-                                    option.account in state.settings.enabledPlatforms
-                            }
-                            .forEach { option ->
-                                FilterChip(
-                                    selected = activePlatform == option,
-                                    onClick = { platform = option },
-                                    label = { Text(option.label) },
-                                )
-                            }
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "Tap a night to see its whole receipt, or to fix it.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-
-        if (nights.isEmpty()) {
-            item(key = "nights-empty") {
-                Text(
-                    "No nights match this filter. Widen it, or log a shift on Tonight.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-
-        items(items = nights, key = { it.id }) { shift ->
-            NightRow(
-                shift = shift,
-                floorCents = state.settings.nightFloorCents,
-                onOpen = { receipt = shift },
-            )
-        }
     }
 
     receipt?.let { shift ->

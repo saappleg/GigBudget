@@ -226,71 +226,6 @@ fun BalancesScreen(
             }
         }
 
-        item(key = "plaid-bank-balances") {
-            PlaidBankBalancesCard(
-                state = state,
-                actions = actions,
-                onMessage = onMessage,
-            )
-        }
-
-        item(key = "platform-backup-balances") {
-            BackupBalanceCard(
-                state = state,
-                actions = actions,
-                onMessage = onMessage,
-            )
-        }
-
-        if (Account.GIGS.any {
-                state.payoutTiming(it) == PayoutTiming.WEEKLY && state.pendingBalance(it) > 0L
-            }
-        ) {
-            item(key = "pending") {
-                PendingCard(state = state, actions = actions, onMessage = onMessage)
-            }
-        }
-
-        // The one-tap way back from a mis-tapped payment, payout or reconciliation. The label is in
-        // the key so a new move brings its own row instead of leaving the old one on screen.
-        val undoLabel = actions.moneyUndoLabel()
-        if (undoLabel != null) {
-            item(key = "money-undo-$undoLabel") {
-                PanelCard(Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                "Last money move",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                            Text(undoLabel, style = MaterialTheme.typography.bodyMedium)
-                        }
-                        TextButton(onClick = {
-                            val undone = actions.undoMoneyMove()
-                            onMessage(
-                                if (undone != null) "Put back · $undone"
-                                else "There is nothing to put back",
-                            )
-                        }) { Text("Undo") }
-                    }
-                }
-            }
-        }
-
-        item(key = "flow-header") { SectionHeader(text = "Cash flow", trailing = "today") }
-
-        item(key = "projection") { ProjectionCard(state = state, today = target.today) }
-
-        item(key = "off-device") { OffDeviceCard(state = state, onMessage = onMessage) }
-
-        item(key = "reconcile") {
-            ReconcileCard(state = state, actions = actions, onMessage = onMessage)
-        }
-
         item(key = "update") {
             PanelCard(modifier = Modifier.fillMaxWidth()) {
                 Column(
@@ -383,6 +318,71 @@ fun BalancesScreen(
                     }
                 }
             }
+        }
+
+        item(key = "plaid-bank-balances") {
+            PlaidBankBalancesCard(
+                state = state,
+                actions = actions,
+                onMessage = onMessage,
+            )
+        }
+
+        item(key = "platform-backup-balances") {
+            BackupBalanceCard(
+                state = state,
+                actions = actions,
+                onMessage = onMessage,
+            )
+        }
+
+        if (Account.GIGS.any {
+                state.payoutTiming(it) == PayoutTiming.WEEKLY && state.pendingBalance(it) > 0L
+            }
+        ) {
+            item(key = "pending") {
+                PendingCard(state = state, actions = actions, onMessage = onMessage)
+            }
+        }
+
+        // The one-tap way back from a mis-tapped payment, payout or reconciliation. The label is in
+        // the key so a new move brings its own row instead of leaving the old one on screen.
+        val undoLabel = actions.moneyUndoLabel()
+        if (undoLabel != null) {
+            item(key = "money-undo-$undoLabel") {
+                PanelCard(Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "Last money move",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(undoLabel, style = MaterialTheme.typography.bodyMedium)
+                        }
+                        TextButton(onClick = {
+                            val undone = actions.undoMoneyMove()
+                            onMessage(
+                                if (undone != null) "Put back · $undone"
+                                else "There is nothing to put back",
+                            )
+                        }) { Text("Undo") }
+                    }
+                }
+            }
+        }
+
+        item(key = "flow-header") { SectionHeader(text = "Cash flow", trailing = "today") }
+
+        item(key = "projection") { ProjectionCard(state = state, today = target.today) }
+
+        item(key = "off-device") { OffDeviceCard(state = state, onMessage = onMessage) }
+
+        item(key = "reconcile") {
+            ReconcileCard(state = state, actions = actions, onMessage = onMessage)
         }
 
         item(key = "payouts") {

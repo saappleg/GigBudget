@@ -3,6 +3,7 @@ package com.steven.nightlybudget
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.steven.nightlybudget.data.BudgetStore
+import com.steven.nightlybudget.domain.Account
 import com.steven.nightlybudget.domain.AppState
 import com.steven.nightlybudget.domain.BudgetItem
 import com.steven.nightlybudget.domain.Dates
@@ -37,7 +38,7 @@ class DocumentSmokeTest {
         assertEquals(state.goals.size, decoded.goals.size)
         assertEquals(state.timeOff, decoded.timeOff)
         assertEquals(state.drivenAnyway, decoded.drivenAnyway)
-        assertEquals(state.balances, decoded.balances)
+        assertEquals(Account.entries.associateWith(state::balance), Account.entries.associateWith(decoded::balance))
     }
 
     @Test

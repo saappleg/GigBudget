@@ -52,6 +52,33 @@ class BudgetStoreTest {
     }
 
     @Test
+    fun `logged night rolls on next plan after local reload and preserves legacy exports`() {
+        val repository = freshRepository()
+        val night = com.steven.nightlybudget.domain.Dates.nightDate(5)
+        val key = night.toString()
+        val next = night.plusDays(1)
+        repository.replaceAll(AppState(
+            items = listOf(BudgetItem("rent", "Rent", 45_000L, night.plusDays(3).toString())),
+            settings = Settings(
+                drivingDays = DayOfWeek.entries.toSet(), nightCutoffHour = 5,
+                gasAllowanceCents = 0L, foodAllowanceCents = 0L, pendingEnabled = false,
+            ),
+        ))
+        repository.logShift(Shift("shift", key, uberCents = 10_000L, minutes = 60))
+        val context = RuntimeEnvironment.getApplication()
+        val restored = BudgetRepository(context).state.value
+        val nextPlan = TargetEngine.compute(restored, next).nextShift!!
+        assertEquals(5_000L, nextPlan.rolledCents)
+        assertEquals(20_000L, nextPlan.shortfallCents)
+        assertEquals(1, restored.shifts.size)
+        val backup = BudgetStore.encode(restored)
+        assertEquals(restored.nightTargets, BudgetStore.decodeBackup(backup).nightTargets)
+        backup.remove("nightTargets")
+        backup.remove("completedNightTargets")
+        assertTrue(BudgetStore.decodeBackup(backup).nightTargets.isEmpty())
+    }
+
+    @Test
     fun `saved state reloads exactly`() {
         val context = RuntimeEnvironment.getApplication()
         val state = Blank.state().copy(

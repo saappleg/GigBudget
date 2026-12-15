@@ -1,5 +1,7 @@
 package com.steven.nightlybudget.ui
 
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +15,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -23,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.Role
 import com.steven.nightlybudget.domain.Account
 import com.steven.nightlybudget.domain.AppState
 import com.steven.nightlybudget.domain.BackupBalancePrograms
@@ -77,7 +81,10 @@ fun BackupBalanceCard(
             onSubmit = { depositedTo, cents ->
                 val recorded = actions.recordBackupAdvance(platform, depositedTo, cents)
                 if (recorded) {
-                    onMessage("${platform.label} advance recorded as borrowed money.")
+                    onMessage(
+                        if (depositedTo == null) "Advance debt recorded. Money balances were unchanged."
+                        else "${platform.label} advance recorded as borrowed money.",
+                    )
                     advancePlatform = null
                 } else {
                     onMessage("Enter an amount no greater than the backup funds available.")
@@ -214,10 +221,11 @@ private fun BackupAdvanceDialog(
     state: AppState,
     platform: Account,
     onDismiss: () -> Unit,
-    onSubmit: (Account, Long) -> Unit,
+    onSubmit: (Account?, Long) -> Unit,
 ) {
     var amountText by rememberSaveable(platform) { mutableStateOf("") }
     var depositedTo by rememberSaveable(platform) { mutableStateOf(platform) }
+    var alreadyReflected by rememberSaveable(platform) { mutableStateOf<Boolean?>(null) }
     val amount = Money.parseToCents(amountText)
     val choices = (state.visibleAccounts() + platform).distinct()
     AlertDialog(
@@ -225,11 +233,30 @@ private fun BackupAdvanceDialog(
         title = { Text("Record ${platform.label} advance") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    "This adds borrowed funds to a Money balance and increases the amount owed. " +
-                        "It does not add earnings.",
-                )
-                AccountChoice("Deposit to", depositedTo, choices) { depositedTo = it }
+                Text("Does the Money balance already include this advance?")
+                Column(Modifier.selectableGroup()) {
+                    listOf(
+                        true to "Yes, record debt only",
+                        false to "No, add the cash and record the debt",
+                    ).forEach { (choice, label) ->
+                        Row(
+                            Modifier.fillMaxWidth().selectable(
+                                selected = alreadyReflected == choice,
+                                onClick = { alreadyReflected = choice },
+                                role = Role.RadioButton,
+                            ),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = alreadyReflected == choice, onClick = null)
+                            Text(label, Modifier.padding(start = 8.dp))
+                        }
+                    }
+                }
+                if (alreadyReflected == false) {
+                    AccountChoice("Deposit to", depositedTo, choices) { depositedTo = it }
+                } else if (alreadyReflected == true) {
+                    Text("Choose this if Plaid or a manual entry already added the cash to Money.")
+                }
                 DraftMoneyField(
                     "Advance amount · up to ${Money.format(state.backupBalanceAvailable(platform))}",
                     amountText,
@@ -239,8 +266,14 @@ private fun BackupAdvanceDialog(
         },
         confirmButton = {
             TextButton(
-                enabled = amount != null && amount > 0L && amount <= state.backupBalanceAvailable(platform),
-                onClick = { amount?.let { onSubmit(depositedTo, it) } },
+                enabled = alreadyReflected != null && amount != null &&
+                    amount > 0L && amount <= state.backupBalanceAvailable(platform),
+                onClick = {
+                    val reflected = alreadyReflected
+                    if (reflected != null && amount != null) {
+                        onSubmit(if (reflected) null else depositedTo, amount)
+                    }
+                },
             ) { Text("Record advance") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },

@@ -25,6 +25,7 @@ import com.steven.nightlybudget.domain.Payout
 import com.steven.nightlybudget.domain.PayoutTiming
 import com.steven.nightlybudget.domain.Money
 import com.steven.nightlybudget.domain.NightCost
+import com.steven.nightlybudget.domain.NightRollover
 import com.steven.nightlybudget.domain.Policy
 import com.steven.nightlybudget.domain.QuickLog
 import com.steven.nightlybudget.domain.Recurrence
@@ -95,7 +96,7 @@ class BudgetRepository internal constructor(private val context: Context) {
         // funded by money that is gone and the week comes up short. Every write goes through here,
         // so a withdrawal, a spend the app did not see and a balance typed down all trim in one
         // place.
-        val transformed = transform(previous)
+        val transformed = NightRollover.record(previous, transform(previous))
         var next = SetAside.fit(transformed)
         if (next == previous) return
         val changes = Account.entries.associateWith { next.balance(it) - previous.balance(it) }
@@ -199,8 +200,9 @@ class BudgetRepository internal constructor(private val context: Context) {
         )
     }
 
-    fun setBalances(values: Map<Account, Long>) {
+    fun setBalances(values: Map<Account, Long>): Boolean {
         val before = _state.value
+        if (values.all { (account, cents) -> before.balance(account) == cents }) return true
         update { state ->
             val updated = state.balances.toMutableMap()
             values.forEach { (account, cents) -> updated[account] = cents }
@@ -209,7 +211,9 @@ class BudgetRepository internal constructor(private val context: Context) {
                 settings = state.settings.copy(lastBalancesEditedMillis = System.currentTimeMillis()),
             )
         }
-        if (_state.value !== before) rememberMoneyMove("Balances saved", before)
+        val saved = _state.value !== before
+        if (saved) rememberMoneyMove("Balances saved", before)
+        return saved
     }
 
     /**
@@ -697,22 +701,33 @@ class BudgetRepository internal constructor(private val context: Context) {
         state.copy(settings = state.settings.copy(backupBalanceLimits = limits))
     }
 
-    /** Adds borrowed funds to that platform's balance and records the outstanding liability. */
-    fun recordBackupAdvance(platform: Account, depositedTo: Account, cents: Long): Boolean {
+    /** Records debt, adding cash only when it is not already reflected in Money. */
+    fun recordBackupAdvance(platform: Account, depositedTo: Account?, cents: Long): Boolean {
         if (!BackupBalancePrograms.supports(platform) || cents <= 0L) return false
         val before = _state.value
+        // Reject invalid input before entering the write path, which consumes the pending Undo.
+        if (cents > before.backupBalanceAvailable(platform)) return false
+        if (depositedTo != null && before.balance(depositedTo) > Long.MAX_VALUE - cents) return false
         var recorded = false
-        update("${platform.label} backup advance · ${Money.format(cents)}") { state ->
+        update(
+            description = "${platform.label} backup advance · ${Money.format(cents)}",
+            recordActivityWithoutBalanceChanges = depositedTo == null,
+        ) { state ->
             if (cents > state.backupBalanceAvailable(platform)) return@update state
-            val newBalance = runCatching { Math.addExact(state.balance(depositedTo), cents) }.getOrNull()
-                ?: return@update state
+            val balances = if (depositedTo == null) state.balances else {
+                val newBalance = runCatching { Math.addExact(state.balance(depositedTo), cents) }
+                    .getOrNull() ?: return@update state
+                state.balances + (depositedTo to newBalance)
+            }
             val newOwed = runCatching { Math.addExact(state.backupBalanceOwed(platform), cents) }.getOrNull()
                 ?: return@update state
             recorded = true
             state.copy(
-                balances = state.balances + (depositedTo to newBalance),
+                balances = balances,
                 backupBalanceOwed = state.backupBalanceOwed + (platform to newOwed),
-                settings = state.settings.copy(lastBalancesEditedMillis = System.currentTimeMillis()),
+                settings = if (depositedTo == null) state.settings else {
+                    state.settings.copy(lastBalancesEditedMillis = System.currentTimeMillis())
+                },
             )
         }
         val saved = recorded && _state.value !== before

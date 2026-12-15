@@ -6,6 +6,11 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Tag to create after the signed artifacts pass verification
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -14,27 +19,34 @@ jobs:
   signed:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6.3.0
         with:
           distribution: temurin
           java-version: "21"
 
-      - uses: android-actions/setup-android@v4
+      - uses: android-actions/setup-android@v4.0.4
 
       - name: Android SDK packages
         run: |
           SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-          # compileSdk 37.2 is newer than the runner image ships. The id is slash-separated for a
-          # minor platform; AGP can install it too, so a miss here is not fatal.
           "$SDK/cmdline-tools/latest/bin/sdkmanager" "platforms/android-37.2" || true
 
+      - name: Compile debug Kotlin
+        run: ./gradlew --no-daemon :app:compileDebugKotlin
+
+      - name: Unit tests
+        run: ./gradlew --no-daemon :app:testDebugUnitTest
+
+      - name: Assemble debug APK
+        run: ./gradlew --no-daemon :app:assembleDebug
 
       - name: Signing key
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          RELEASE_TAG_INPUT: ${{ inputs.release_tag }}
         run: |
           if [ -z "$KEYSTORE_BASE64" ]; then
             echo "KEYSTORE_BASE64 is not set. Add the four signing secrets before a release." >&2
@@ -48,18 +60,29 @@ jobs:
           keyPassword=${{ secrets.KEY_PASSWORD }}
           EOF
 
-      - name: Build, test, sign
-        run: ./gradlew --no-daemon assembleRelease bundleRelease testDebugUnitTest
+      - name: Build signed release APK and bundle
+        run: ./gradlew --no-daemon :app:assembleRelease :app:bundleRelease
 
       - name: Verify signature and checksum the artifacts
         run: |
+          set -euo pipefail
           APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
           AAB=$(ls app/build/outputs/bundle/release/*.aab | head -1)
-          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1)
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           "$BT/apksigner" verify --print-certs "$APK" | tee signer.txt
-          grep -q "certificate SHA-256 digest" signer.txt
+          EXPECTED_CERTIFICATE=56498d841813607a0d378dbbac73dce1bd4f61ecd70346cf218d17166f123fff
+          ACTUAL_CERTIFICATE=$(sed -n 's/.*certificate SHA-256 digest: *//p' signer.txt | head -1 | tr -d ':' | tr '[:upper:]' '[:lower:]')
+          if [ "$ACTUAL_CERTIFICATE" != "$EXPECTED_CERTIFICATE" ]; then
+            echo "Unexpected signing certificate; expected SHA-256 $EXPECTED_CERTIFICATE, got $ACTUAL_CERTIFICATE." >&2
+            exit 1
+          fi
           VERSION=$(grep -m1 'versionName = ' app/build.gradle.kts | sed 's/.*"\(.*\)".*/\1/')
           CODE=$(grep -m1 'versionCode = ' app/build.gradle.kts | tr -dc '0-9')
+          EXPECTED_TAG="v$VERSION"
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "$RELEASE_TAG_INPUT" != "$EXPECTED_TAG" ]; then
+            echo "Release tag must be $EXPECTED_TAG for this app version." >&2
+            exit 1
+          fi
           printf 'VERSION=%s\nCODE=%s\n' "$VERSION" "$CODE" >> "$GITHUB_ENV"
           mkdir -p out
           cp "$APK" "out/GigBudget-$VERSION-build$CODE.apk"
@@ -67,11 +90,12 @@ jobs:
           ( cd out && sha256sum ./* > SHA256SUMS.txt && cat SHA256SUMS.txt )
 
       - name: Release notes from the changelog
-        # One source of truth: the CHANGELOG row is what the release body says.
         run: python3 tools/release_notes.py "$VERSION" > out/RELEASE_NOTES.md
 
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3.0.5
         with:
+          tag_name: ${{ inputs.release_tag || github.ref_name }}
+          target_commitish: ${{ github.sha }}
           draft: true
           body_path: out/RELEASE_NOTES.md
           fail_on_unmatched_files: true

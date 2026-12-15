@@ -355,6 +355,20 @@ data class Shift(
             cashTipsCents + cashRideCents + adjustmentCents
     val expensesCents: Long get() = gasCents + foodCents + otherCents
 
+    /** Earnings from this shift that already contributed to balances spendable by the target. */
+    fun availableEarningsCents(state: AppState): Long {
+        val platformEarnings = Account.GIGS.sumOf { earningsFor(it) + tipsFor(it) }
+        val pending = pendingEarnings?.values?.sum() ?: Account.GIGS.sumOf { platform ->
+            if (state.payoutTiming(platform) == PayoutTiming.WEEKLY) {
+                earningsFor(platform) + tipsFor(platform)
+            } else {
+                0L
+            }
+        }
+        return platformEarnings - pending.coerceIn(0L, platformEarnings) +
+            cashTipsCents + cashRideCents + adjustmentCents
+    }
+
     /**
      * The night's food money split by the account it came out of. Each meal logged on its own names
      * its own account; a figure typed into the shift dialog is the single [foodAccount]. Whatever
@@ -825,6 +839,10 @@ data class AppState(
      * not a debt: a week that was meant to be off carries nothing into the one after it.
      */
     val timeOff: Set<String> = emptySet(),
+    /** Original per-bill shares, keyed by the local earning night. Missing on older data. */
+    val nightTargets: Map<String, List<NightTargetShare>> = emptyMap(),
+    /** A real timed shift ended; it can roll even before its earnings row is logged. */
+    val completedNightTargets: Set<String> = emptySet(),
 ) {
     fun balance(account: Account): Long = balances[account] ?: 0L
     fun totalBalance(): Long = Account.entries.sumOf { balance(it) }

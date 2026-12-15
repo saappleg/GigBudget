@@ -136,6 +136,7 @@ fun BudgetApp(
     // Tonight dialog once it is dismissed.
     var mounted by rememberSaveable { mutableStateOf(false) }
     var openShiftFromMount by remember { mutableStateOf(false) }
+    var closeOutDraftFromMount by remember { mutableStateOf<CloseOutDraft?>(null) }
     /** Held here rather than read from the launch extra, which is cleared as soon as the pad opens. */
     var farePlatformOnLaunch by remember { mutableStateOf<Account?>(null) }
 
@@ -235,9 +236,15 @@ fun BudgetApp(
             actions = actions,
             onMessage = message,
             onExit = { mounted = false },
-            onOpenShift = {
+            onOpenShift = { draft ->
                 mounted = false
                 openShiftFromMount = true
+                closeOutDraftFromMount = draft
+            },
+            onLogShift = {
+                mounted = false
+                openShiftFromMount = true
+                closeOutDraftFromMount = null
             },
             initialFarePlatform = farePlatformOnLaunch,
         )
@@ -469,9 +476,11 @@ fun BudgetApp(
                         nowOverride = nowOverride,
                         onOpenMount = { mounted = true },
                         openShiftOnLaunch = openShiftOnLaunch || openShiftFromMount,
+                        closeOutDraftFromMount = closeOutDraftFromMount,
                         onShiftLaunchHandled = {
                             onShiftLaunchHandled()
                             openShiftFromMount = false
+                            closeOutDraftFromMount = null
                         },
                         openTipOnLaunch = openTipOnLaunch,
                         onTipLaunchHandled = onTipLaunchHandled,

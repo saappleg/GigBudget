@@ -172,11 +172,13 @@ fun ShiftDialog(
     prefill: Shift? = null,
     /** One line explaining where the numbers came from, so a copy never looks like entered data. */
     prefillNote: String? = null,
+    /** In-progress values from the mounted close-out, including entries that are not complete yet. */
+    quickDraft: CloseOutDraft? = null,
 ) {
-    val source = initial ?: draft
-    val amounts = initial ?: prefill ?: draft
+    val source = initial ?: quickDraft?.existing ?: draft
+    val amounts = initial ?: prefill ?: quickDraft?.existing ?: draft
     val editing = initial != null
-    var date by remember { mutableStateOf(source?.let { Dates.parse(it.date) } ?: defaultDate) }
+    var date by remember { mutableStateOf(source?.let { Dates.parse(it.date) } ?: quickDraft?.date ?: defaultDate) }
     // The apps to fill in: the ones switched on, plus any app an existing night already has money
     // on even if it has since been turned off — editing a night must never silently drop it.
     val platforms = remember(state.settings.enabledPlatforms, amounts) {
@@ -184,9 +186,11 @@ fun ShiftDialog(
             (amounts?.earningsFor(it) ?: 0L) > 0L || (amounts?.tipsFor(it) ?: 0L) > 0L
         }).distinct()
     }
-    var earningsDrafts by remember(platforms) {
+    var earningsDrafts by remember(platforms, quickDraft) {
         mutableStateOf(
-            platforms.associateWith { moneyDraft(amounts?.earningsFor(it), editing) },
+            platforms.associateWith { account ->
+                quickDraft?.earnings?.get(account) ?: moneyDraft(amounts?.earningsFor(account), editing)
+            },
         )
     }
     var tipDrafts by remember(platforms) {
@@ -227,16 +231,18 @@ fun ShiftDialog(
     var gasAccount by remember { mutableStateOf(amounts?.gasAccount ?: Account.LYFT) }
     var foodAccount by remember { mutableStateOf(amounts?.foodAccount ?: Account.BANK) }
     var otherAccount by remember { mutableStateOf(amounts?.otherAccount ?: Account.BANK) }
-    var milesText by remember {
+    var milesText by remember(quickDraft) {
         mutableStateOf(
-            amounts?.milesTenths?.takeIf { it > 0 }?.let { Coach.tenthsToMiles(it) } ?: "",
+            quickDraft?.milesText
+                ?: amounts?.milesTenths?.takeIf { it > 0 }?.let { Coach.tenthsToMiles(it) }.orEmpty(),
         )
     }
     // A past night offered as a starting point brings its amounts, never its odometer: the reading
     // belongs to the night it was taken on.
-    var odometerText by remember {
+    var odometerText by remember(quickDraft) {
         mutableStateOf(
-            source?.odometerTenths?.takeIf { it > 0 }?.let { Fuel.odometerText(it) } ?: "",
+            quickDraft?.odometerText
+                ?: source?.odometerTenths?.takeIf { it > 0 }?.let { Fuel.odometerText(it) }.orEmpty(),
         )
     }
     val miles = Coach.parseMilesToTenths(milesText)
@@ -319,7 +325,8 @@ fun ShiftDialog(
     // Taking money back that the bank does not hold would leave a balance it never had: the
     // adjustment is refused rather than quietly clamped to zero.
     val adjustmentTooBig = adjustment != null && adjustment < 0L && -adjustment > available(Account.BANK)
-    val valid = earnings.values.all { it != null } && tips.values.all { it != null } &&
+    val quickDraftIncomplete = quickDraft != null && !earningsAreComplete(platforms, earningsDrafts)
+    val valid = !quickDraftIncomplete && earnings.values.all { it != null } && tips.values.all { it != null } &&
         cashTip != null && adjustment != null &&
         gas != null && food != null && hours != null &&
         !gasTooBig && !gasOnFillUpNight && !foodTooBig && !otherTooBig && !adjustmentTooBig
@@ -334,7 +341,7 @@ fun ShiftDialog(
         appsPaid > 1 -> "${Money.format(earnedCents)} across $appsPaid apps"
         else -> Money.format(earnedCents)
     }
-    val earnedError = earnings.values.any { it == null } || tips.values.any { it == null } ||
+    val earnedError = quickDraftIncomplete || earnings.values.any { it == null } || tips.values.any { it == null } ||
         cashTip == null || adjustment == null || adjustmentTooBig
     val spentCents = (gas ?: 0L) + (food ?: 0L) + other
     val spentSummary = if (spentCents <= 0L) "Nothing spent" else "${Money.format(spentCents)} spent"
@@ -366,12 +373,20 @@ fun ShiftDialog(
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
-                DatePickerRow(
-                    label = "Shift date",
-                    date = date,
-                    onDateSelected = { date = it },
-                    supporting = "A shift that started before midnight belongs to that night.",
-                )
+                if (quickDraft?.existing != null) {
+                    Text(
+                        "Shift date · ${Dates.withYear(date)}. Keeping this date preserves the existing night.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    DatePickerRow(
+                        label = "Shift date",
+                        date = date,
+                        onDateSelected = { date = it },
+                        supporting = "A shift that started before midnight belongs to that night.",
+                    )
+                }
                 val started = start
                 FieldButton(
                     label = "Started",
@@ -675,9 +690,8 @@ fun ShiftDialog(
             TextButton(
                 enabled = valid,
                 onClick = {
-                    onSubmit(
-                        Shift(
-                            id = initial?.id ?: UUID.randomUUID().toString(),
+                    val updatedShift = Shift(
+                            id = initial?.id ?: quickDraft?.existing?.id ?: UUID.randomUUID().toString(),
                             date = Dates.key(date),
                             uberCents = uber ?: 0L,
                             lyftCents = lyft ?: 0L,
@@ -717,11 +731,12 @@ fun ShiftDialog(
                             milesTenths = milesToSave ?: 0,
                             minutes = hours ?: 0,
                             startMinute = start?.let { it.hour * 60 + it.minute } ?: -1,
-                            odometerTenths = odometer ?: 0,
+                            odometerTenths = odometer ?: source?.odometerTenths ?: 0,
                             fares = amounts?.fares.orEmpty(),
                             otherItems = costs.toList(),
-                        ),
-                    )
+                            cashRides = amounts?.cashRides.orEmpty(),
+                        )
+                    onSubmit(preserveShiftCashRides(updatedShift, amounts))
                 },
             ) { Text("Save") }
         },

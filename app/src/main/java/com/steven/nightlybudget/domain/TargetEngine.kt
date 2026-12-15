@@ -17,6 +17,10 @@ data class FundedShare(
      * order, so the payment that leaves first is the one it is actually for.
      */
     val coveredCents: Long = 0L,
+    /** Part of this share moved from the prior work night; already included in cents. */
+    val rolledCents: Long = 0L,
+    /** Pre-roll amount used only to keep otherwise equal deadlines in their original order. */
+    val originalCents: Long = cents,
 )
 
 data class NightPlan(
@@ -29,7 +33,7 @@ data class NightPlan(
     val allowanceCents: Long,
     /** How much of the total the current unassigned balance can actually cover. */
     val coveredCents: Long,
-    /** Which bills this night's due share is made of, largest first. */
+    /** Which bills this night's due share is made of, by payment deadline. */
     val funded: List<FundedShare> = emptyList(),
     /** The share of a goal the driver chose to count in the nightly number. Never late. */
     val goalCents: Long = 0L,
@@ -40,6 +44,7 @@ data class NightPlan(
 ) {
     val totalCents: Long get() = dueCents + goalCents + allowanceCents
     val shortfallCents: Long get() = (totalCents - coveredCents).coerceAtLeast(0L)
+    val rolledCents: Long get() = funded.sumOf { it.rolledCents }
     val isNight: Boolean get() = !isSkipped && !isOff && (isScheduled || drivenAnyway)
 }
 
@@ -195,7 +200,8 @@ object TargetEngine {
             compareBy(
                 { it.dueDate ?: LocalDate.MAX },
                 { it.dueTime ?: LocalTime.MAX },
-                { -it.cents },
+                { -it.originalCents },
+                { it.itemId },
             ),
         )
 
@@ -381,6 +387,72 @@ object TargetEngine {
                     fundingNights = nights,
                     droppedNights = droppedNights(firstNight, payBy),
                 )
+            }
+        }
+
+        // Pull the unfunded share into the next eligible night without creating a second bill.
+        // Re-split what is left over the same dates. Daily bills and pinned bills are already
+        // assigned by occurrence/date: show the overlap, but don't take money from a later charge.
+        if (withCarry) {
+            val destination = Schedule.nextNight(state, today)
+            if (destination != null) {
+                val gaps = NightRollover.unpaid(state, today)
+                var unassigned = state.unassigned()
+                val destinationKey = Dates.key(destination)
+                byUrgency(shares[destination].orEmpty()).forEach { current ->
+                    val itemId = current.itemId
+                    val gap = gaps[itemId]
+                    if (gap == null) {
+                        unassigned -= minOf(current.cents, unassigned)
+                        return@forEach
+                    }
+                    val pressureIndex = pressures.indexOfFirst { it.item.id == itemId }
+                    if (pressureIndex < 0) return@forEach
+                    val pressure = pressures[pressureIndex]
+                    val applicable = minOf(gap.cents, pressure.remainingCents)
+                    if (applicable <= 0L) return@forEach
+                    if (pressure.item.recurrence == Recurrence.DAILY || pressure.pinnedDate != null) {
+                        val onNight = shares.getValue(destination)
+                        onNight[onNight.indexOf(current)] = current.copy(rolledCents = minOf(applicable, current.cents))
+                        unassigned -= minOf(current.cents, unassigned)
+                    } else {
+                        val dates = shares.keys.filter { date -> shares[date]?.any { it.itemId == itemId } == true }
+                            .sorted()
+                        val sum = dates.sumOf { date ->
+                            shares.getValue(date).first { it.itemId == itemId }.cents
+                        }
+                        val rolled = minOf(applicable, sum)
+                        // Keep the next night's original uncovered goal plus the shortfall. Cash
+                        // is covered exactly once by the common Tonight calculation below. Add the
+                        // cover here only to derive the required gross allocation, then move that
+                        // amount from future nights rather than adding it to the bill.
+                        val freshUncovered = (current.cents - unassigned).coerceAtLeast(0L)
+                        val baseline = gap.nextUncoveredCents?.takeIf { gap.nextDate == destinationKey }
+                            ?: freshUncovered
+                        val carriedGoal = baseline + rolled
+                        val first = maxOf(current.cents, minOf(sum, carriedGoal + minOf(unassigned, sum)))
+                        unassigned -= minOf(first, unassigned)
+                        val rest = split(sum - first, dates.filter { it != destination })
+                        dates.forEach { date ->
+                            val list = shares.getValue(date)
+                            val index = list.indexOfFirst { it.itemId == itemId }
+                            val cents = if (date == destination) first else rest[date] ?: 0L
+                            if (cents == 0L) list.removeAt(index)
+                            else list[index] = list[index].copy(
+                                cents = cents,
+                                rolledCents = if (date == destination) rolled else 0L,
+                            )
+                        }
+                        if (pressure.fundingNights.isNotEmpty()) {
+                            val stillFunding = dates.filter { it == destination || (rest[it] ?: 0L) > 0L }
+                            pressures[pressureIndex] = pressure.copy(
+                                nightsBeforeDue = stillFunding.size,
+                                perNightCents = maxOf(first, rest.values.maxOrNull() ?: 0L),
+                                fundingNights = stillFunding,
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -606,6 +678,11 @@ object TargetEngine {
     private fun previousWeekGap(state: AppState, weekStart: LocalDate): Long {
         val lastStart = weekStart.minusWeeks(1)
         val lastEnd = lastStart.plusDays(6)
+        if (state.shifts.any { shift ->
+                !shift.costOnly && shift.date in state.nightTargets &&
+                    Dates.parse(shift.date)?.let { !it.isBefore(lastStart) && !it.isAfter(lastEnd) } == true
+            }
+        ) return 0L
         // A week planned off entirely has no night that could have been missed, so nothing carries out
         // of it. One day off in a bad week is still a bad week, and its gap still carries.
         if ((0L..6L).all { Dates.key(lastStart.plusDays(it)) in state.timeOff }) return 0L

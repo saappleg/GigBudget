@@ -148,19 +148,17 @@ fun ShowTheMath(
     }
 
     Column(modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)) {
-        Row {
-            Column(Modifier.weight(1f)) {
-                Text("Target details", style = MaterialTheme.typography.titleSmall)
-                Text(
-                    text = if (ahead) "For ${Dates.short(night.targetDate)}"
-                    else "For ${Dates.short(target.today)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+        Column {
+            Text("Target details", style = MaterialTheme.typography.titleSmall)
+            Text(
+                text = if (ahead) "For ${Dates.short(night.targetDate)}"
+                else "For ${Dates.short(target.today)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             TextButton(
                 onClick = { open = !open },
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
             ) {
                 Text(if (open) "Hide math" else "Show math")
             }

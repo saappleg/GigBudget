@@ -36,7 +36,6 @@ import androidx.compose.foundation.verticalScroll
 import com.steven.nightlybudget.ui.icons.AppIcons as Icons
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -44,6 +43,7 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -715,7 +715,7 @@ fun TonightScreen(
             }
         }
     } else {
-        FloatingActionButton(
+        SmallFloatingActionButton(
             onClick = { quickActionsOpen = true },
             modifier = Modifier
                 .align(Alignment.BottomEnd)

@@ -129,7 +129,8 @@ fun ShowTheMath(
     var changeSummary by remember { mutableStateOf<String?>(null) }
     val plan = night.plan
     val ahead = night.targetDate.isAfter(target.today)
-    val dueCents = (plan?.dueCents ?: 0L) + (plan?.goalCents ?: 0L)
+    val dueCents = plan?.dueCents ?: 0L
+    val carriedCents = plan?.rolledCents ?: 0L
     val latestActivity = state.activity.firstOrNull()
     val latestActivityAt = latestActivity?.recordedAtMillis ?: 0L
 
@@ -141,110 +142,112 @@ fun ShowTheMath(
             lastActivityAtMillis = latestActivityAt,
         )
         previous?.let { before ->
-            WhatChanged.explain(before, current, latestActivity)?.let { changeSummary = it }
+            changeSummary = WhatChanged.explain(before, current, latestActivity)
         }
         previous = current
     }
 
-    PanelCard(modifier = modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+    Column(modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)) {
+        Column {
+            Text("Target details", style = MaterialTheme.typography.titleSmall)
             Text(
-                text = if (ahead) {
-                    "Where the ${Dates.short(night.targetDate)} target comes from"
-                } else {
-                    "Where tonight's number comes from"
-                },
-                style = MaterialTheme.typography.titleSmall,
+                text = if (ahead) "For ${Dates.short(night.targetDate)}"
+                else "For ${Dates.short(target.today)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Spacer(Modifier.height(6.dp))
-            changeSummary?.let { summary ->
-                Text("What changed?", style = MaterialTheme.typography.labelMedium)
-                Text(
-                    summary,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(4.dp))
-            }
-            if (open) {
-                val cutoff = LocalTime.of(cutoffMinuteOfDay / 60, cutoffMinuteOfDay % 60)
-                val activeNight = target.week.firstOrNull { it.date == target.today }
-                MathRow(
-                    label = "Active budget night",
-                    value = Dates.short(target.today),
-                    note = "Ends ${Dates.short(target.today.plusDays(1))} at ${Dates.clockLabel(cutoff)}.",
-                )
-                if (night.targetDate != target.today) {
-                    MathRow(
-                        label = "Target date",
-                        value = Dates.short(night.targetDate),
-                        note = when {
-                            activeNight?.isNight == true && activeNight.shortfallCents == 0L ->
-                                "The active budget night is covered; this is the next target."
-                            activeNight?.isNight == false ->
-                                "No driving night is scheduled for the active budget date."
-                            else -> "This is the next scheduled target after the active budget night."
-                        },
-                    )
-                }
-                MathRow(
-                    label = "Gas & food allowance",
-                    value = Money.format(plan?.allowanceCents ?: 0L),
-                    note = "What you set aside to spend on a shift, in Money.",
-                )
-                MathRow(
-                    label = "Bills due by ${Dates.short(night.targetDate.plusDays(6))}",
-                    value = Money.format(dueCents),
-                    note = "Each bill is split over the nights before its own due date.",
-                )
-                val goalCents = plan?.goalCents ?: 0L
-                if (goalCents > 0L) {
-                    MathRow(
-                        label = "Goals counted in the number",
-                        value = Money.format(goalCents),
-                        note = "The rest of a goal spread over the nights before its date.",
-                    )
-                }
-                HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                MathRow(
-                    label = "Nightly minimum",
-                    value = Money.format(night.targetCents),
-                    note = null,
-                    emphasise = true,
-                )
-                if (night.coveredCents > 0L) {
-                    MathRow(
-                        label = "Covered by money you already have",
-                        value = "− ${Money.format(night.coveredCents)}",
-                        note = if (ahead) {
-                            "This is what remains after tonight's target is covered, so the same money is counted once."
-                        } else {
-                            "Unassigned balances count toward the night, so you earn less."
-                        },
-                    )
-                    MathRow(
-                        label = "Still to earn",
-                        value = Money.format(night.remainingCents),
-                        note = null,
-                        emphasise = true,
-                    )
-                }
-                if (night.laterCents > 0L) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = "${Money.format(night.laterCents)} of bills due after " +
-                            "${Dates.short(night.windowEnd ?: target.windowEnd)} is held back until it comes inside the " +
-                            "week, so no single night carries it.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
             TextButton(
                 onClick = { open = !open },
                 contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
             ) {
-                Text(if (open) "Hide the math" else "Show the math")
+                Text(if (open) "Hide math" else "Show math")
+            }
+        }
+        changeSummary?.let { summary ->
+            Spacer(Modifier.height(4.dp))
+            Text("What changed?", style = MaterialTheme.typography.labelMedium)
+            Text(
+                summary,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (open) {
+            val cutoff = LocalTime.of(cutoffMinuteOfDay / 60, cutoffMinuteOfDay % 60)
+            val activeNight = target.week.firstOrNull { it.date == target.today }
+            MathRow(
+                label = "Active budget night",
+                value = Dates.short(target.today),
+                note = "Ends ${Dates.short(target.today.plusDays(1))} at ${Dates.clockLabel(cutoff)}.",
+            )
+            if (night.targetDate != target.today) {
+                MathRow(
+                    label = "Target date",
+                    value = Dates.short(night.targetDate),
+                    note = when {
+                        activeNight?.isNight == true && activeNight.shortfallCents == 0L ->
+                            "The active budget night is covered; this is the next target."
+                        activeNight?.isNight == false ->
+                            "No driving night is scheduled for the active budget date."
+                        else -> "This is the next scheduled target after the active budget night."
+                    },
+                )
+            }
+            MathRow(
+                label = "Gas & food allowance",
+                value = Money.format(plan?.allowanceCents ?: 0L),
+                note = "What you set aside to spend on a shift, in Money.",
+            )
+            MathRow(
+                label = "Bills due by ${Dates.short(night.targetDate.plusDays(6))}",
+                value = Money.format(dueCents),
+                note = if (carriedCents > 0L) {
+                    "Includes ${Money.format(carriedCents)} carried from earlier nights; it is already part of this amount."
+                } else {
+                    "Each bill is split over the nights before its own due date."
+                },
+            )
+            val goalCents = plan?.goalCents ?: 0L
+            if (goalCents > 0L) {
+                MathRow(
+                    label = "Goals counted in the number",
+                    value = Money.format(goalCents),
+                    note = "The rest of a goal spread over the nights before its date.",
+                )
+            }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            MathRow(
+                label = "Nightly minimum",
+                value = Money.format(night.targetCents),
+                note = null,
+                emphasise = true,
+            )
+            if (night.targetCents > 0L) {
+                MathRow(
+                    label = "Covered by money you already have",
+                    value = "− ${Money.format(night.coveredCents)}",
+                    note = if (ahead) {
+                        "Available after the active budget night is covered, counted once."
+                    } else {
+                        "Unassigned balances count toward the night, so you earn less."
+                    },
+                )
+                MathRow(
+                    label = "Still to earn",
+                    value = Money.format(night.remainingCents),
+                    note = null,
+                    emphasise = true,
+                )
+            }
+            if (night.laterCents > 0L) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "${Money.format(night.laterCents)} of bills due after " +
+                        "${Dates.short(night.windowEnd ?: target.windowEnd)} is held back until it comes inside the " +
+                        "week, so no single night carries it.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }

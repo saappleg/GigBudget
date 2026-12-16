@@ -42,9 +42,11 @@ object WhatChanged {
         activity: MoneyActivity,
     ): Boolean {
         if (activity.recordedAtMillis <= before.lastActivityAtMillis) return false
-        if (activity.itemId != null || "payout landed" in activity.description.lowercase()) return true
         val balanceChange = activity.changes.values.sum()
         val targetChange = before.remainingCents - after.remainingCents
+        // Item association and description identify what an event concerns, not how much of this
+        // target it explains. Only name an event when its recorded balance movement accounts for
+        // the full change; otherwise the neutral recalculation explanation is more trustworthy.
         return balanceChange != 0L && balanceChange == targetChange
     }
 }

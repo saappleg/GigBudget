@@ -209,7 +209,19 @@ object TargetEngine {
         val drivingDays = state.settings.drivingDays
         val skipped = state.skipped
         val zone = ZoneId.systemDefault()
-        val nowMillis = actualNow.atZone(zone).toInstant().toEpochMilli()
+        // A caller may ask for a historical night's target while using Tonight's default wall
+        // clock. Keep that calculation on the requested date; live budget dates can differ from
+        // the local calendar date by one day while an overnight cutoff is still open.
+        val daysBetweenPlanAndClock = java.time.temporal.ChronoUnit.DAYS.between(
+            today,
+            actualNow.toLocalDate(),
+        )
+        val effectiveNow = if (daysBetweenPlanAndClock > 1L) {
+            java.time.LocalDateTime.of(today, actualNow.toLocalTime())
+        } else {
+            actualNow
+        }
+        val nowMillis = effectiveNow.atZone(zone).toInstant().toEpochMilli()
 
         val shares = mutableMapOf<LocalDate, MutableList<FundedShare>>()
         val pressures = mutableListOf<ItemPressure>()
@@ -271,7 +283,7 @@ object TargetEngine {
             var cursor = from
             repeat(LABEL_HORIZON_DAYS * 3) {
                 if (Schedule.isNight(state, cursor) &&
-                    ShiftSchedule.nightEndAtMillis(cursor, state.settings, zone) > nowMillis
+                    (cursor == today || ShiftSchedule.nightEndAtMillis(cursor, state.settings, zone) > nowMillis)
                 ) return cursor
                 cursor = cursor.plusDays(1)
             }
@@ -401,7 +413,7 @@ object TargetEngine {
             // date keeps its whole day, which is how every bill behaved before times existed.
             // The budget date can still be Sunday at 1 a.m. Monday. Compare a bill with the real
             // local moment so an overdue Sunday payment cannot become current again at midnight.
-            val late = actualNow.isAfter(payByAt)
+            val late = effectiveNow.isAfter(payByAt)
             val deadlineMillis = ShiftSchedule.localDateTimeAtMillis(
                 payByAt.toLocalDate(), payByAt.toLocalTime(), zone,
             )
@@ -413,7 +425,11 @@ object TargetEngine {
                 while (night.isBefore(fundingThrough)) {
                     val endAt = ShiftSchedule.nightEndAtMillis(night, state.settings, zone)
                     val availableBeforeDeadline = late || endAt < deadlineMillis
-                    if (Schedule.isNight(state, night) && endAt > nowMillis && availableBeforeDeadline) {
+                    // Keep the active budget date visible until its configured cutoff. Its shift
+                    // may have ended earlier; when the cutoff advances, that date falls out and
+                    // the unpaid amount is split among the remaining scheduled nights.
+                    val isOpenBudgetNight = night == today || endAt > nowMillis
+                    if (Schedule.isNight(state, night) && isOpenBudgetNight && availableBeforeDeadline) {
                         add(night)
                     }
                     night = night.plusDays(1)
@@ -423,10 +439,11 @@ object TargetEngine {
             if (nights.isEmpty()) {
                 val fallback = nextNightEndingAfter(firstNight)
                 if (fallback != null) addShare(fallback, item, remaining)
-                // No complete scheduled shift can finish before this deadline. Keep the remaining
-                // amount visible on the next night and mark it urgent instead of pretending it can
-                // be earned on time.
-                pressures += ItemPressure(item, remaining, 0, remaining, true, fallback)
+                // A bill due today stays visible on today's budget night if no earlier night is
+                // left. If it would have to wait for a later date, it is urgent because the payment
+                // deadline arrives before that shift can contribute.
+                val dueToday = !late && fallback != null && !fallback.isAfter(payBy)
+                pressures += ItemPressure(item, remaining, 0, remaining, !dueToday, fallback)
             } else {
                 val share = split(remaining, nights)
                 share.forEach { (date, cents) -> addShare(date, item, cents) }

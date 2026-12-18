@@ -9,6 +9,9 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.ZoneId
 
 /**
  * The length of a night comes from the shift timer, not from the Settings figure. A driver who
@@ -20,7 +23,8 @@ import java.time.LocalDate
 class ShiftLengthTest {
 
     private val monday = LocalDate.of(2026, 3, 2)
-    private val now = 1_772_000_000_000L
+    private val now = LocalDateTime.of(monday, LocalTime.of(20, 0))
+        .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
     private fun state(startedAt: Long?, plannedMinutes: Int) = AppState(
         balances = mapOf(Account.UBER to 2_829L),

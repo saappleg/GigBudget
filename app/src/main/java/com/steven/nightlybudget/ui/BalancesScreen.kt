@@ -588,7 +588,10 @@ fun BalancesScreen(
         if (state.activity.isNotEmpty()) {
             item(key = "activity") {
                 val activity = state.activity.take(10)
-                val latest = activity.firstOrNull()?.let { Dates.short(it.date) }
+                val latest = activity.firstOrNull()?.let {
+                    Dates.short(Instant.ofEpochMilli(it.recordedAtMillis)
+                        .atZone(ZoneId.systemDefault()).toLocalDate())
+                }
                 ExpandablePanel(
                     title = "Recent money moves",
                     summary = buildString {

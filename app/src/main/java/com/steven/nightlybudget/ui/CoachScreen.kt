@@ -97,16 +97,16 @@ fun CoachScreen(
     }
     val advice = remember(state.offers, state.settings, target) { Coach.advise(state, target) }
     val stats = remember(state.offers) { Coach.offerStats(state.offers) }
-    val backhaul = remember(state.offers, current) { Backhaul.read(state.offers, current) }
-    val tripMix = remember(state.offers) { TripMix.read(state.offers) }
-    // What the accepted offers promised against what the nights actually paid: the app's own advice
-    // measured against the week it produced.
-    val rateGap = remember(state.shifts, state.offers, target) { Coach.rateGap(state, target.today) }
     val current = Policy(
         minPerMileCents = state.settings.minPerMileCents,
         minPerHourCents = state.settings.minPerHourCents,
         maxPickupMinutes = state.settings.maxPickupMinutes,
     )
+    val backhaul = remember(state.offers, current) { Backhaul.read(state.offers, current) }
+    val tripMix = remember(state.offers) { TripMix.read(state.offers) }
+    // What the accepted offers promised against what the nights actually paid: the app's own advice
+    // measured against the week it produced.
+    val rateGap = remember(state.shifts, state.offers, target) { Coach.rateGap(state, target.today) }
     var logging by rememberSaveable { mutableStateOf(false) }
     var draft by remember { mutableStateOf<Offer?>(null) }
     var scanning by remember { mutableStateOf(false) }

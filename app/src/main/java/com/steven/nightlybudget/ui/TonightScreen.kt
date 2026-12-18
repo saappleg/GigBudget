@@ -937,7 +937,7 @@ private fun TargetHero(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = hero.container,
     ) {
         Column(Modifier.fillMaxWidth().padding(18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -950,12 +950,12 @@ private fun TargetHero(
                             else -> "Tonight · ${Dates.short(today)}"
                         },
                         style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = hero.content,
                     )
                     Text(
                         text = "Budget night: ${Dates.short(today)} · ends $nightEnds",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = hero.muted,
                     )
                 }
                 IconButton(
@@ -966,12 +966,12 @@ private fun TargetHero(
                         imageVector = Icons.Filled.Refresh,
                         contentDescription = "Refresh nightly target",
                         modifier = Modifier.size(20.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = hero.muted,
                     )
                 }
             }
             Spacer(Modifier.height(10.dp))
-            MoneyFigure(cents = remaining, color = MaterialTheme.colorScheme.onSurface)
+            MoneyFigure(cents = remaining, color = hero.accent)
             Text(
                 text = when {
                     total <= 0L -> "No amount is due for this target."
@@ -980,7 +980,7 @@ private fun TargetHero(
                     else -> "Left to earn tonight."
                 },
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = hero.muted,
             )
             if (total > 0L) {
                 Spacer(Modifier.height(12.dp))
@@ -992,7 +992,7 @@ private fun TargetHero(
                         (if (lookingAhead) "on ${Dates.short(today)}" else "tonight") +
                         " · updated ${Dates.clockLabel(computedAt)}",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = hero.muted,
                 )
             }
             val carriedCents = night.plan?.rolledCents ?: 0L
@@ -1001,7 +1001,7 @@ private fun TargetHero(
                 Text(
                     text = "Includes ${Money.format(carriedCents)} carried forward from earlier nights.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = hero.muted,
                 )
             }
             if (total > 0L && pendingCents > 0L) {
@@ -1010,7 +1010,7 @@ private fun TargetHero(
                     text = "${Money.format(pendingCents)} is still pending and cannot cover " +
                         "${if (lookingAhead) Dates.short(night.targetDate) else "tonight"} until the payout lands.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = hero.muted,
                 )
             }
             Spacer(Modifier.height(4.dp))

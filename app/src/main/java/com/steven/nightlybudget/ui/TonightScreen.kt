@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -59,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.steven.nightlybudget.data.ScreenshotTextReader
 import com.steven.nightlybudget.data.ShadeStamp
@@ -93,6 +95,7 @@ import com.steven.nightlybudget.domain.toShift
 import com.steven.nightlybudget.ui.theme.HeroColors
 import com.steven.nightlybudget.ui.theme.LocalHeroColors
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 import java.util.UUID
 import kotlinx.coroutines.delay
@@ -149,6 +152,8 @@ fun TonightScreen(
     var loggingCashRide by rememberSaveable { mutableStateOf(false) }
     var closingOut by rememberSaveable { mutableStateOf(false) }
     var quickActionsOpen by rememberSaveable { mutableStateOf(false) }
+    var upcomingExpanded by rememberSaveable { mutableStateOf(false) }
+    var recentExpanded by rememberSaveable { mutableStateOf(false) }
     var editingShift by remember { mutableStateOf<Shift?>(null) }
     var reserving by remember { mutableStateOf<BudgetItem?>(null) }
     var shiftDraft by remember { mutableStateOf<Shift?>(null) }
@@ -224,6 +229,11 @@ fun TonightScreen(
 
     val upcoming = remember(state.items) {
         state.items.filter { !it.closed && it.due != null }.sortedBy { it.dueDate }
+    }
+    // Summarize the actual next payment moment, including its exact time when set. The visible list
+    // keeps its existing order and content; this is only the folded header's short preview.
+    val nextDue = remember(upcoming) {
+        upcoming.minByOrNull { it.dueAt ?: LocalDateTime.MAX }
     }
     val recentShifts = remember(state.shifts) { state.shifts.take(4) }
     val skipsToUndo = remember(state.skipped, today) {
@@ -618,7 +628,38 @@ fun TonightScreen(
         }
 
         item(key = "upcoming-header") {
-            SectionHeader(text = "Upcoming", trailing = "${upcoming.size} open")
+            Column {
+                SectionHeader(text = "Upcoming", trailing = "${upcoming.size} open")
+                if (nextDue != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "${nextDue.name} · ${nextDue.dueLabel} · " +
+                                Money.format(nextDue.amountDueCents),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(
+                            onClick = { upcomingExpanded = !upcomingExpanded },
+                            modifier = Modifier.semantics {
+                                contentDescription = if (upcomingExpanded) {
+                                    "Hide upcoming bills"
+                                } else {
+                                    "Show upcoming bills"
+                                }
+                                stateDescription = if (upcomingExpanded) "Expanded" else "Collapsed"
+                            },
+                        ) {
+                            Text(if (upcomingExpanded) "Hide bills" else "Show bills")
+                        }
+                    }
+                }
+            }
         }
 
         if (upcoming.isEmpty()) {
@@ -640,19 +681,53 @@ fun TonightScreen(
             }
         }
 
-        items(items = upcoming, key = { it.id }) { item ->
-            val pressure = target.items.firstOrNull { it.item.id == item.id }
-            UpcomingCard(
-                item = item,
-                pressure = pressure,
-                today = today,
-                setAsideEnabled = state.settings.setAsideEnabled,
-                onReserve = { reserving = item },
-            )
+        if (upcomingExpanded) {
+            items(items = upcoming, key = { it.id }) { item ->
+                val pressure = target.items.firstOrNull { it.item.id == item.id }
+                UpcomingCard(
+                    item = item,
+                    pressure = pressure,
+                    today = today,
+                    setAsideEnabled = state.settings.setAsideEnabled,
+                    onReserve = { reserving = item },
+                )
+            }
         }
 
         item(key = "recent-header") {
-            SectionHeader(text = "Recent nights", trailing = "tap to edit")
+            Column {
+                SectionHeader(
+                    text = "Recent nights",
+                    trailing = if (state.shifts.isEmpty()) "none" else "${state.shifts.size} logged",
+                )
+                recentShifts.firstOrNull()?.let { latest ->
+                    val latestDate = Dates.parse(latest.date)?.let(Dates::short) ?: latest.date
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "$latestDate · ${Money.format(latest.earningsCents)} earned",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(
+                            onClick = { recentExpanded = !recentExpanded },
+                            modifier = Modifier.semantics {
+                                contentDescription = if (recentExpanded) {
+                                    "Hide recent shifts"
+                                } else {
+                                    "Show the latest ${recentShifts.size} shifts"
+                                }
+                                stateDescription = if (recentExpanded) "Expanded" else "Collapsed"
+                            },
+                        ) {
+                            Text(if (recentExpanded) "Hide shifts" else "Show shifts")
+                        }
+                    }
+                }
+            }
         }
 
         if (recentShifts.isEmpty()) {
@@ -665,15 +740,17 @@ fun TonightScreen(
             }
         }
 
-        items(items = recentShifts, key = { it.id }) { shift ->
-            ShiftCard(
-                shift = shift,
-                onEdit = { editingShift = shift },
-                onDelete = {
-                    actions.deleteShift(shift.id)
-                    onUndo("Shift deleted", { actions.logShift(shift) })
-                },
-            )
+        if (recentExpanded) {
+            items(items = recentShifts, key = { it.id }) { shift ->
+                ShiftCard(
+                    shift = shift,
+                    onEdit = { editingShift = shift },
+                    onDelete = {
+                        actions.deleteShift(shift.id)
+                        onUndo("Shift deleted", { actions.logShift(shift) })
+                    },
+                )
+            }
         }
     }
 

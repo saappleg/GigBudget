@@ -242,16 +242,27 @@ fun CarLedgerCard(state: AppState, today: LocalDate, actions: AppActions) {
         CarLedger.read(state, today)
     }
     var adding by remember { mutableStateOf(false) }
+    val summary = when {
+        !reading.hasReading -> "No costs logged in the last ${reading.months} months"
+        reading.hasMiles -> "${Money.format(reading.totalCents)} in ${reading.months} months · " +
+            "${Money.format(reading.perMileCents)}/mi" +
+            if (reading.aboveEstimate) " · above plan" else ""
+        else -> "${Money.format(reading.totalCents)} in ${reading.months} months · add miles for per-mile cost"
+    }
 
-    PanelCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+    ExpandablePanel(
+        title = "Car cost history",
+        summary = summary,
+        initiallyExpanded = reading.aboveEstimate,
+    ) {
+        Column(Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "The car's ledger",
-                    style = MaterialTheme.typography.titleMedium,
+                    "Repairs and other costs",
+                    style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = { adding = true }) { Text("Add") }
+                TextButton(onClick = { adding = true }) { Text("Add cost") }
             }
             Text(
                 "Repairs, tyres, insurance, the renewal that is never on time. Kept as rows so the " +
@@ -423,16 +434,26 @@ fun PayoutCard(state: AppState, today: LocalDate, actions: AppActions) {
     // history in the document but no longer holds a row here.
     val platforms = state.platforms()
     var adding by remember { mutableStateOf(false) }
+    val summary = when {
+        !reading.hasReading -> "No landed payout data · add one when a transfer arrives"
+        reading.hasMismatch -> "Difference ${Money.signed(reading.varianceCents)} · " +
+            "${reading.weeks} pay weeks · ${reading.rangeLabel}"
+        else -> "Earned and landed totals agree · ${reading.weeks} pay weeks · ${reading.rangeLabel}"
+    }
 
-    PanelCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+    ExpandablePanel(
+        title = "Payout history",
+        summary = summary,
+        initiallyExpanded = reading.hasMismatch,
+    ) {
+        Column(Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Payouts landed",
-                    style = MaterialTheme.typography.titleMedium,
+                    "Compare night earnings with transfers",
+                    style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = { adding = true }) { Text("Add") }
+                TextButton(onClick = { adding = true }) { Text("Add payout") }
             }
             Text(
                 "One row per transfer that actually reached an account. Read against the nights, it " +

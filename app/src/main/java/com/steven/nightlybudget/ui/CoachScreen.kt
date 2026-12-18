@@ -97,6 +97,8 @@ fun CoachScreen(
     }
     val advice = remember(state.offers, state.settings, target) { Coach.advise(state, target) }
     val stats = remember(state.offers) { Coach.offerStats(state.offers) }
+    val backhaul = remember(state.offers, current) { Backhaul.read(state.offers, current) }
+    val tripMix = remember(state.offers) { TripMix.read(state.offers) }
     // What the accepted offers promised against what the nights actually paid: the app's own advice
     // measured against the week it produced.
     val rateGap = remember(state.shifts, state.offers, target) { Coach.rateGap(state, target.today) }
@@ -190,19 +192,6 @@ fun CoachScreen(
 
         item(key = "hero") { ForecastHero(forecast, target, rateGap) }
 
-        item(key = "model-header") {
-            SectionHeader(
-                text = "What the model sees",
-                trailing = when {
-                    forecast.nightsLearned == 0 -> "no history"
-                    forecast.learning -> "still learning"
-                    else -> "on this phone"
-                },
-            )
-        }
-
-        item(key = "model") { ModelPanel(forecast) }
-
         item(key = "policy-header") {
             SectionHeader(
                 text = "Offer floor",
@@ -214,6 +203,15 @@ fun CoachScreen(
         // The floor judged against what a mile costs, rather than only against other offers.
         item(key = "policy-breakeven") {
             BreakEvenCard(state = state, policy = current, today = target.today)
+        }
+
+        item(key = "model-details") {
+            ExpandablePanel(
+                title = "Forecast details",
+                summary = forecastDetailsSummary(forecast),
+            ) {
+                ModelPanel(forecast)
+            }
         }
 
         item(key = "offers-header") {
@@ -233,14 +231,20 @@ fun CoachScreen(
             item(key = "offers-empty") { EmptyOffers(onLog = logManually, onScan = scanScreenshot) }
         } else {
             item(key = "offers-stats") { OfferStatsPanel(stats, onLog = logManually, onScan = scanScreenshot) }
-            item(key = "offers-backhaul") {
-                // What the empty drive home did to the offers that recorded one.
-                BackhaulCard(reading = remember(state.offers, current) { Backhaul.read(state.offers, current) })
+            if (backhaul.hasReading || tripMix.hasReading) {
+                item(key = "offers-trip-patterns") {
+                    ExpandablePanel(
+                        title = "Trip length and empty miles",
+                        summary = tripPatternSummary(backhaul, tripMix),
+                    ) {
+                        if (backhaul.hasReading) BackhaulCard(reading = backhaul)
+                        if (tripMix.hasReading) TripMixCard(reading = tripMix)
+                    }
+                }
             }
-            item(key = "offers-mix") {
-                TripMixCard(reading = remember(state.offers) { TripMix.read(state.offers) })
-            }
-            items(items = state.offers.take(10), key = { it.id }) { offer ->
+            val recentOffers = state.offers.take(3)
+            val olderOffers = state.offers.drop(3).take(7)
+            items(items = recentOffers, key = { it.id }) { offer ->
                 OfferRow(
                     offer = offer,
                     policy = current,
@@ -249,6 +253,27 @@ fun CoachScreen(
                         onUndo("Offer deleted", { actions.logOffer(offer) })
                     },
                 )
+            }
+            if (olderOffers.isNotEmpty()) {
+                item(key = "offers-older") {
+                    ExpandablePanel(
+                        title = "Older offers",
+                        summary = "${olderOffers.size} more saved offer${if (olderOffers.size == 1) "" else "s"}",
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            olderOffers.forEach { offer ->
+                                OfferRow(
+                                    offer = offer,
+                                    policy = current,
+                                    onDelete = {
+                                        actions.deleteOffer(offer.id)
+                                        onUndo("Offer deleted", { actions.logOffer(offer) })
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -422,24 +447,40 @@ private fun HeroFigure(label: String, value: String, hero: HeroColors, modifier:
 
 @Composable
 private fun ModelPanel(forecast: Forecast) {
-    PanelCard(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            KeyValueRow("Typical night", Money.format(forecast.typicalNightCents))
-            KeyValueRow("Trend", trendLabel(forecast.trendPerNightCents))
-            forecast.strongestDay?.let { KeyValueRow("Strongest night", dayLabel(it)) }
-            forecast.weakestDay?.let { KeyValueRow("Thinnest night", dayLabel(it)) }
-            KeyValueRow("Confidence", "${(forecast.confidence * 100).roundToInt()}%")
-            Spacer(Modifier.height(10.dp))
-            GaugeBar(forecast.confidence, label = "Forecast confidence")
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = forecast.basis,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
+    KeyValueRow("Typical night", Money.format(forecast.typicalNightCents))
+    KeyValueRow("Trend", trendLabel(forecast.trendPerNightCents))
+    forecast.strongestDay?.let { KeyValueRow("Strongest night", dayLabel(it)) }
+    forecast.weakestDay?.let { KeyValueRow("Thinnest night", dayLabel(it)) }
+    KeyValueRow("Confidence", "${(forecast.confidence * 100).roundToInt()}%")
+    Spacer(Modifier.height(10.dp))
+    GaugeBar(forecast.confidence, label = "Forecast confidence")
+    Spacer(Modifier.height(10.dp))
+    Text(
+        text = forecast.basis,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
+
+private fun forecastDetailsSummary(forecast: Forecast): String = when {
+    forecast.nightsLearned == 0 -> "No logged nights yet · following the plan"
+    forecast.learning -> "Learning from ${forecast.nightsLearned} logged nights"
+    else -> "${forecast.nightsLearned} nights · ${(forecast.confidence * 100).roundToInt()}% confidence · " +
+        trendLabel(forecast.trendPerNightCents)
+}
+
+private fun tripPatternSummary(
+    backhaul: com.steven.nightlybudget.domain.BackhaulReading,
+    tripMix: com.steven.nightlybudget.domain.TripMixReading,
+): String = buildList {
+    if (tripMix.hasReading) {
+        val lengths = tripMix.rows.count { it.count > 0 }
+        add("${tripMix.offers} offers · $lengths trip lengths")
+    }
+    if (backhaul.hasReading) {
+        add("${backhaul.count} with return miles · ${Money.format(backhaul.realPerMileCents)}/mi after the drive back")
+    }
+}.joinToString(" · ")
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

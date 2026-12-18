@@ -295,12 +295,18 @@ fun BalancesScreen(
         }
 
         item(key = "update") {
-            PanelCard(modifier = Modifier.fillMaxWidth()) {
+            ExpandablePanel(
+                title = "Edit account balances",
+                summary = if (changed) {
+                    "Unsaved changes · save Cash, Bank and gig balances together"
+                } else {
+                    "Cash, Bank and gig accounts · saved together"
+                },
+            ) {
                 Column(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text("Update balances", style = MaterialTheme.typography.titleMedium)
                     Text(
                         "Enter what each account holds right now, then save once. Tonight's target, the week's plan, your item gauges and the widget all read the same numbers.",
                         style = MaterialTheme.typography.bodySmall,
@@ -553,59 +559,63 @@ fun BalancesScreen(
             CarLedgerCard(state = state, today = target.today, actions = actions)
         }
 
-        items(items = state.fillUps, key = { it.id }) { fill ->
-            FillUpRow(
-                fill = fill,
-                onDelete = {
-                    actions.deleteFillUp(fill.id)
-                    onUndo("Fill-up deleted", { actions.logFillUp(fill) })
+        if (state.fillUps.isNotEmpty()) item(key = "fill-up-history") {
+            val latest = state.fillUps.maxByOrNull { it.date }
+            val latestDate = latest?.let { Dates.short(Dates.parse(it.date) ?: target.today) }
+            ExpandablePanel(
+                title = "Fill-up history",
+                summary = buildString {
+                    append("${state.fillUps.size} logged")
+                    if (latest != null) {
+                        append(" · latest ${latestDate} · ${Money.format(latest.costCents)}")
+                    }
                 },
-            )
-        }
-
-        item(key = "accounts-header") { SectionHeader(text = "Accounts", trailing = "now") }
-
-        items(items = accounts, key = { it.name }) { account ->
-            PanelCard(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(account.label, style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            text = when (account) {
-                                Account.CASH -> "Cash on hand"
-                                Account.BANK -> "Bank account"
-                                else -> "Driver balance from ${account.label}"
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    state.fillUps.sortedByDescending { it.date }.forEach { fill ->
+                        FillUpRow(
+                            fill = fill,
+                            onDelete = {
+                                actions.deleteFillUp(fill.id)
+                                onUndo("Fill-up deleted", { actions.logFillUp(fill) })
                             },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Text(
-                        text = Money.format(state.balance(account)),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
                 }
             }
         }
 
         if (state.activity.isNotEmpty()) {
-            item(key = "activity-header") {
-                SectionHeader(text = "Money moves", trailing = "${state.activity.size}")
-            }
-            items(items = state.activity.take(10), key = { it.id }) { event ->
-                ActivityRow(event)
+            item(key = "activity") {
+                val activity = state.activity.take(10)
+                val latest = activity.firstOrNull()?.let { Dates.short(it.date) }
+                ExpandablePanel(
+                    title = "Recent money moves",
+                    summary = buildString {
+                        append("${activity.size} recent entr")
+                        append(if (activity.size == 1) "y" else "ies")
+                        if (latest != null) append(" · latest ${latest}")
+                    },
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        activity.forEach { event -> ActivityRow(event) }
+                    }
+                }
             }
         }
 
         if (state.settings.setAsideEnabled) item(key = "reserved") {
-            PanelCard(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text("Reserved money", style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(6.dp))
-                    val reserved = state.items.filter { !it.closed && it.setAsideCents > 0 }
+            val reserved = state.items.filter { !it.closed && it.setAsideCents > 0 }
+            val reservedTotal = reserved.sumOf { it.setAsideCents }
+            ExpandablePanel(
+                title = "Bill envelopes",
+                summary = if (reserved.isEmpty()) {
+                    "No money reserved yet"
+                } else {
+                    "${Money.format(reservedTotal)} across ${reserved.size} open bill" +
+                        if (reserved.size == 1) "" else "s"
+                },
+            ) {
                     if (reserved.isEmpty()) {
                         Text(
                             "Nothing reserved yet. Reserving labels money you already have and lowers the nightly target; it never moves money between accounts.",
@@ -623,7 +633,6 @@ fun BalancesScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                }
             }
         }
 
@@ -1048,11 +1057,14 @@ private fun PendingCard(state: AppState, actions: AppActions, onMessage: (String
     val waiting = Account.GIGS.filter {
         state.payoutTiming(it) == PayoutTiming.WEEKLY && state.pendingBalance(it) > 0L
     }
+    val waitingCents = waiting.sumOf { state.pendingBalance(it) }
     var partialPlatform by remember { mutableStateOf<Account?>(null) }
     var partialAmount by remember(partialPlatform) { mutableStateOf("") }
-    PanelCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("Weekly payouts still to arrive", style = MaterialTheme.typography.titleMedium)
+    ExpandablePanel(
+        title = "Weekly payouts still to arrive",
+        summary = "${Money.format(waitingCents)} pending · record a full or partial transfer",
+    ) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 text = "These amounts stay out of unassigned money until each transfer arrives. " +
                     "Record a full or partial payout for the platform that paid you.",
@@ -1060,7 +1072,6 @@ private fun PendingCard(state: AppState, actions: AppActions, onMessage: (String
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             waiting.forEach { platform ->
-                Spacer(Modifier.height(10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(platform.label, style = MaterialTheme.typography.titleSmall)
@@ -1132,10 +1143,17 @@ private fun ReconcileCard(state: AppState, actions: AppActions, onMessage: (Stri
     var open by remember { mutableStateOf(false) }
     val last = state.settings.lastReconciledMillis
     val edited = state.settings.lastBalancesEditedMillis
+    val summary = when {
+        last <= 0L -> "No full account check yet"
+        edited > last -> "Edited since last full check · checked ${checkedAgo(last)}"
+        else -> "Last full check ${checkedAgo(last)}"
+    }
 
-    PanelCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("Check against reality", style = MaterialTheme.typography.titleMedium)
+    ExpandablePanel(
+        title = "Reconcile balances",
+        summary = summary,
+    ) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
                 text = if (last <= 0L) {
                     "These balances have never had a full check against the real accounts. A quick " +
@@ -1148,7 +1166,6 @@ private fun ReconcileCard(state: AppState, actions: AppActions, onMessage: (Stri
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (edited > 0L) {
-                Spacer(Modifier.height(4.dp))
                 Text(
                     "Balances last edited ${checkedAgo(edited)}. A manual edit does not replace a " +
                         "full account check.",
@@ -1156,11 +1173,10 @@ private fun ReconcileCard(state: AppState, actions: AppActions, onMessage: (Stri
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(4.dp))
             OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
                 Text("Refresh balances")
             }
-            Spacer(Modifier.height(6.dp))
             Text(
                 "The hero's refresh only re-reads the clock and the bills. This is the one that " +
                     "changes the money.",
@@ -1261,16 +1277,24 @@ private fun ProjectionCard(state: AppState, today: LocalDate) {
     }
     val low = projection.low ?: return
     val short = projection.short
-    PanelCard(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("Will it stretch?", style = MaterialTheme.typography.titleMedium)
+    val summary = if (short != null) {
+        "Short ${Money.format((-short.balanceCents).coerceAtLeast(0L))} on " +
+            Dates.short(short.date)
+    } else {
+        "Low point ${Money.format(low.balanceCents)} on ${Dates.short(low.date)}"
+    }
+    ExpandablePanel(
+        title = "Bill cash-flow outlook",
+        summary = summary,
+        initiallyExpanded = short != null,
+    ) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
                 "What you hold now, carried through every bill already on the books. Nothing is " +
                     "assumed about the nights still ahead, so this is the floor rather than a wish.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Spacer(Modifier.height(8.dp))
             Text(
                 "On hand ${Money.format(projection.startCents)}",
                 style = MaterialTheme.typography.bodyMedium,
@@ -1283,7 +1307,6 @@ private fun ProjectionCard(state: AppState, today: LocalDate) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Spacer(Modifier.height(4.dp))
             Text(
                 if (short != null) {
                     "The bills take it ${Money.format((-short.balanceCents).coerceAtLeast(0L))} " +
@@ -1321,7 +1344,6 @@ private fun ProjectionCard(state: AppState, today: LocalDate) {
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
-            Spacer(Modifier.height(4.dp))
             Text(
                 "${projection.days.size} payment " +
                     "date${if (projection.days.size == 1) "" else "s"} ahead, " +

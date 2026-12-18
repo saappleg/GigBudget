@@ -442,7 +442,7 @@ object TargetEngine {
                 // A bill due today stays visible on today's budget night if no earlier night is
                 // left. If it would have to wait for a later date, it is urgent because the payment
                 // deadline arrives before that shift can contribute.
-                val dueToday = !late && fallback != null && !fallback.isAfter(payBy)
+                val dueToday = !late && fallback == payBy
                 pressures += ItemPressure(item, remaining, 0, remaining, !dueToday, fallback)
             } else {
                 val share = split(remaining, nights)

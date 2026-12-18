@@ -169,6 +169,36 @@ class TargetEngineTest {
     }
 
     @Test
+    fun `a shift ending after the payment time is not treated as an on time funding night`() {
+        val thursday = monday.plusDays(3)
+        val dueFridayAtTwo = BudgetItem(
+            id = "early-friday-only-shift",
+            name = "Friday 2 AM bill",
+            amountCents = 10_000L,
+            dueDate = Dates.key(thursday.plusDays(1)),
+            dueTime = "02:00",
+        )
+        val state = AppState(
+            balances = Account.entries.associateWith { 0L },
+            items = listOf(dueFridayAtTwo),
+            settings = Settings(
+                gasAllowanceCents = 0L,
+                foodAllowanceCents = 0L,
+                drivingDays = setOf(DayOfWeek.THURSDAY),
+                shiftStartMinuteOfDay = 21 * 60,
+                shiftEndTimeMinuteOfDay = 4 * 60,
+            ),
+        )
+        val earlyThursday = LocalDateTime.of(thursday, LocalTime.of(18, 0))
+        val result = TargetEngine.compute(state, thursday, earlyThursday.toLocalTime(), earlyThursday)
+        val pressure = result.items.single()
+
+        assertTrue(pressure.urgent)
+        assertTrue(pressure.fundingNights.isEmpty())
+        assertEquals(10_000L, result.week.first { it.date == thursday }.dueCents)
+    }
+
+    @Test
     fun `gas receipts and food spend reduce only that nights allowance once`() {
         val tuesday = monday.plusDays(1)
         val state = AppState(

@@ -83,6 +83,7 @@ import com.steven.nightlybudget.domain.Shift
 import com.steven.nightlybudget.data.BudgetStore
 import com.steven.nightlybudget.domain.ShiftClock
 import com.steven.nightlybudget.domain.ShiftSchedule
+import com.steven.nightlybudget.domain.Settings
 import com.steven.nightlybudget.domain.ShiftScanner
 import com.steven.nightlybudget.domain.TargetResult
 import com.steven.nightlybudget.domain.Tonight
@@ -307,7 +308,7 @@ fun TonightScreen(
                 night = tonight,
                 pendingCents = tonight.pendingCents,
                 computedAt = computedAt,
-                cutoffMinuteOfDay = state.settings.cutoffMinuteOfDay,
+                settings = state.settings,
                 onOpenPlan = onOpenPlan,
                 onRefresh = onRefreshNight,
             )
@@ -334,7 +335,7 @@ fun TonightScreen(
                 state = state,
                 target = target,
                 night = tonight,
-                cutoffMinuteOfDay = state.settings.cutoffMinuteOfDay,
+                settings = state.settings,
             )
         }
 
@@ -500,17 +501,17 @@ fun TonightScreen(
                         Pace.compute(
                             targetCents = tonight.targetCents,
                             earnedCents = tonight.coveredCents,
-                            startHour = state.settings.shiftStartHour,
-                            shiftMinutes = ShiftClock.plannedMinutes(state),
+                            startHour = state.settings.shiftStartMinuteFor(tonight.date) / 60,
+                            shiftMinutes = ShiftClock.plannedMinutes(state, tonight.date),
                             now = clock,
                             earlyHourCutoff = state.settings.nightCutoffHour,
                             measuredPerHourCents = measured,
-                            startMinuteOfDay = state.settings.startMinuteOfDay,
-                            earlyCutoffMinuteOfDay = state.settings.cutoffMinuteOfDay,
+                            startMinuteOfDay = state.settings.shiftStartMinuteFor(tonight.date),
+                            earlyCutoffMinuteOfDay = state.settings.cutoffMinuteForBudgetDate(tonight.date),
                         )
                     },
-                    startHour = state.settings.shiftStartHour,
-                    startMinuteOfDay = state.settings.startMinuteOfDay,
+                    startHour = state.settings.shiftStartMinuteFor(tonight.date) / 60,
+                    startMinuteOfDay = state.settings.shiftStartMinuteFor(tonight.date),
                     loggedCents = tonight.earnedCents,
                     timeToTarget = timeToTarget,
                 )
@@ -915,7 +916,7 @@ private fun TargetHero(
     night: TonightNumber,
     pendingCents: Long,
     computedAt: LocalTime = LocalTime.now(),
-    cutoffMinuteOfDay: Int,
+    settings: Settings,
     onOpenPlan: () -> Unit,
     onRefresh: () -> Unit = {},
 ) {
@@ -929,8 +930,7 @@ private fun TargetHero(
     val activeNightCovered = activeNight?.let {
         it.isNight && it.totalCents > 0L && it.shortfallCents == 0L
     } == true
-    val cutoff = LocalTime.of(cutoffMinuteOfDay / 60, cutoffMinuteOfDay % 60)
-    val nightEnds = "${Dates.short(today.plusDays(1))} at ${Dates.clockLabel(cutoff)}"
+    val nightEnds = budgetNightEndLabel(settings, today)
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -1471,14 +1471,14 @@ private fun ShiftCard(shift: Shift, onEdit: () -> Unit, onDelete: () -> Unit) {
 
 /** The night a shift logged now belongs to: the cut-off hour decides, not midnight. */
 fun defaultShiftDate(state: AppState): LocalDate =
-    Dates.nightDateAt(state.settings.cutoffMinuteOfDay)
+    Dates.nightDateAt(state.settings)
 
 /**
  * The night a running clock belongs to: the calendar day the timer was started. A shift begun at 6pm
  * and ended at 2am is last night's, not the one the cut-off has already rolled over to.
  */
 fun timerStartDate(state: AppState): LocalDate? = state.activeShiftStartedAt?.let { millis ->
-    Dates.nightDateAt(state.settings.cutoffMinuteOfDay, millis)
+    Dates.nightDateAt(state.settings, millis)
 }
 
 /** A clock that has run this long is far more likely forgotten than still driving. */
@@ -1541,23 +1541,24 @@ private fun ShiftTimer(
                 } else {
                     Button(
                         onClick = { choosing = true },
-                        enabled = state.settings.shiftWindowMinutes in 60..720,
+                        enabled = state.settings.shiftMinutesFor(today) in 60..720,
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("Start shift") }
                 }
                 if (choosing) {
+                    val scheduledEndAtMillis = ShiftSchedule.nextEndAtMillis(
+                        System.currentTimeMillis(),
+                        state.settings,
+                    )
                     StartShiftDialog(
-                        plannedMinutes = state.settings.shiftMinutes,
-                        scheduledEndAtMillis = ShiftSchedule.nextEndAtMillis(
-                            System.currentTimeMillis(),
-                            state.settings,
-                        ),
+                        plannedMinutes = state.settings.shiftMinutesFor(today),
+                        scheduledEndAtMillis = scheduledEndAtMillis,
                         onDismiss = { choosing = false },
                         onStart = { minutes ->
                             taps.on()
                             actions.startShift(minutes)
                             onMessage(
-                                if (minutes == null) "Shift timer started · ends at ${Dates.clockLabel(state.settings.shiftEndTime)}"
+                                if (minutes == null) "Shift timer started · ends ${settingsDateTime(scheduledEndAtMillis)}"
                                 else "Shift timer started · ${Coach.shiftHoursLabel(minutes)}"
                             )
                             choosing = false
@@ -1568,7 +1569,7 @@ private fun ShiftTimer(
                 val minutes = ShiftClock.workingMinutes(state, now)
                 val bankedBreak = state.activeBreakMillis + ShiftClock.breakMillis(state, now)
                 val tonight = state.shifts.filter {
-                    it.date == Dates.key(Dates.nightDateAt(state.settings.cutoffMinuteOfDay))
+                    it.date == Dates.key(Dates.nightDateAt(state.settings))
                 }
                 val earned = tonight.sumOf { it.earningsCents }
                 val tips = tonight.sumOf { it.tipsCents }

@@ -75,7 +75,7 @@ class TonightTileService : TileService() {
             .atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
         val night = Tonight.of(
             state,
-            Dates.nightDateAt(state.settings.cutoffMinuteOfDay, nowMillis),
+            Dates.nightDateAt(state.settings, nowMillis),
             onBreak = state.activeBreakStartedAt != null,
             now = nowMillis,
         )

@@ -3,7 +3,9 @@ package com.steven.nightlybudget.domain
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.time.Duration
+import java.time.DayOfWeek
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -88,5 +90,27 @@ class ShiftScheduleTest {
             Instant.ofEpochMilli(deadline).atZone(newYork),
         )
         assertEquals(150, Duration.between(start, Instant.ofEpochMilli(deadline)).toMinutes().toInt())
+    }
+
+    @Test
+    fun `weekday shift end and budget cutoff follow that nights saved window`() {
+        val monday = LocalDate.of(2026, 3, 2)
+        val settings = Settings(
+            nightCutoffFollowsShiftEnd = true,
+            nightShiftWindows = mapOf(
+                DayOfWeek.MONDAY to ShiftWindow(18 * 60, 1 * 60),
+                DayOfWeek.TUESDAY to ShiftWindow(19 * 60, 5 * 60),
+            ),
+        )
+        val mondayEnd = ShiftSchedule.nightEndAtMillis(monday, settings, newYork)
+        val tuesdayAt0059 = ZonedDateTime.of(2026, 3, 3, 0, 59, 0, 0, newYork).toInstant().toEpochMilli()
+        val tuesdayAt0100 = ZonedDateTime.of(2026, 3, 3, 1, 0, 0, 0, newYork).toInstant().toEpochMilli()
+        val tuesdayEnd = ShiftSchedule.nightEndAtMillis(monday.plusDays(1), settings, newYork)
+
+        assertEquals(LocalDateTime.of(2026, 3, 3, 1, 0), Instant.ofEpochMilli(mondayEnd).atZone(newYork).toLocalDateTime())
+        assertEquals(monday, ShiftSchedule.budgetNightDateAt(settings, tuesdayAt0059, newYork))
+        assertEquals(monday.plusDays(1), ShiftSchedule.budgetNightDateAt(settings, tuesdayAt0100, newYork))
+        assertEquals(LocalDateTime.of(2026, 3, 4, 5, 0), Instant.ofEpochMilli(tuesdayEnd).atZone(newYork).toLocalDateTime())
+        assertEquals(tuesdayAt0100, ShiftSchedule.nextBudgetBoundaryAfterMillis(tuesdayAt0059, settings, newYork))
     }
 }

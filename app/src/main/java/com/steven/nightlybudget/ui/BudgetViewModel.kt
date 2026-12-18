@@ -54,6 +54,9 @@ class BudgetViewModel(private val repository: BudgetRepository) : ViewModel(), A
 
     override fun setShiftEndTime(minuteOfDay: Int) = repository.setShiftEndTime(minuteOfDay)
 
+    override fun setNightShiftWindow(day: DayOfWeek, startMinuteOfDay: Int, endMinuteOfDay: Int) =
+        repository.setNightShiftWindow(day, startMinuteOfDay, endMinuteOfDay)
+
     override fun applyShiftEndToActiveShift(minuteOfDay: Int) =
         repository.applyShiftEndToActiveShift(minuteOfDay)
 

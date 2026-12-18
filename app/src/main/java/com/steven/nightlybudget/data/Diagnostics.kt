@@ -9,7 +9,10 @@ import com.steven.nightlybudget.domain.SetAside
 import com.steven.nightlybudget.domain.Nudges
 import com.steven.nightlybudget.domain.TargetEngine
 import com.steven.nightlybudget.domain.Tonight
+import com.steven.nightlybudget.domain.ShiftSchedule
+import java.time.Instant
 import java.time.LocalDateTime
+import java.time.ZoneId
 
 /**
  * A plain-text snapshot of the numbers, for the times a screenshot would have to do.
@@ -36,7 +39,7 @@ object Diagnostics {
         // night after the one on the screen: the split of a bill over two nights instead of three,
         // and a target the driver could not find anywhere in the app. Both dates are printed when
         // they differ, so a report taken in those hours still says when it was taken.
-        val today = Dates.nightDateAt(state.settings.cutoffMinuteOfDay, momentMillis)
+        val today = Dates.nightDateAt(state.settings, momentMillis)
         val calendar = moment.toLocalDate()
         val number = Tonight.of(
             state,
@@ -55,7 +58,11 @@ object Diagnostics {
             appendLine("— tonight —")
             append("date ${Dates.key(today)}")
             if (today != calendar) append(" · calendar ${Dates.key(calendar)}")
-            appendLine(" · cutoff ${Dates.clockLabel(state.settings.cutoffTime)}")
+            val boundary = Instant.ofEpochMilli(
+                ShiftSchedule.budgetBoundaryAtMillis(today.plusDays(1), state.settings),
+            ).atZone(ZoneId.systemDefault())
+            append(" · cutoff ${Dates.clockLabel(boundary.toLocalTime())}")
+            appendLine(" · closes ${Dates.short(boundary.toLocalDate())}")
             appendLine("target ${Money.format(number.targetCents)}")
             appendLine("covered ${Money.format(number.coveredCents)}")
             appendLine("remaining ${Money.format(number.remainingCents)}")

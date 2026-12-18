@@ -115,7 +115,7 @@ class MainActivity : ComponentActivity() {
         // One restore point per day, not per launch: fourteen copies should mean two weeks of
         // history rather than fourteen openings of the same evening.
         BudgetStore.snapshotDaily(this, startup)
-        Reminders.sync(this, startup.settings.remindersEnabled, startup.settings.startMinuteOfDay)
+        Reminders.sync(this, startup.settings.remindersEnabled, startup.settings)
         Reminders.syncPace(
             this,
             startup.settings.paceAlertEnabled,
@@ -124,7 +124,7 @@ class MainActivity : ComponentActivity() {
         Reminders.syncRollover(
             this,
             startup.settings.remindersEnabled,
-            startup.settings.cutoffMinuteOfDay,
+            startup.settings,
         )
         // The launcher does not reliably ask for a redraw, so opening the app refreshes the widget.
         WidgetUpdater.request(this)

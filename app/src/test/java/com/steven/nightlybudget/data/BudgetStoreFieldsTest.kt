@@ -4,7 +4,9 @@ import com.steven.nightlybudget.domain.Account
 import com.steven.nightlybudget.domain.AppState
 import com.steven.nightlybudget.domain.BudgetItem
 import com.steven.nightlybudget.domain.Settings
+import com.steven.nightlybudget.domain.ShiftWindow
 import com.steven.nightlybudget.domain.Shift
+import java.time.DayOfWeek
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -114,5 +116,20 @@ class BudgetStoreFieldsTest {
         assertEquals(original.lastShiftStartedAtMillis, restored.lastShiftStartedAtMillis)
         assertEquals(original.lastShiftEndedAtMillis, restored.lastShiftEndedAtMillis)
         assertTrue(restored.pendingShiftCloseOut)
+    }
+
+    @Test
+    fun perWeekdayShiftWindowsSurviveARoundTrip() {
+        val windows = mapOf(
+            DayOfWeek.MONDAY to ShiftWindow(18 * 60, 2 * 60),
+            DayOfWeek.WEDNESDAY to ShiftWindow(20 * 60, 3 * 60),
+            DayOfWeek.SUNDAY to ShiftWindow(10 * 60, 16 * 60),
+        )
+        val original = AppState(settings = Settings(nightShiftWindows = windows))
+
+        val restored = BudgetStore.decode(BudgetStore.encode(original))
+
+        assertEquals(windows, restored.settings.nightShiftWindows)
+        assertEquals(windows.getValue(DayOfWeek.MONDAY), restored.settings.shiftWindowFor(java.time.LocalDate.of(2026, 3, 2)))
     }
 }

@@ -142,7 +142,7 @@ fun BudgetApp(
     // The cut-off hour decides which night is running, not the calendar: at 2 a.m. the night that
     // was driven is still the one on screen.
     var today by remember {
-        mutableStateOf(todayOverride ?: Dates.nightDateAt(state.settings.cutoffMinuteOfDay, actualNowMillis))
+        mutableStateOf(todayOverride ?: Dates.nightDateAt(state.settings, actualNowMillis))
     }
     // When the figure on screen was worked out. The shade has carried a stamp since 9.0; the hero
     // now says the same thing, so a stale number is visible before it is acted on.
@@ -179,13 +179,13 @@ fun BudgetApp(
         // A ticker alone is not enough: Android can freeze an app left in the background for hours,
         // so coming back to it re-reads the clock at once instead of waiting on the next minute.
         val lifecycle = LocalLifecycleOwner.current
-        DisposableEffect(lifecycle, state.settings.cutoffMinuteOfDay) {
+        DisposableEffect(lifecycle, state.settings) {
             val observer = LifecycleEventObserver { _, event ->
                 if (event == Lifecycle.Event.ON_RESUME) {
                     actualNowMillis = System.currentTimeMillis()
                     actualNow = java.time.Instant.ofEpochMilli(actualNowMillis)
                         .atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
-                    today = Dates.nightDateAt(state.settings.cutoffMinuteOfDay, actualNowMillis)
+                    today = Dates.nightDateAt(state.settings, actualNowMillis)
                     computedAt = actualNow.toLocalTime()
                     refreshTick++
                 }
@@ -193,11 +193,11 @@ fun BudgetApp(
             lifecycle.lifecycle.addObserver(observer)
             onDispose { lifecycle.lifecycle.removeObserver(observer) }
         }
-        LaunchedEffect(state.settings.cutoffMinuteOfDay, state.items) {
+        LaunchedEffect(state.settings, state.items) {
             actualNowMillis = System.currentTimeMillis()
             actualNow = java.time.Instant.ofEpochMilli(actualNowMillis)
                 .atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
-            today = Dates.nightDateAt(state.settings.cutoffMinuteOfDay, actualNowMillis)
+            today = Dates.nightDateAt(state.settings, actualNowMillis)
             computedAt = actualNow.toLocalTime()
             while (true) {
                 val boundary = TargetBoundaryAlarm.nextBoundaryAtMillis(state, actualNowMillis)
@@ -205,7 +205,7 @@ fun BudgetApp(
                 actualNowMillis = System.currentTimeMillis()
                 actualNow = java.time.Instant.ofEpochMilli(actualNowMillis)
                     .atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
-                val current = Dates.nightDateAt(state.settings.cutoffMinuteOfDay, actualNowMillis)
+                val current = Dates.nightDateAt(state.settings, actualNowMillis)
                 if (current != today) {
                     today = current
                 }
@@ -247,7 +247,7 @@ fun BudgetApp(
         actualNowMillis = System.currentTimeMillis()
         actualNow = java.time.Instant.ofEpochMilli(actualNowMillis)
             .atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
-        val night = todayOverride ?: Dates.nightDateAt(state.settings.cutoffMinuteOfDay, actualNowMillis)
+        val night = todayOverride ?: Dates.nightDateAt(state.settings, actualNowMillis)
         val moved = night != today
         today = night
         computedAt = actualNow.toLocalTime()

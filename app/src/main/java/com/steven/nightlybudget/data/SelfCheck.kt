@@ -62,9 +62,9 @@ object SelfCheck {
         runCatching {
             WidgetUpdater.request(context)
             LiveTonight.sync(context, state)
-            Reminders.sync(context, state.settings.remindersEnabled, state.settings.startMinuteOfDay)
+            Reminders.sync(context, state.settings.remindersEnabled, state.settings)
             Reminders.syncPace(context, state.settings.paceAlertEnabled, state.settings.paceAlertHour)
-            Reminders.syncRollover(context, state.settings.remindersEnabled, state.settings.cutoffMinuteOfDay)
+            Reminders.syncRollover(context, state.settings.remindersEnabled, state.settings)
             ShiftEndAlarm.sync(context, state)
             TargetBoundaryAlarm.sync(context, state)
             TonightTileService.refresh(context)

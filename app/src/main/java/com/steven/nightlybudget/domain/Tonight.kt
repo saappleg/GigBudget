@@ -253,7 +253,7 @@ object Tonight {
         val covered = (plan?.coveredCents ?: 0L).coerceIn(0L, total)
         val remaining = total - covered
         // The timer's own length while a clock runs, the plan otherwise.
-        val shiftMinutes = ShiftClock.plannedMinutes(state)
+        val shiftMinutes = ShiftClock.plannedMinutes(state, date)
         // Time actually worked, from the running clock. Dividing the night by its whole planned
         // length was the old reading: an hour into a twelve-hour shift it still promised twelve
         // hours of earning and never moved. This divides by what is left instead.

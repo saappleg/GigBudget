@@ -37,6 +37,7 @@ import com.steven.nightlybudget.domain.Shift
 import com.steven.nightlybudget.domain.ShiftClock
 import com.steven.nightlybudget.domain.ShiftSchedule
 import com.steven.nightlybudget.domain.ShiftProjection
+import com.steven.nightlybudget.domain.ShiftWindow
 import com.steven.nightlybudget.domain.ThemeMode
 import com.steven.nightlybudget.domain.Tier
 import com.steven.nightlybudget.domain.Shifts
@@ -199,11 +200,13 @@ class BudgetRepository internal constructor(private val context: Context) {
         TonightTileService.refresh(context)
         LiveTonight.sync(context, next)
         if (next.settings.remindersEnabled != previous.settings.remindersEnabled ||
-            next.settings.startMinuteOfDay != previous.settings.startMinuteOfDay) {
+            next.settings.startMinuteOfDay != previous.settings.startMinuteOfDay ||
+            next.settings.nightShiftWindows != previous.settings.nightShiftWindows ||
+            next.settings.drivingDays != previous.settings.drivingDays) {
             Reminders.sync(
                 context,
                 next.settings.remindersEnabled,
-                next.settings.startMinuteOfDay,
+                next.settings,
             )
         }
         if (next.settings.paceAlertEnabled != previous.settings.paceAlertEnabled ||
@@ -216,11 +219,13 @@ class BudgetRepository internal constructor(private val context: Context) {
             )
         }
         if (next.settings.remindersEnabled != previous.settings.remindersEnabled ||
-            next.settings.cutoffMinuteOfDay != previous.settings.cutoffMinuteOfDay) {
+            next.settings.cutoffMinuteOfDay != previous.settings.cutoffMinuteOfDay ||
+            next.settings.nightCutoffFollowsShiftEnd != previous.settings.nightCutoffFollowsShiftEnd ||
+            next.settings.nightShiftWindows != previous.settings.nightShiftWindows) {
             Reminders.syncRollover(
                 context,
                 next.settings.remindersEnabled,
-                next.settings.cutoffMinuteOfDay,
+                next.settings,
             )
         }
     }
@@ -232,7 +237,7 @@ class BudgetRepository internal constructor(private val context: Context) {
      */
     fun refreshNight() {
         val state = _state.value
-        val night = Dates.nightDateAt(state.settings.cutoffMinuteOfDay)
+        val night = Dates.nightDateAt(state.settings)
         // A manual refresh is rare enough to belong in the problem log: a repeat of a stale figure
         // can then be read off the phone instead of guessed at.
         AppLog.record(
@@ -505,6 +510,15 @@ class BudgetRepository internal constructor(private val context: Context) {
         ))
     }
 
+    /** Saves a recurring start and end for one weekday without changing any other night. */
+    fun setNightShiftWindow(day: DayOfWeek, startMinuteOfDay: Int, endMinuteOfDay: Int) = update { state ->
+        val window = ShiftWindow(startMinuteOfDay, endMinuteOfDay)
+        if (!window.valid) return@update state
+        state.copy(settings = state.settings.copy(
+            nightShiftWindows = state.settings.nightShiftWindows + (day to window),
+        ))
+    }
+
     /** Applies the saved end to the running session after Settings has shown its actual date. */
     fun applyShiftEndToActiveShift(minuteOfDay: Int): Boolean {
         val before = _state.value
@@ -685,8 +699,9 @@ class BudgetRepository internal constructor(private val context: Context) {
     fun startShift(minutes: Int? = null) {
         val startedAt = System.currentTimeMillis()
         update(recordActivity = false, atMillis = startedAt) { state ->
+            val night = Dates.nightDateAt(state.settings, startedAt)
             if (state.activeShiftStartedAt != null || state.pendingShiftCloseOut ||
-                state.settings.shiftWindowMinutes !in 60..720
+                state.settings.shiftMinutesFor(night) !in 60..720
             ) state
             else {
                 val deadline = if (minutes == null) {
@@ -1138,13 +1153,13 @@ class BudgetRepository internal constructor(private val context: Context) {
         Reminders.sync(
             context,
             fitted.settings.remindersEnabled,
-            fitted.settings.startMinuteOfDay,
+            fitted.settings,
         )
         Reminders.syncPace(context, fitted.settings.paceAlertEnabled, fitted.settings.paceAlertHour)
         Reminders.syncRollover(
             context,
             fitted.settings.remindersEnabled,
-            fitted.settings.cutoffMinuteOfDay,
+            fitted.settings,
         )
         return true
     }
@@ -1423,7 +1438,7 @@ class BudgetRepository internal constructor(private val context: Context) {
         if (cents <= 0L && tipCents <= 0L) return
         // Before the cut-off hour a fare still belongs to the night that started yesterday, unless
         // the driver picked a date on the pad.
-        val nightDate = night ?: Dates.nightDateAt(_state.value.settings.cutoffMinuteOfDay)
+        val nightDate = night ?: Dates.nightDateAt(_state.value.settings)
         val date = Dates.key(nightDate)
         val fare = FareEntry(
             id = UUID.randomUUID().toString(),
@@ -1507,7 +1522,7 @@ class BudgetRepository internal constructor(private val context: Context) {
     fun logFood(cents: Long, account: Account = Account.BANK, night: LocalDate? = null) {
         if (cents <= 0L) return
         // Before the cut-off hour a late dinner still belongs to the night that started yesterday.
-        val date = Dates.key(night ?: Dates.nightDateAt(_state.value.settings.cutoffMinuteOfDay))
+        val date = Dates.key(night ?: Dates.nightDateAt(_state.value.settings))
         update("Food · ${Money.format(cents)}") { state ->
             val existing = state.shifts.firstOrNull { it.date == date }
             val cost = NightCost("Food", cents, account)
@@ -1555,7 +1570,7 @@ class BudgetRepository internal constructor(private val context: Context) {
     ) {
         if (cents <= 0L) return
         val what = label.trim().take(40).ifBlank { "Spend" }
-        val date = Dates.key(night ?: Dates.nightDateAt(_state.value.settings.cutoffMinuteOfDay))
+        val date = Dates.key(night ?: Dates.nightDateAt(_state.value.settings))
         update("$what · ${Money.format(cents)}") { state ->
             val existing = state.shifts.firstOrNull { it.date == date }
             val cost = NightCost(what, cents, account)
@@ -1599,7 +1614,7 @@ class BudgetRepository internal constructor(private val context: Context) {
     ) {
         if (cashCents <= 0L) return
         val fare = if (fareCents > 0L) fareCents else cashCents
-        val date = Dates.key(night ?: Dates.nightDateAt(_state.value.settings.cutoffMinuteOfDay))
+        val date = Dates.key(night ?: Dates.nightDateAt(_state.value.settings))
         val ride = CashRide(
             id = UUID.randomUUID().toString(),
             fareCents = fare,

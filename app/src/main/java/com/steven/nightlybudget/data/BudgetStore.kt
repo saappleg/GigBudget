@@ -26,6 +26,7 @@ import com.steven.nightlybudget.domain.Recurrence
 import com.steven.nightlybudget.domain.Blank
 import com.steven.nightlybudget.domain.Settings
 import com.steven.nightlybudget.domain.Shift
+import com.steven.nightlybudget.domain.ShiftWindow
 import com.steven.nightlybudget.domain.ThemeMode
 import com.steven.nightlybudget.domain.Tier
 import com.steven.nightlybudget.domain.ProFeature
@@ -506,6 +507,14 @@ object BudgetStore {
             put("shiftStartHour", state.settings.shiftStartHour)
             put("shiftStartMinuteOfDay", state.settings.shiftStartMinuteOfDay)
             put("shiftEndTimeMinuteOfDay", state.settings.shiftEndMinuteOfDay)
+            put("nightShiftWindows", JSONObject().apply {
+                state.settings.nightShiftWindows.forEach { (day, window) ->
+                    put(day.name, JSONObject().apply {
+                        put("startMinuteOfDay", window.startMinuteOfDay)
+                        put("endMinuteOfDay", window.endMinuteOfDay)
+                    })
+                }
+            })
             put("nightCutoffHour", state.settings.nightCutoffHour)
             put("nightCutoffMinuteOfDay", state.settings.cutoffMinuteOfDay)
             put("nightCutoffFollowsShiftEnd", state.settings.nightCutoffFollowsShiftEnd)
@@ -798,6 +807,15 @@ object BudgetStore {
         }.filterValues { it > 0L }
 
         val settingsJson = json.optJSONObject("settings") ?: JSONObject()
+        val shiftWindowsJson = settingsJson.optJSONObject("nightShiftWindows") ?: JSONObject()
+        val nightShiftWindows = DayOfWeek.entries.mapNotNull { day ->
+            val row = shiftWindowsJson.optJSONObject(day.name) ?: return@mapNotNull null
+            val window = ShiftWindow(
+                startMinuteOfDay = row.optInt("startMinuteOfDay", -1),
+                endMinuteOfDay = row.optInt("endMinuteOfDay", -1),
+            )
+            (day to window).takeIf { window.valid }
+        }.toMap()
         val daysJson = settingsJson.optJSONArray("drivingDays")
         val days = if (daysJson == null || daysJson.length() == 0) {
             Settings().drivingDays
@@ -815,6 +833,7 @@ object BudgetStore {
                 .coerceIn(-1, 1_439),
             shiftEndTimeMinuteOfDay = settingsJson.optInt("shiftEndTimeMinuteOfDay", -1)
                 .coerceIn(-1, 1_439),
+            nightShiftWindows = nightShiftWindows,
             drivingDays = if (days.isEmpty()) Settings().drivingDays else days,
             nightCutoffHour = settingsJson.optInt("nightCutoffHour", 4).coerceIn(0, 23),
             nightCutoffMinuteOfDay = settingsJson.optInt("nightCutoffMinuteOfDay", -1)

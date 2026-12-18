@@ -2117,7 +2117,7 @@ fun TipDialog(
     val cents = amountText.toCentsOrZero()
     val valid = cents != null && cents > 0L && platforms.isNotEmpty()
     val tonight = state.shifts.filter {
-        it.date == Dates.key(Dates.nightDateAt(state.settings.cutoffMinuteOfDay))
+        it.date == Dates.key(Dates.nightDateAt(state.settings))
     }
 
     AlertDialog(
@@ -2205,7 +2205,7 @@ fun FoodDialog(
     var amountText by remember { mutableStateOf("") }
     var account by remember { mutableStateOf(Account.BANK) }
     val cents = amountText.toCentsOrZero()
-    val tonight = Dates.nightDateAt(state.settings.cutoffMinuteOfDay)
+    val tonight = Dates.nightDateAt(state.settings)
     val row = state.shifts.firstOrNull { it.date == Dates.key(tonight) }
     val available = state.balance(account)
     val tooBig = cents != null && cents > available
@@ -2284,7 +2284,7 @@ fun SpendDialog(
     val available = state.balance(account)
     val tooBig = cents != null && cents > available
     val valid = cents != null && cents > 0L && what.isNotBlank() && !tooBig
-    val tonight = Dates.nightDateAt(state.settings.cutoffMinuteOfDay)
+    val tonight = Dates.nightDateAt(state.settings)
     val row = state.shifts.firstOrNull { it.date == Dates.key(tonight) }
 
     AlertDialog(

@@ -41,6 +41,8 @@ interface AppActions {
 
     /** The usual shift end, at any time of day, as minutes after midnight. */
     fun setShiftEndTime(minuteOfDay: Int)
+    /** A recurring shift window for one weekday, independent of every other day's times. */
+    fun setNightShiftWindow(day: DayOfWeek, startMinuteOfDay: Int, endMinuteOfDay: Int)
     /** Applies a newly chosen end time to the running session as well as future settings. */
     fun applyShiftEndToActiveShift(minuteOfDay: Int): Boolean
     fun toggleDrivingDay(day: DayOfWeek)
@@ -265,6 +267,7 @@ object NoopActions : AppActions {
     override fun setShiftStartHour(hour: Int) = Unit
     override fun setShiftStartTime(minuteOfDay: Int) = Unit
     override fun setShiftEndTime(minuteOfDay: Int) = Unit
+    override fun setNightShiftWindow(day: DayOfWeek, startMinuteOfDay: Int, endMinuteOfDay: Int) = Unit
     override fun applyShiftEndToActiveShift(minuteOfDay: Int) = false
     override fun toggleDrivingDay(day: DayOfWeek) = Unit
     override fun setDrivingDays(days: Set<DayOfWeek>) = Unit

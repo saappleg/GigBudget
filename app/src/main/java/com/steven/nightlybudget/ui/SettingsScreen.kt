@@ -81,6 +81,9 @@ import com.steven.nightlybudget.reminders.TonightTileService
 import com.steven.nightlybudget.widget.WidgetUpdater
 import org.json.JSONObject
 import java.time.LocalTime
+import java.time.DayOfWeek
+import java.time.format.TextStyle
+import java.util.Locale
 import kotlinx.coroutines.launch
 
 private enum class NotificationSetting { REMINDER, PACE, LIVE }
@@ -124,6 +127,7 @@ fun SettingsScreen(
     var folderPassphrase by remember { mutableStateOf(false) }
     var pickingShiftStart by remember { mutableStateOf(false) }
     var pickingShiftEnd by remember { mutableStateOf(false) }
+    var editingNightDay by remember { mutableStateOf<DayOfWeek?>(null) }
     var pickingCutoffTime by remember { mutableStateOf(false) }
     var pendingShiftEndMinute by remember { mutableStateOf<Int?>(null) }
     var confirmingShiftEndChange by remember { mutableStateOf(false) }
@@ -530,7 +534,7 @@ fun SettingsScreen(
         item(key = "shift") {
             PanelCard(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text("Shift window", style = MaterialTheme.typography.titleMedium)
+                    Text("Default shift window", style = MaterialTheme.typography.titleMedium)
                     Text(
                         "The shift stops automatically at Ends. Day cut-off decides which budget night " +
                             "receives earnings and bills. They can match or use separate times.",
@@ -565,6 +569,46 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary,
                     )
+                    Spacer(Modifier.height(12.dp))
+                    Text("Weekly shift times", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        "Times repeat each week. Each day can have its own start and end; an earlier end is the next morning. Days without an override use the default above.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    DayOfWeek.entries.forEach { day ->
+                        val window = state.settings.shiftWindowFor(
+                            java.time.LocalDate.now().with(java.time.temporal.TemporalAdjusters.nextOrSame(day)),
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                day.getDisplayName(TextStyle.SHORT, Locale.getDefault()),
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    pendingShiftEndMinute = null
+                                    editingNightDay = day
+                                    pickingShiftStart = true
+                                },
+                                modifier = Modifier.weight(1.35f),
+                            ) { Text(Dates.clockLabel(LocalTime.of(window.startMinuteOfDay / 60, window.startMinuteOfDay % 60))) }
+                            Text("to", style = MaterialTheme.typography.bodySmall)
+                            OutlinedButton(
+                                onClick = {
+                                    pendingShiftEndMinute = null
+                                    editingNightDay = day
+                                    pickingShiftEnd = true
+                                },
+                                modifier = Modifier.weight(1.35f),
+                            ) { Text(Dates.clockLabel(LocalTime.of(window.endMinuteOfDay / 60, window.endMinuteOfDay % 60))) }
+                        }
+                    }
                     val shownEndAt = state.activeShiftEndAtMillis.takeIf {
                         state.activeShiftStartedAt != null && it > 0L
                     } ?: ShiftSchedule.nextEndAtMillis(System.currentTimeMillis(), state.settings)
@@ -630,12 +674,7 @@ fun SettingsScreen(
                             Text("Day cut-off", style = MaterialTheme.typography.labelMedium)
                             Text(
                                 "Next budget night starts " + settingsDateTime(
-                                    ShiftSchedule.nextEndAtMillis(
-                                        System.currentTimeMillis(),
-                                        state.settings.copy(
-                                            shiftEndTimeMinuteOfDay = state.settings.cutoffMinuteOfDay,
-                                        ),
-                                    ),
+                                    ShiftSchedule.nextBudgetBoundaryAfterMillis(settings = state.settings),
                                 ) + ".",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -705,12 +744,7 @@ fun SettingsScreen(
                     Column(Modifier.weight(1f)) {
                         Text("Shift reminder", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "At ${Dates.clockLabel(
-                                LocalTime.of(
-                                    Reminders.reminderMinute(state.settings.startMinuteOfDay) / 60,
-                                    Reminders.reminderMinute(state.settings.startMinuteOfDay) % 60,
-                                ),
-                            )}, an hour before your shift, with the night's target and actions to " +
+                            "One hour before each scheduled shift, with that night's target and actions to " +
                                 "log earnings or skip the night.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1640,10 +1674,17 @@ fun SettingsScreen(
 
     if (pickingShiftStart || pickingShiftEnd) {
         val editingStart = pickingShiftStart
+        val nightWindow = editingNightDay?.let { day ->
+            state.settings.shiftWindowFor(
+                java.time.LocalDate.now().with(java.time.temporal.TemporalAdjusters.nextOrSame(day)),
+            )
+        }
         val initial = if (editingStart) {
-            state.settings.shiftStartTime
+            nightWindow?.let { LocalTime.of(it.startMinuteOfDay / 60, it.startMinuteOfDay % 60) }
+                ?: state.settings.shiftStartTime
         } else {
             pendingShiftEndMinute?.let { java.time.LocalTime.of(it / 60, it % 60) }
+                ?: nightWindow?.let { LocalTime.of(it.endMinuteOfDay / 60, it.endMinuteOfDay % 60) }
                 ?: state.settings.shiftEndTime
         }
         val picker = rememberTimePickerState(
@@ -1654,20 +1695,28 @@ fun SettingsScreen(
             onDismissRequest = {
                 pickingShiftStart = false
                 pickingShiftEnd = false
+                editingNightDay = null
                 if (pendingShiftEndMinute != null && !confirmingPassedShiftEnd) {
                     pendingShiftEndMinute = null
                 }
             },
-            title = { Text(if (editingStart) "Shift starts" else "Shift ends") },
+            title = {
+                val day = editingNightDay?.getDisplayName(TextStyle.FULL, Locale.getDefault())
+                Text(if (editingStart) {
+                    if (day == null) "Shift starts" else "$day shift starts"
+                } else {
+                    if (day == null) "Shift ends" else "$day shift ends"
+                })
+            },
             text = {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     TimePicker(state = picker)
                     Spacer(Modifier.height(8.dp))
                     Text(
                         if (editingStart) {
-                            "Any time of day. The saved end stays fixed; choose a start that leaves a 1 to 12 hour window."
+                            "Any time of day. Keep this shift between 1 and 12 hours long."
                         } else {
-                            "An end earlier than the start means the next morning. The next actual date is shown in Settings."
+                            "An end earlier than the start means the next morning."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1678,21 +1727,30 @@ fun SettingsScreen(
                 TextButton(
                     onClick = {
                         val minute = picker.hour * 60 + picker.minute
-                        val candidateStart = if (editingStart) minute else state.settings.startMinuteOfDay
-                        val candidateEnd = if (editingStart) state.settings.shiftEndMinuteOfDay else minute
+                        val currentWindow = nightWindow
+                        val candidateStart = if (editingStart) minute
+                            else currentWindow?.startMinuteOfDay ?: state.settings.startMinuteOfDay
+                        val candidateEnd = if (editingStart) currentWindow?.endMinuteOfDay
+                            ?: state.settings.shiftEndMinuteOfDay else minute
                         val candidateLength = (candidateEnd - candidateStart + 1_440) % 1_440
                         if (candidateLength !in 60..720) {
                             shiftWindowError = "That time creates a shift shorter than 1 hour or longer than 12 hours. The saved time was left unchanged."
                             return@TextButton
                         }
-                        if (editingStart) {
+                        shiftWindowError = null
+                        val day = editingNightDay
+                        if (day != null) {
+                            actions.setNightShiftWindow(day, candidateStart, candidateEnd)
+                            onMessage("${day.getDisplayName(TextStyle.SHORT, Locale.getDefault())} shift saved")
+                            editingNightDay = null
+                        } else if (editingStart) {
                             actions.setShiftStartTime(minute)
                         } else {
                             requestShiftEndChange(minute)
                         }
                         pickingShiftStart = false
                         pickingShiftEnd = false
-                        if (pendingShiftEndMinute != null && !confirmingPassedShiftEnd) {
+                        if (day == null && pendingShiftEndMinute != null && !confirmingPassedShiftEnd) {
                             pendingShiftEndMinute = null
                         }
                     },
@@ -1703,6 +1761,7 @@ fun SettingsScreen(
                     onClick = {
                         pickingShiftStart = false
                         pickingShiftEnd = false
+                        editingNightDay = null
                     },
                 ) { Text("Cancel") }
             },
@@ -1836,7 +1895,7 @@ private fun settingsClock(hour: Int): String = when {
     else -> "${hour - 12}p"
 }
 
-private fun settingsDateTime(epochMillis: Long): String {
+internal fun settingsDateTime(epochMillis: Long): String {
     val local = java.time.Instant.ofEpochMilli(epochMillis)
         .atZone(java.time.ZoneId.systemDefault())
     return "${Dates.short(local.toLocalDate())} at ${Dates.clockLabel(local.toLocalTime())}"

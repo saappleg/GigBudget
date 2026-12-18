@@ -33,7 +33,6 @@ import com.steven.nightlybudget.domain.TargetReadingSnapshot
 import com.steven.nightlybudget.domain.WhatChanged
 import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.LocalTime
 import kotlin.math.abs
 
 private data class NightMove(val date: LocalDate, val beforeCents: Long, val afterCents: Long)
@@ -121,7 +120,7 @@ fun ShowTheMath(
     state: AppState,
     target: TargetResult,
     night: TonightNumber,
-    cutoffMinuteOfDay: Int,
+    settings: com.steven.nightlybudget.domain.Settings,
     modifier: Modifier = Modifier,
 ) {
     var open by rememberSaveable { mutableStateOf(false) }
@@ -173,12 +172,11 @@ fun ShowTheMath(
             )
         }
         if (open) {
-            val cutoff = LocalTime.of(cutoffMinuteOfDay / 60, cutoffMinuteOfDay % 60)
             val activeNight = target.week.firstOrNull { it.date == target.today }
             MathRow(
                 label = "Active budget night",
                 value = Dates.short(target.today),
-                note = "Ends ${Dates.short(target.today.plusDays(1))} at ${Dates.clockLabel(cutoff)}.",
+                note = "Ends ${budgetNightEndLabel(settings, target.today)}.",
             )
             if (night.targetDate != target.today) {
                 MathRow(

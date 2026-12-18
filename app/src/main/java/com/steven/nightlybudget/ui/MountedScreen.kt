@@ -244,8 +244,7 @@ private fun FigureBlock(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    text = "Ends ${Dates.short(night.date.plusDays(1))} at " +
-                        Dates.clockLabel(state.settings.cutoffTime),
+                    text = "Ends ${budgetNightEndLabel(state.settings, night.date)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -294,7 +293,7 @@ private fun FigureBlock(
             } else {
                 Button(
                     onClick = { choosingShift = true },
-                    enabled = state.settings.shiftWindowMinutes in 60..720,
+                    enabled = state.settings.shiftMinutesFor(night.date) in 60..720,
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Start shift") }
             }
@@ -324,15 +323,16 @@ private fun FigureBlock(
         Button(onClick = onOpenShift, modifier = Modifier.fillMaxWidth()) { Text("Log the night") }
     }
     if (choosingShift) {
+        val scheduledEndAtMillis = ShiftSchedule.nextEndAtMillis(now, state.settings)
         StartShiftDialog(
-            plannedMinutes = state.settings.shiftMinutes,
-            scheduledEndAtMillis = ShiftSchedule.nextEndAtMillis(System.currentTimeMillis(), state.settings),
+            plannedMinutes = state.settings.shiftMinutesFor(night.date),
+            scheduledEndAtMillis = scheduledEndAtMillis,
             onDismiss = { choosingShift = false },
             onStart = { minutes ->
                 taps.on()
                 actions.startShift(minutes)
                 onMessage(
-                    if (minutes == null) "Shift timer started · ends at ${Dates.clockLabel(state.settings.shiftEndTime)}"
+                    if (minutes == null) "Shift timer started · ends ${settingsDateTime(scheduledEndAtMillis)}"
                     else "Shift timer started · ${Coach.shiftHoursLabel(minutes)}",
                 )
                 choosingShift = false

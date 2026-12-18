@@ -5,6 +5,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
 
 /**
  * The per-hour figure is a promise about the hours that are left. It used to divide the night by its
@@ -94,5 +96,27 @@ class TonightClockTest {
         assertEquals(0, number.leftMinutes)
         assertEquals(0L, number.perHourCents)
         assertTrue(number.detail, number.detail.contains("past the planned 12h"))
+    }
+
+    @Test
+    fun `display reuses the target passed by the main screen`() {
+        val state = state()
+        val calculationMoment = LocalDateTime.of(monday, LocalTime.NOON)
+        val computed = TargetEngine.compute(state, monday, calculationMoment.toLocalTime(), calculationMoment)
+        val originalNight = computed.week.first { it.date == monday }
+        val adjustedNight = originalNight.copy(dueCents = originalNight.dueCents + 1_234L)
+        val sharedTarget = computed.copy(
+            week = computed.week.map { if (it.date == monday) adjustedNight else it },
+        )
+
+        val display = Tonight.display(
+            state = state,
+            date = monday,
+            now = calculationMoment.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli(),
+            calculatedTarget = sharedTarget,
+        )
+
+        assertEquals(adjustedNight.totalCents, display.targetCents)
+        assertEquals(originalNight.totalCents + 1_234L, display.targetCents)
     }
 }

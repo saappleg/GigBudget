@@ -113,4 +113,30 @@ class ShiftScheduleTest {
         assertEquals(LocalDateTime.of(2026, 3, 4, 5, 0), Instant.ofEpochMilli(tuesdayEnd).atZone(newYork).toLocalDateTime())
         assertEquals(tuesdayAt0100, ShiftSchedule.nextBudgetBoundaryAfterMillis(tuesdayAt0059, settings, newYork))
     }
+
+    @Test
+    fun `editing an active per weekday shift resolves the new end from its own start time`() {
+        val tuesday = LocalDate.of(2026, 3, 3)
+        val settings = Settings(
+            shiftStartMinuteOfDay = 18 * 60,
+            shiftEndTimeMinuteOfDay = 4 * 60,
+            nightShiftWindows = mapOf(
+                DayOfWeek.TUESDAY to ShiftWindow(10 * 60, 14 * 60),
+            ),
+        )
+        val startedAt = ZonedDateTime.of(2026, 3, 3, 11, 0, 0, 0, newYork).toInstant().toEpochMilli()
+        val currentEnd = ZonedDateTime.of(2026, 3, 3, 14, 0, 0, 0, newYork).toInstant().toEpochMilli()
+        val edited = ShiftSchedule.editedEndForCurrentWindowAtMillis(
+            startedAtMillis = startedAt,
+            currentEndAtMillis = currentEnd,
+            settings = settings,
+            newEndMinuteOfDay = 22 * 60,
+            zone = newYork,
+        )
+
+        assertEquals(
+            LocalDateTime.of(2026, 3, 3, 22, 0),
+            Instant.ofEpochMilli(edited).atZone(newYork).toLocalDateTime(),
+        )
+    }
 }

@@ -950,6 +950,15 @@ data class AppState(
         .filter { !it.closed && !it.paused }
         .sumOf { remainingFor(it) }
 
+    /** Gas and food that still need protecting across scheduled nights in the visible week. */
+    fun scheduledAllowanceNeed(target: TargetResult): Long = target.week
+        .filter { it.isNight }
+        .sumOf { it.allowanceCents }
+
+    /** Money left after open bills and near-term gas and food have been protected. */
+    fun safeToSpend(target: TargetResult): Long =
+        (unassigned() - neededForEverything() - scheduledAllowanceNeed(target)).coerceAtLeast(0L)
+
     /**
      * Gas money spent on one day. A day with a pump receipt is described by the receipt, so a rough
      * gas figure typed into a shift is not added on top of it — that would spend the same money twice.

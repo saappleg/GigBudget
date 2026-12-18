@@ -30,8 +30,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilterChip
@@ -59,6 +62,7 @@ import com.steven.nightlybudget.domain.TargetResult
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.LocalDateTime
 import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 import java.util.Locale
@@ -76,6 +80,7 @@ fun PlanScreen(
     val today = target.today
     val weekPlan = remember(state, target) { Coach.weekPlan(state, target) }
     val horizon = remember(state, target.today) { Horizon.read(state, target.today) }
+    var previewSkipDate by remember { mutableStateOf<LocalDate?>(null) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -122,12 +127,90 @@ fun PlanScreen(
                 DayRow(
                     plan = plan,
                     today = today,
+                    shiftWindow = nightWindowLabel(state, plan.date),
                     isLast = index == target.week.lastIndex,
-                    onSkip = { actions.setSkipped(plan.date, true) },
+                    onSkip = { previewSkipDate = plan.date },
                     onRestore = { actions.setSkipped(plan.date, false) },
                     onDrive = { actions.setDrivenAnyway(plan.date, true) },
                     onNotOff = { actions.setTimeOff(plan.date, plan.date, false) },
                 )
+            }
+        }
+
+        val upcomingBills = state.items
+            .filter { !it.closed && !it.paused && it.due != null && state.remainingFor(it) > 0L }
+            .sortedWith(compareBy({ it.due }, { it.dueTime.orEmpty() }))
+        if (upcomingBills.isNotEmpty()) {
+            item(key = "payment-calendar") {
+                PanelCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                        Text("Payment calendar", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Amount still due and the shifts available before payment.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        upcomingBills.take(8).forEachIndexed { index, bill ->
+                            val pressure = target.items.firstOrNull { it.item.id == bill.id }
+                            val due = bill.due!!
+                            val time = bill.dueTime?.let { raw ->
+                                runCatching { LocalTime.parse(raw) }.getOrNull()
+                            }
+                            Column(
+                                Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(bill.name, style = MaterialTheme.typography.bodyLarge)
+                                        Text(
+                                            "Due ${Dates.short(due)}" + (time?.let { " at ${Dates.clockLabel(it)}" } ?: ""),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Text(
+                                        Money.format(state.remainingFor(bill)),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                                when {
+                                    pressure?.urgent == true -> Text(
+                                        "No scheduled shift can finish before this deadline.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                    pressure != null && pressure.fundingNights.isNotEmpty() -> Text(
+                                        "Funded over ${pressure.fundingNights.size} shifts · up to ${Money.format(pressure.perNightCents)} per shift",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    bill.graceUntil != null -> Text(
+                                        "Grace through ${Dates.short(bill.graceUntil!!)}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            if (index < upcomingBills.take(8).lastIndex) {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+                            }
+                        }
+                        if (upcomingBills.size > 8) {
+                            Text(
+                                "Showing the next 8 of ${upcomingBills.size} unpaid bills. See Items for the full list.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -198,9 +281,8 @@ fun PlanScreen(
                             "${Feasibility.duration(feasibility.spareMinutes)} spare"
                         }
                         Text(
-                            "${feasibility.nightsLeft} $nights left at " +
-                                Feasibility.duration(ShiftClock.plannedMinutes(state)) +
-                                " is ${Feasibility.duration(feasibility.plannedMinutes)} · $verdict",
+                            "${feasibility.nightsLeft} $nights · scheduled shifts total " +
+                                "${Feasibility.duration(feasibility.plannedMinutes)} · $verdict",
                             style = MaterialTheme.typography.bodySmall,
                             color = if (feasibility.short) MaterialTheme.colorScheme.error
                             else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -294,12 +376,89 @@ fun PlanScreen(
         }
 
     }
+
+    previewSkipDate?.let { date ->
+        SkipNightPreviewDialog(
+            state = state,
+            target = target,
+            date = date,
+            onDismiss = { previewSkipDate = null },
+            onConfirm = {
+                actions.setSkipped(date, true)
+                previewSkipDate = null
+            },
+        )
+    }
+}
+
+@Composable
+private fun SkipNightPreviewDialog(
+    state: AppState,
+    target: TargetResult,
+    date: LocalDate,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val actualNow = LocalDateTime.now().truncatedTo(ChronoUnit.MINUTES)
+    val after = remember(state, target, date) {
+        TargetEngine.compute(
+            state.copy(skipped = state.skipped + Dates.key(date)),
+            target.today,
+            actualNow.toLocalTime(),
+            actualNow,
+        )
+    }
+    val beforeByDate = remember(target) { target.week.associateBy { it.date } }
+    val changes = after.week.mapNotNull { next ->
+        val before = beforeByDate[next.date] ?: return@mapNotNull null
+        if (before.totalCents == next.totalCents && before.isSkipped == next.isSkipped) null
+        else next.date to (before.totalCents to next.totalCents)
+    }
+    val removedAllowance = target.week.firstOrNull { it.date == date }?.allowanceCents ?: 0L
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Skip ${Dates.short(date)}?") },
+        text = {
+            Column(
+                modifier = Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    "The unpaid bill share moves across the scheduled shifts left before each deadline. Gas and food for this night are removed.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                if (removedAllowance > 0L) {
+                    Text("Allowance removed · ${Money.format(removedAllowance)}")
+                }
+                changes.forEach { (night, amounts) ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(Dates.short(night), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${Money.format(amounts.first)} → ${Money.format(amounts.second)}")
+                    }
+                }
+                if (changes.isEmpty()) {
+                    Text(
+                        "No other scheduled shift appears in this week. The unpaid share remains attached to its payment deadline.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = onConfirm) { Text("Skip and recalculate") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Keep this night") }
+        },
+    )
 }
 
 @Composable
 private fun DayRow(
     plan: NightPlan,
     today: LocalDate,
+    shiftWindow: String,
     isLast: Boolean,
     onSkip: () -> Unit,
     onRestore: () -> Unit,
@@ -335,6 +494,13 @@ private fun DayRow(
                     color = if (plan.isSkipped) MaterialTheme.colorScheme.error
                     else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (plan.isNight) {
+                    Text(
+                        "Shift $shiftWindow",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 if (plan.rolledCents > 0L) {
                     Text(
                         text = "Includes ${Money.format(plan.rolledCents)} carried forward",
@@ -375,7 +541,7 @@ private fun DayRow(
             when {
                 plan.isOff -> TextButton(onClick = onNotOff) { Text("Not off") }
                 plan.isSkipped -> TextButton(onClick = onRestore) { Text("Restore") }
-                plan.isNight -> TextButton(onClick = onSkip) { Text("Rest") }
+                plan.isNight -> TextButton(onClick = onSkip) { Text("Skip") }
                 else -> TextButton(onClick = onDrive) { Text("Drive") }
             }
         }
@@ -423,6 +589,14 @@ private fun DayRow(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
         }
     }
+}
+
+private fun nightWindowLabel(state: AppState, date: LocalDate): String {
+    val window = state.settings.shiftWindowFor(date)
+    val start = LocalTime.of(window.startMinuteOfDay / 60, window.startMinuteOfDay % 60)
+    val end = LocalTime.of(window.endMinuteOfDay / 60, window.endMinuteOfDay % 60)
+    return "${Dates.clockLabel(start)}–${Dates.clockLabel(end)}" +
+        if (end.isBefore(start)) " next day" else ""
 }
 
 /**

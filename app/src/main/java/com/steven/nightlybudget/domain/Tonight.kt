@@ -202,7 +202,15 @@ object Tonight {
         date: LocalDate = LocalDate.now(),
         onBreak: Boolean = false,
         now: Long = System.currentTimeMillis(),
-    ): TonightNumber = calculate(state, date, onBreak, now, advanceAfterCoveredNight = true)
+        calculatedTarget: TargetResult? = null,
+    ): TonightNumber = calculate(
+        state,
+        date,
+        onBreak,
+        now,
+        advanceAfterCoveredNight = true,
+        precomputedTarget = calculatedTarget,
+    )
 
     private fun calculate(
         state: AppState,
@@ -210,11 +218,12 @@ object Tonight {
         onBreak: Boolean,
         now: Long,
         advanceAfterCoveredNight: Boolean,
+        precomputedTarget: TargetResult? = null,
     ): TonightNumber {
         val actualNow = java.time.Instant.ofEpochMilli(now)
             .atZone(java.time.ZoneId.systemDefault())
             .toLocalDateTime()
-        val target = TargetEngine.compute(
+        val target = precomputedTarget?.takeIf { it.today == date } ?: TargetEngine.compute(
             state = state,
             today = date,
             now = actualNow.toLocalTime(),

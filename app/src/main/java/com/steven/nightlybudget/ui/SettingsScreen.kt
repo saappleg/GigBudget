@@ -16,11 +16,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import com.steven.nightlybudget.ui.icons.AppIcons as Icons
@@ -74,7 +77,10 @@ import com.steven.nightlybudget.domain.Dates
 import com.steven.nightlybudget.domain.Money
 import com.steven.nightlybudget.domain.PayoutTiming
 import com.steven.nightlybudget.domain.ProFeature
+import com.steven.nightlybudget.domain.ShiftAttribution
 import com.steven.nightlybudget.domain.ShiftSchedule
+import com.steven.nightlybudget.domain.ShiftWindow
+import com.steven.nightlybudget.domain.TargetEngine
 import com.steven.nightlybudget.domain.ThemeMode
 import com.steven.nightlybudget.domain.Tier
 import com.steven.nightlybudget.reminders.Reminders
@@ -82,6 +88,9 @@ import com.steven.nightlybudget.reminders.TonightTileService
 import com.steven.nightlybudget.widget.WidgetUpdater
 import org.json.JSONObject
 import java.time.LocalTime
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.DayOfWeek
 import java.time.format.TextStyle
 import java.util.Locale
@@ -130,8 +139,13 @@ fun SettingsScreen(
     var pickingShiftStart by remember { mutableStateOf(false) }
     var pickingShiftEnd by remember { mutableStateOf(false) }
     var editingNightDay by remember { mutableStateOf<DayOfWeek?>(null) }
+    var copyingShiftTimes by remember { mutableStateOf(false) }
+    var copyShiftFrom by remember { mutableStateOf(DayOfWeek.MONDAY) }
+    var copyShiftTo by remember { mutableStateOf<Set<DayOfWeek>>(emptySet()) }
     var pickingCutoffTime by remember { mutableStateOf(false) }
     var pendingShiftEndMinute by remember { mutableStateOf<Int?>(null) }
+    var pendingNightShiftWindow by remember { mutableStateOf<Pair<DayOfWeek, ShiftWindow>?>(null) }
+    var pendingCutoffMinute by remember { mutableStateOf<Int?>(null) }
     var confirmingShiftEndChange by remember { mutableStateOf(false) }
     var confirmingPassedShiftEnd by remember { mutableStateOf(false) }
     var shiftWindowError by remember { mutableStateOf<String?>(null) }
@@ -578,6 +592,11 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    TextButton(onClick = {
+                        copyShiftFrom = Dates.nightDateAt(state.settings).dayOfWeek
+                        copyShiftTo = emptySet()
+                        copyingShiftTimes = true
+                    }) { Text("Copy times to other nights") }
                     DayOfWeek.entries.forEach { day ->
                         val window = state.settings.shiftWindowFor(
                             java.time.LocalDate.now().with(java.time.temporal.TemporalAdjusters.nextOrSame(day)),
@@ -1743,8 +1762,7 @@ fun SettingsScreen(
                         shiftWindowError = null
                         val day = editingNightDay
                         if (day != null) {
-                            actions.setNightShiftWindow(day, candidateStart, candidateEnd)
-                            onMessage("${day.getDisplayName(TextStyle.SHORT, locale)} shift saved")
+                            pendingNightShiftWindow = day to ShiftWindow(candidateStart, candidateEnd)
                             editingNightDay = null
                         } else if (editingStart) {
                             actions.setShiftStartTime(minute)
@@ -1757,7 +1775,7 @@ fun SettingsScreen(
                             pendingShiftEndMinute = null
                         }
                     },
-                ) { Text("Set time") }
+                ) { Text(if (editingNightDay != null) "Preview change" else "Set time") }
             },
             dismissButton = {
                 TextButton(
@@ -1782,9 +1800,9 @@ fun SettingsScreen(
             text = { TimePicker(state = picker) },
             confirmButton = {
                 TextButton(onClick = {
-                    actions.setCutoffTime(picker.hour * 60 + picker.minute)
+                    pendingCutoffMinute = picker.hour * 60 + picker.minute
                     pickingCutoffTime = false
-                }) { Text("Set time") }
+                }) { Text("Preview change") }
             },
             dismissButton = { TextButton(onClick = { pickingCutoffTime = false }) { Text("Cancel") } },
         )
@@ -1889,6 +1907,280 @@ fun SettingsScreen(
             },
         )
     }
+
+    if (copyingShiftTimes) {
+        val date = Dates.nightDateAt(state.settings)
+            .with(java.time.temporal.TemporalAdjusters.nextOrSame(copyShiftFrom))
+        val sourceWindow = state.settings.shiftWindowFor(date)
+        val startLabel = Dates.clockLabel(
+            LocalTime.of(sourceWindow.startMinuteOfDay / 60, sourceWindow.startMinuteOfDay % 60),
+        )
+        val endLabel = Dates.clockLabel(
+            LocalTime.of(sourceWindow.endMinuteOfDay / 60, sourceWindow.endMinuteOfDay % 60),
+        )
+        val sourceName = copyShiftFrom.getDisplayName(TextStyle.FULL, locale)
+        AlertDialog(
+            onDismissRequest = { copyingShiftTimes = false },
+            title = { Text("Copy shift times") },
+            text = {
+                Column(
+                    modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text("Copy hours from")
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        DayOfWeek.entries.forEach { day ->
+                            FilterChip(
+                                selected = copyShiftFrom == day,
+                                onClick = { copyShiftFrom = day },
+                                label = { Text(day.getDisplayName(TextStyle.SHORT, locale)) },
+                            )
+                        }
+                    }
+                    Text("$sourceName · $startLabel to $endLabel · select nights to replace")
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        DayOfWeek.entries.filter { it != copyShiftFrom }.forEach { day ->
+                            FilterChip(
+                                selected = day in copyShiftTo,
+                                onClick = {
+                                    copyShiftTo = if (day in copyShiftTo) copyShiftTo - day
+                                    else copyShiftTo + day
+                                },
+                                label = { Text(day.getDisplayName(TextStyle.SHORT, locale)) },
+                            )
+                        }
+                    }
+                    Text(
+                        "Only recurring hours change. Driving days and any running shift end stay the same.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = copyShiftTo.isNotEmpty(),
+                    onClick = {
+                        copyShiftTo.forEach { day ->
+                            actions.setNightShiftWindow(
+                                day,
+                                sourceWindow.startMinuteOfDay,
+                                sourceWindow.endMinuteOfDay,
+                            )
+                        }
+                        val days = copyShiftTo.sortedBy { it.value }
+                            .joinToString { it.getDisplayName(TextStyle.SHORT, locale) }
+                        copyingShiftTimes = false
+                        onMessage("Copied $startLabel–$endLabel to $days")
+                    },
+                ) { Text("Copy to ${copyShiftTo.size} ${if (copyShiftTo.size == 1) "night" else "nights"}") }
+            },
+            dismissButton = {
+                TextButton(onClick = { copyingShiftTimes = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    pendingNightShiftWindow?.let { (day, window) ->
+        ShiftWindowChangePreviewDialog(
+            state = state,
+            day = day,
+            window = window,
+            locale = locale,
+            onDismiss = { pendingNightShiftWindow = null },
+            onConfirm = {
+                actions.setNightShiftWindow(day, window.startMinuteOfDay, window.endMinuteOfDay)
+                pendingNightShiftWindow = null
+                onMessage("${day.getDisplayName(TextStyle.SHORT, locale)} shift saved")
+            },
+        )
+    }
+
+    pendingCutoffMinute?.let { minute ->
+        CutoffChangePreviewDialog(
+            state = state,
+            minuteOfDay = minute,
+            onDismiss = { pendingCutoffMinute = null },
+            onConfirm = {
+                actions.setCutoffTime(minute)
+                pendingCutoffMinute = null
+                onMessage("Budget day now closes at ${Dates.clockLabel(LocalTime.of(minute / 60, minute % 60))}")
+            },
+        )
+    }
+}
+
+@Composable
+private fun ShiftWindowChangePreviewDialog(
+    state: AppState,
+    day: DayOfWeek,
+    window: ShiftWindow,
+    locale: Locale,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val zone = ZoneId.systemDefault()
+    val nowMillis = remember(day, window) { System.currentTimeMillis() }
+    val now = remember(nowMillis) { LocalDateTime.ofInstant(Instant.ofEpochMilli(nowMillis), zone) }
+    val start = LocalTime.of(window.startMinuteOfDay / 60, window.startMinuteOfDay % 60)
+    val end = LocalTime.of(window.endMinuteOfDay / 60, window.endMinuteOfDay % 60)
+    val date = now.toLocalDate().with(java.time.temporal.TemporalAdjusters.nextOrSame(day))
+    val night = if (LocalDateTime.of(date, start).isAfter(now)) date else date.plusWeeks(1)
+    val nextSettings = remember(state.settings, day, window) {
+        state.settings.copy(
+            nightShiftWindows = state.settings.nightShiftWindows + (day to window),
+        )
+    }
+    val startAt = ShiftSchedule.localDateTimeAtMillis(night, start, zone)
+    val endAt = ShiftSchedule.nightEndAtMillis(night, nextSettings, zone)
+    val cutoffAt = ShiftSchedule.budgetBoundaryAtMillis(night.plusDays(1), nextSettings, zone)
+    val budgetDates = ShiftAttribution.dates(startAt, endAt, nextSettings, zone)
+    val currentBudgetDate = Dates.nightDateAt(state.settings, nowMillis, zone)
+    val beforeTarget = remember(state, currentBudgetDate, nowMillis) {
+        TargetEngine.compute(state, currentBudgetDate, now.toLocalTime(), now)
+    }
+    val afterTarget = remember(state, nextSettings, currentBudgetDate, nowMillis) {
+        TargetEngine.compute(state.copy(settings = nextSettings), currentBudgetDate, now.toLocalTime(), now)
+    }
+    val beforeNight = beforeTarget.week.firstOrNull { it.date == night }
+    val afterNight = afterTarget.week.firstOrNull { it.date == night }
+    val targetChanged = beforeNight?.totalCents != afterNight?.totalCents ||
+        beforeNight?.shortfallCents != afterNight?.shortfallCents
+    val upcomingBill = remember(state.items, startAt, endAt) {
+        state.items.asSequence()
+            .filter { !it.closed && !it.paused && it.due != null && state.remainingFor(it) > 0L }
+            .mapNotNull { item ->
+                val due = item.due ?: return@mapNotNull null
+                val dueAt = ShiftSchedule.localDateTimeAtMillis(due, item.dueClock ?: LocalTime.MAX, zone)
+                Triple(item, dueAt, dueAt.let { it > endAt })
+            }
+            .filter { (_, dueAt, _) -> dueAt >= startAt }
+            .minByOrNull { it.second }
+    }
+    val dayName = day.getDisplayName(TextStyle.FULL, locale)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Review $dayName shift") },
+        text = {
+            Column(
+                modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("${Dates.short(night)} · ${Dates.clockLabel(start)} to ${Dates.clockLabel(end)}")
+                Text(
+                    "The shift ends ${settingsDateTime(endAt)}. Budget night closes ${settingsDateTime(cutoffAt)}.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                if (budgetDates.size > 1) {
+                    Text(
+                        "This shift crosses the budget cutoff. Close-out will ask for separate final totals for " +
+                            budgetDates.joinToString(" and ") { Dates.short(it) } + ".",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                } else {
+                    Text(
+                        "Work in this window stays on ${Dates.short(night)}'s budget night.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (targetChanged && beforeNight != null && afterNight != null) {
+                    Text(
+                        "${Dates.short(night)} target · ${Money.format(beforeNight.totalCents)} → " +
+                            "${Money.format(afterNight.totalCents)} " +
+                            "(${Money.format(beforeNight.shortfallCents)} → ${Money.format(afterNight.shortfallCents)} left)",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                upcomingBill?.let { (item, dueAt, afterShift) ->
+                    Text(
+                        "Next bill deadline · ${item.name} at ${settingsDateTime(dueAt)}" +
+                            if (afterShift) ". It falls after this shift." else ". Earnings after it cannot fund this bill.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (afterShift) MaterialTheme.colorScheme.onSurfaceVariant
+                        else MaterialTheme.colorScheme.error,
+                    )
+                }
+                Text(
+                    "Only recurring hours change. Driving days stay the same, and a running shift keeps its saved end.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = { Button(onClick = onConfirm) { Text("Save shift times") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Keep current times") } },
+    )
+}
+
+@Composable
+private fun CutoffChangePreviewDialog(
+    state: AppState,
+    minuteOfDay: Int,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val zone = ZoneId.systemDefault()
+    val nowMillis = remember(minuteOfDay) { System.currentTimeMillis() }
+    val now = remember(nowMillis) { LocalDateTime.ofInstant(Instant.ofEpochMilli(nowMillis), zone) }
+    val proposedSettings = remember(state.settings, minuteOfDay) {
+        state.settings.copy(
+            nightCutoffHour = minuteOfDay / 60,
+            nightCutoffMinuteOfDay = minuteOfDay,
+            nightCutoffFollowsShiftEnd = false,
+        )
+    }
+    val beforeDate = Dates.nightDateAt(state.settings, nowMillis, zone)
+    val afterDate = Dates.nightDateAt(proposedSettings, nowMillis, zone)
+    val before = remember(state, beforeDate, nowMillis) {
+        TargetEngine.compute(state, beforeDate, now.toLocalTime(), now)
+    }
+    val after = remember(state, proposedSettings, afterDate, nowMillis) {
+        TargetEngine.compute(state.copy(settings = proposedSettings), afterDate, now.toLocalTime(), now)
+    }
+    val beforeNight = before.week.firstOrNull { it.date == beforeDate }
+    val afterNight = after.week.firstOrNull { it.date == afterDate }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Review budget cutoff") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "Before · ${Dates.short(beforeDate)} closes ${budgetNightEndLabel(state.settings, beforeDate)}",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Text(
+                    "${Money.format(beforeNight?.totalCents ?: 0L)} target · " +
+                        "${Money.format(beforeNight?.shortfallCents ?: 0L)} left",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    "After · ${Dates.short(afterDate)} closes ${budgetNightEndLabel(proposedSettings, afterDate)}",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Text(
+                    "${Money.format(afterNight?.totalCents ?: 0L)} target · " +
+                        "${Money.format(afterNight?.shortfallCents ?: 0L)} left",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    "A new cutoff can move due amounts between adjacent budget nights. New shift earnings " +
+                        "use this boundary; saved shifts keep their recorded dates. Review Plan after saving.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = { Button(onClick = onConfirm) { Text("Apply cutoff") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Keep current cutoff") } },
+    )
 }
 
 private fun settingsClock(hour: Int): String = when {

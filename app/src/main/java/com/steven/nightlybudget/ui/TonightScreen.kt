@@ -117,6 +117,7 @@ fun TonightScreen(
     /** The time the target was worked out, printed so an old figure cannot look current. */
     computedAt: LocalTime = LocalTime.now(),
     nowOverride: LocalTime? = null,
+    targetNowMillis: Long = System.currentTimeMillis(),
     /** Opens the mounted screen: one big figure, screen kept on, fare pad in reach. */
     onOpenMount: () -> Unit = {},
     /** Opens the seven-night plan without making it a second hero on Tonight. */
@@ -230,12 +231,13 @@ fun TonightScreen(
     }
     val todayPlan = target.week.firstOrNull { it.date == today }
     // The hero and live shade share this forward-looking number; pace hides when it moves past tonight.
-    val tonight = remember(state, today, state.activeBreakStartedAt, minuteTick) {
+    val tonight = remember(state, target, today, state.activeBreakStartedAt, targetNowMillis) {
         Tonight.display(
             state,
             today,
             onBreak = state.activeBreakStartedAt != null,
-            now = minuteTick * 60_000,
+            now = targetNowMillis,
+            calculatedTarget = target,
         )
     }
     val missedNight = remember(state, today) { Nudges.missedNight(state, today) }

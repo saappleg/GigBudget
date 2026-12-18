@@ -222,6 +222,8 @@ fun BudgetApp(
     val calculationMoment = if (todayOverride != null) {
         LocalDateTime.of(todayOverride, nowOverride ?: computedAt)
     } else actualNow
+    val targetNowMillis = calculationMoment.atZone(java.time.ZoneId.systemDefault())
+        .toInstant().toEpochMilli()
     val target = remember(state, today, refreshTick, calculationMoment) {
         TargetEngine.compute(
             state = state,
@@ -519,6 +521,7 @@ fun BudgetApp(
                         onRecover = onRecoverRecovery,
                         onDiscardRecovery = onDiscardRecovery,
                         nowOverride = nowOverride,
+                        targetNowMillis = targetNowMillis,
                         onOpenMount = { mounted = true },
                         openShiftOnLaunch = openShiftOnLaunch || openShiftFromMount,
                         closeOutDraftFromMount = closeOutDraftFromMount,

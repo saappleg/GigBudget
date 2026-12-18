@@ -117,6 +117,7 @@ fun TonightScreen(
     /** The time the target was worked out, printed so an old figure cannot look current. */
     computedAt: LocalTime = LocalTime.now(),
     nowOverride: LocalTime? = null,
+    targetNowMillis: Long = System.currentTimeMillis(),
     /** Opens the mounted screen: one big figure, screen kept on, fare pad in reach. */
     onOpenMount: () -> Unit = {},
     /** Opens the seven-night plan without making it a second hero on Tonight. */
@@ -230,12 +231,13 @@ fun TonightScreen(
     }
     val todayPlan = target.week.firstOrNull { it.date == today }
     // The hero and live shade share this forward-looking number; pace hides when it moves past tonight.
-    val tonight = remember(state, today, state.activeBreakStartedAt, minuteTick) {
+    val tonight = remember(state, target, today, state.activeBreakStartedAt, targetNowMillis) {
         Tonight.display(
             state,
             today,
             onBreak = state.activeBreakStartedAt != null,
-            now = minuteTick * 60_000,
+            now = targetNowMillis,
+            calculatedTarget = target,
         )
     }
     val missedNight = remember(state, today) { Nudges.missedNight(state, today) }
@@ -935,7 +937,7 @@ private fun TargetHero(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = hero.container,
     ) {
         Column(Modifier.fillMaxWidth().padding(18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -948,12 +950,12 @@ private fun TargetHero(
                             else -> "Tonight · ${Dates.short(today)}"
                         },
                         style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = hero.content,
                     )
                     Text(
                         text = "Budget night: ${Dates.short(today)} · ends $nightEnds",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = hero.muted,
                     )
                 }
                 IconButton(
@@ -964,12 +966,12 @@ private fun TargetHero(
                         imageVector = Icons.Filled.Refresh,
                         contentDescription = "Refresh nightly target",
                         modifier = Modifier.size(20.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = hero.muted,
                     )
                 }
             }
             Spacer(Modifier.height(10.dp))
-            MoneyFigure(cents = remaining, color = MaterialTheme.colorScheme.onSurface)
+            MoneyFigure(cents = remaining, color = hero.accent)
             Text(
                 text = when {
                     total <= 0L -> "No amount is due for this target."
@@ -978,7 +980,7 @@ private fun TargetHero(
                     else -> "Left to earn tonight."
                 },
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = hero.muted,
             )
             if (total > 0L) {
                 Spacer(Modifier.height(12.dp))
@@ -990,7 +992,7 @@ private fun TargetHero(
                         (if (lookingAhead) "on ${Dates.short(today)}" else "tonight") +
                         " · updated ${Dates.clockLabel(computedAt)}",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = hero.muted,
                 )
             }
             val carriedCents = night.plan?.rolledCents ?: 0L
@@ -999,7 +1001,7 @@ private fun TargetHero(
                 Text(
                     text = "Includes ${Money.format(carriedCents)} carried forward from earlier nights.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = hero.muted,
                 )
             }
             if (total > 0L && pendingCents > 0L) {
@@ -1008,7 +1010,7 @@ private fun TargetHero(
                     text = "${Money.format(pendingCents)} is still pending and cannot cover " +
                         "${if (lookingAhead) Dates.short(night.targetDate) else "tonight"} until the payout lands.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = hero.muted,
                 )
             }
             Spacer(Modifier.height(4.dp))

@@ -112,7 +112,7 @@
         android:layout_weight="1"
         android:orientation="vertical" />
 
-    <!-- The coverage track: filled pale gold into marigold, from the left. -->
+    <!-- The coverage track: filled pale lime into neon lime, from the left. -->
     <ProgressBar
         android:id="@+id/widget_track"
         style="?android:attr/progressBarStyleHorizontal"

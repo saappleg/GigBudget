@@ -5,5 +5,5 @@
     android:innerRadiusRatio="3"
     android:thicknessRatio="9"
     android:useLevel="false">
-    <solid android:color="#FFFFC24B" />
+    <solid android:color="#FFA1F373" />
 </shape>

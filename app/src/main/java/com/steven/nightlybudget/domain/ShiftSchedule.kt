@@ -108,12 +108,14 @@ object ShiftSchedule {
         zone: ZoneId = ZoneId.systemDefault(),
     ): Long {
         val currentEndDate = Instant.ofEpochMilli(currentEndAtMillis).atZone(zone).toLocalDate()
-        val scheduledWindowStart = if (settings.shiftEndMinuteOfDay < settings.startMinuteOfDay) {
+        val activeNight = Dates.nightDateAt(settings, startedAtMillis, zone)
+        val window = settings.shiftWindowFor(activeNight)
+        val scheduledWindowStart = if (window.endMinuteOfDay <= window.startMinuteOfDay) {
             currentEndDate.minusDays(1)
         } else {
             currentEndDate
         }
-        val nextDayEnd = newEndMinuteOfDay < settings.startMinuteOfDay
+        val nextDayEnd = newEndMinuteOfDay < window.startMinuteOfDay
         val date = if (nextDayEnd) scheduledWindowStart.plusDays(1) else scheduledWindowStart
         val time = LocalTime.of(newEndMinuteOfDay / 60, newEndMinuteOfDay % 60)
         return localTimeOn(date, time, zone).toInstant().toEpochMilli()

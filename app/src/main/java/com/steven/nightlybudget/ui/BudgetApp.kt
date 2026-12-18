@@ -222,6 +222,8 @@ fun BudgetApp(
     val calculationMoment = if (todayOverride != null) {
         LocalDateTime.of(todayOverride, nowOverride ?: computedAt)
     } else actualNow
+    val targetNowMillis = calculationMoment.atZone(java.time.ZoneId.systemDefault())
+        .toInstant().toEpochMilli()
     val target = remember(state, today, refreshTick, calculationMoment) {
         TargetEngine.compute(
             state = state,
@@ -315,8 +317,8 @@ fun BudgetApp(
         "Next shift ${Dates.relative(target.nextShift.date, today)}"
     }
 
-    // The page's own field: a faint warm wash at the top gives the tonal cards something to sit on.
-    // Drawn behind the whole Scaffold so the centred column on a wide screen has paper to its left
+    // The page's own cool surface wash gives the tonal cards a quiet, consistent backdrop.
+    // Drawn behind the whole Scaffold so the centred column on a wide screen has surface to its left
     // and right instead of a hard edge where the column starts.
     BoxWithConstraints(
         modifier = modifier.fillMaxSize(),
@@ -519,6 +521,7 @@ fun BudgetApp(
                         onRecover = onRecoverRecovery,
                         onDiscardRecovery = onDiscardRecovery,
                         nowOverride = nowOverride,
+                        targetNowMillis = targetNowMillis,
                         onOpenMount = { mounted = true },
                         openShiftOnLaunch = openShiftOnLaunch || openShiftFromMount,
                         closeOutDraftFromMount = closeOutDraftFromMount,

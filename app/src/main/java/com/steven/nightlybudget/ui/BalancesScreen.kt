@@ -164,34 +164,53 @@ fun BalancesScreen(
             ) {
                 Column(Modifier.fillMaxWidth().padding(24.dp)) {
                     Text(
-                        "Total in ${accounts.joinToString(" · ") { it.label }}",
+                        "Available for bill targets",
                         style = MaterialTheme.typography.labelSmall,
                         color = hero.muted,
                     )
                     Spacer(Modifier.height(10.dp))
-                    MoneyFigure(cents = state.totalBalance(), color = hero.accent)
-                    Spacer(Modifier.height(16.dp))
+                    MoneyFigure(cents = state.unassigned(), color = hero.accent)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "From ${Money.format(state.totalBalance())} in accounts · budget night " +
+                            "${Dates.short(target.today)} · closes " +
+                            budgetNightEndLabel(state.settings, target.today),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = hero.muted,
+                    )
+                    Spacer(Modifier.height(14.dp))
                     HorizontalDivider(color = hero.content.copy(alpha = 0.12f))
                     Spacer(Modifier.height(12.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        if (state.settings.setAsideEnabled) {
-                            StatTile(
-                                "Reserved for items",
-                                Money.format(state.reservedForItems()),
-                                Modifier.weight(1f),
-                                labelColor = hero.muted,
-                                valueColor = hero.content,
-                            )
-                        }
-                        StatTile(
-                            "Available to assign",
-                            Money.format(state.unassigned()),
-                            Modifier.weight(1f),
-                            labelColor = hero.muted,
-                            valueColor = hero.content,
+                    if (state.settings.setAsideEnabled) {
+                        Text(
+                            "Reserved for bills · ${Money.format(state.reservedForItems())}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = hero.content,
+                        )
+                    }
+                    Text(
+                        "Still to earn for open bills · ${Money.format(state.neededForEverything())}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = hero.content,
+                    )
+                    val upcomingAllowanceNeeds = state.scheduledAllowanceNeed(target)
+                    Text(
+                        "Gas & food for the next 7 nights · ${Money.format(upcomingAllowanceNeeds)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = hero.muted,
+                    )
+                    if (state.pendingTotal() > 0L) {
+                        Text(
+                            "Pending payouts · ${Money.format(state.pendingTotal())} not in hand",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = hero.muted,
+                        )
+                    }
+                    if (state.totalBackupBalanceOwed() > 0L) {
+                        Text(
+                            "Backup advances owed · ${Money.format(state.totalBackupBalanceOwed())}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = hero.muted,
                         )
                     }
                     if (state.settings.setAsideEnabled) {
@@ -205,12 +224,17 @@ fun BalancesScreen(
                         )
                     }
                     Spacer(Modifier.height(10.dp))
-                    // What the money is for, beside the money: everything owed, after payments
-                    // already made toward it and anything reserved, so a paid cost is not in here.
+                    Spacer(Modifier.height(6.dp))
+                    val safeToSpend = state.safeToSpend(target)
                     Text(
-                        "Still to earn for everything · ${Money.format(state.neededForEverything())}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = hero.content,
+                        "Safe to spend now · ${Money.format(safeToSpend)}",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = hero.accent,
+                    )
+                    Text(
+                        "After open bill targets, next week's gas and food, set-asides, pending payouts and backup advances.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = hero.muted,
                     )
                     // The part of a cash ride Uber has already taken out of the platform balance. It
                     // shows as a smaller payout later, so it is named here rather than looking like a

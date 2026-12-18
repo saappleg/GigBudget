@@ -92,6 +92,12 @@ object Diagnostics {
                 appendLine()
             }
             appendLine("unassigned ${Money.format(state.unassigned())}")
+            appendLine("pending payouts excluded ${Money.format(state.pendingTotal())}")
+            appendLine("backup advances owed ${Money.format(state.totalBackupBalanceOwed())}")
+            appendLine(
+                "${if (state.settings.setAsideEnabled) "reserved for bills" else "bill envelopes"} " +
+                    Money.format(state.reservedForItems()),
+            )
             appendLine(
                 "set aside ${Money.format(state.reservedForItems())} of " +
                     "${Money.format(SetAside.backing(state))} in the accounts",

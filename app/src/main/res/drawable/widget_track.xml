@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   The coverage track under the amount: the hero's eight-dip bar, drawn as a progress drawable so the
-  widget host can fill it. Pale gold into marigold across the covered part, over the card's own
+  widget host can fill it. Pale lime into neon lime across the covered part, over the card's own
   colour at low alpha — the same two colours and the same direction as the bar in the app.
 -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
@@ -9,7 +9,7 @@
     <item android:id="@android:id/background">
         <shape android:shape="rectangle">
             <corners android:radius="4dp" />
-            <solid android:color="#2EF7F4EC" />
+            <solid android:color="#2EF0F2F4" />
         </shape>
     </item>
 
@@ -19,8 +19,8 @@
                 <corners android:radius="4dp" />
                 <gradient
                     android:angle="0"
-                    android:endColor="#FFFFC24B"
-                    android:startColor="#FFFFE2A6" />
+                    android:endColor="#FFA1F373"
+                    android:startColor="#FFDDFBC8" />
             </shape>
         </clip>
     </item>

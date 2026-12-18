@@ -7,31 +7,31 @@
     <!-- The unlit half of the dial. -->
     <path
         android:pathData="M32.78,49.75 A24.5,24.5 0 0,1 75.22,49.75"
-        android:strokeColor="#4DF7F4EC"
+        android:strokeColor="#42343642"
         android:strokeWidth="6"
         android:strokeLineCap="round" />
-    <!-- The earned part of the night, lit in marigold. -->
+    <!-- The earned part of the night, lit in neon lime. -->
     <path
         android:pathData="M32.78,49.75 A24.5,24.5 0 0,1 65.50,40.37"
-        android:strokeColor="#FFFFC24B"
+        android:strokeColor="#FFA1F373"
         android:strokeWidth="6"
         android:strokeLineCap="round" />
     <!-- Needle and pivot. -->
     <path
         android:pathData="M54,62 L61.51,47.87"
-        android:strokeColor="#FFF7F4EC"
+        android:strokeColor="#FFF0F2F4"
         android:strokeWidth="4.5"
         android:strokeLineCap="round" />
     <path
-        android:fillColor="#FFF7F4EC"
+        android:fillColor="#FFA1F373"
         android:pathData="M49,62a5,5 0 1,0 10,0a5,5 0 1,0 -10,0z" />
     <path
-        android:fillColor="#FF14181F"
+        android:fillColor="#FF0A0A14"
         android:pathData="M51.6,62a2.4,2.4 0 1,0 4.8,0a2.4,2.4 0 1,0 -4.8,0z" />
     <!-- A short stand so the dial reads as an instrument, not a smile. -->
     <path
         android:pathData="M42,80 L66,80"
-        android:strokeColor="#4DF7F4EC"
+        android:strokeColor="#42343642"
         android:strokeWidth="4"
         android:strokeLineCap="round" />
 </vector>

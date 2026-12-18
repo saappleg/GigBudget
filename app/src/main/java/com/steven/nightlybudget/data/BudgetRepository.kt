@@ -524,7 +524,9 @@ class BudgetRepository internal constructor(private val context: Context) {
         val before = _state.value
         val startedAt = before.activeShiftStartedAt ?: return false
         val end = minuteOfDay.coerceIn(0, 1_439)
-        val windowMinutes = (end - before.settings.startMinuteOfDay + 1_440) % 1_440
+        val activeNight = Dates.nightDateAt(before.settings, startedAt)
+        val windowStart = before.settings.shiftStartMinuteFor(activeNight)
+        val windowMinutes = (end - windowStart + 1_440) % 1_440
         if (windowMinutes !in 60..720) return false
         val settings = before.settings.copy(
             shiftEndTimeMinuteOfDay = end,

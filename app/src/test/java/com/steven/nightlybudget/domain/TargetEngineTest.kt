@@ -71,6 +71,23 @@ class TargetEngineTest {
     }
 
     @Test
+    fun `safe to spend protects open bills and scheduled gas and food`() {
+        val state = stateOf(
+            items = listOf(bill(8_000L, monday.plusDays(10))),
+            drivingDays = setOf(DayOfWeek.MONDAY),
+            balances = mapOf(Account.CASH to 20_000L),
+            gas = 3_000L,
+            food = 2_000L,
+        )
+        val now = LocalDateTime.of(monday, LocalTime.NOON)
+        val target = TargetEngine.compute(state, monday, now.toLocalTime(), now)
+
+        assertEquals(5_000L, state.scheduledAllowanceNeed(target))
+        assertEquals(8_000L, state.neededForEverything())
+        assertEquals(7_000L, state.safeToSpend(target))
+    }
+
+    @Test
     fun `due date night is never an eligible earning night`() {
         // Due Wednesday: only Monday and Tuesday can fund it.
         val result = TargetEngine.compute(stateOf(listOf(bill(5_000L, monday.plusDays(2)))), monday)

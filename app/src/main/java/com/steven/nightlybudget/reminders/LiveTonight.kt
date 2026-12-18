@@ -99,8 +99,7 @@ object LiveTonight {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        // The same palette every screen paints with, wallpaper included, resolved for the shade's
-        // mode: the system tints the card's icon and chip with the accent and draws the bar in it.
+        // The fixed app palette keeps the shade's icon and progress bar aligned with the hero.
         val colours = shadeColors(context)
         // The two quick fares follow the apps this driver keeps switched on, so a card never offers
         // Uber to someone who only drives for DoorDash. The Tip action opens on the first app too;
@@ -170,7 +169,7 @@ object LiveTonight {
         // with the widget's own ring, so it cannot disagree with the bar underneath and it is not a
         // repeat of the headline — the old large icon printed the same figure twice, in a box too
         // small to hold it. A failure here must never cost the card, so it is caught and logged.
-        runCatching { builder.setLargeIcon(LiveCard.icon(number.coveredPercent)) }
+        runCatching { builder.setLargeIcon(LiveCard.icon(number.coveredPercent, colours = colours)) }
             .onFailure { AppLog.record(context, "live icon", it) }
 
         // How much of the night is already covered. Android 16 draws it as the live update's own

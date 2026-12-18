@@ -11,7 +11,6 @@ import com.steven.nightlybudget.data.BudgetRepository
 import com.steven.nightlybudget.domain.AppState
 import com.steven.nightlybudget.domain.ShiftSchedule
 import com.steven.nightlybudget.widget.WidgetUpdater
-import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
 
@@ -25,7 +24,6 @@ object TargetBoundaryAlarm {
         nowMillis: Long = System.currentTimeMillis(),
         zone: ZoneId = ZoneId.systemDefault(),
     ): Long {
-        val now = Instant.ofEpochMilli(nowMillis).atZone(zone)
         val candidates = mutableListOf<Long>()
 
         candidates += ShiftSchedule.nextBudgetBoundaryAfterMillis(nowMillis, state.settings, zone)

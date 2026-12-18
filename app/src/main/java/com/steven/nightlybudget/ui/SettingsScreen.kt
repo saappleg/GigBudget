@@ -53,6 +53,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.core.content.ContextCompat
 import androidx.core.app.NotificationManagerCompat
 import android.provider.Settings as AndroidSettings
@@ -104,6 +105,7 @@ fun SettingsScreen(
     chromePadding: PaddingValues = PaddingValues(),
 ) {
     val context = LocalContext.current
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.ROOT
     val clipboard = LocalClipboard.current
     val clipboardScope = rememberCoroutineScope()
     var showWalkthrough by remember { mutableStateOf(false) }
@@ -586,7 +588,7 @@ fun SettingsScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Text(
-                                day.getDisplayName(TextStyle.SHORT, Locale.getDefault()),
+                                day.getDisplayName(TextStyle.SHORT, locale),
                                 modifier = Modifier.weight(1f),
                                 style = MaterialTheme.typography.labelMedium,
                             )
@@ -622,7 +624,7 @@ fun SettingsScreen(
                     val windowMinutes = state.settings.shiftMinutesFor(upcomingNight)
                     if (windowMinutes !in 60..720) {
                         Text(
-                            "Choose shift times for ${upcomingNight.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.getDefault())} between 1 and 12 hours apart before starting a shift.",
+                            "Choose shift times for ${upcomingNight.dayOfWeek.getDisplayName(TextStyle.FULL, locale)} between 1 and 12 hours apart before starting a shift.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                         )
@@ -1702,7 +1704,7 @@ fun SettingsScreen(
                 }
             },
             title = {
-                val day = editingNightDay?.getDisplayName(TextStyle.FULL, Locale.getDefault())
+                val day = editingNightDay?.getDisplayName(TextStyle.FULL, locale)
                 Text(if (editingStart) {
                     if (day == null) "Shift starts" else "$day shift starts"
                 } else {
@@ -1742,7 +1744,7 @@ fun SettingsScreen(
                         val day = editingNightDay
                         if (day != null) {
                             actions.setNightShiftWindow(day, candidateStart, candidateEnd)
-                            onMessage("${day.getDisplayName(TextStyle.SHORT, Locale.getDefault())} shift saved")
+                            onMessage("${day.getDisplayName(TextStyle.SHORT, locale)} shift saved")
                             editingNightDay = null
                         } else if (editingStart) {
                             actions.setShiftStartTime(minute)

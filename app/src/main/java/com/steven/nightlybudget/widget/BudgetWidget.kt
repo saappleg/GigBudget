@@ -256,7 +256,7 @@ class BudgetWidgetReceiver : AppWidgetProvider() {
                     .atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
                 val target = TargetEngine.compute(
                     state,
-                    Dates.nightDateAt(state.settings.cutoffMinuteOfDay, nowMillis),
+                    Dates.nightDateAt(state.settings, nowMillis),
                     actualNow.toLocalTime(),
                     actualNow,
                 )

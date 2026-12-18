@@ -66,7 +66,7 @@ object LiveTonight {
             .atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
         val number = Tonight.display(
             state,
-            Dates.nightDateAt(state.settings.cutoffMinuteOfDay, nowMillis),
+            Dates.nightDateAt(state.settings, nowMillis),
             onBreak = state.activeBreakStartedAt != null,
             now = nowMillis,
         )

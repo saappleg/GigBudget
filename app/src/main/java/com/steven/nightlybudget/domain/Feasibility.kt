@@ -48,7 +48,7 @@ object Feasibility {
         val need = nights.sumOf { (it.totalCents - it.coveredCents).coerceAtLeast(0L) }
         if (need <= 0L) return null
         val minutes = ((need * 60L + hourly - 1L) / hourly).toInt()
-        val planned = nights.size * ShiftClock.plannedMinutes(state)
+        val planned = nights.sumOf { ShiftClock.plannedMinutes(state, it.date) }
         return FeasibilityReading(
             needCents = need,
             hourlyCents = hourly,

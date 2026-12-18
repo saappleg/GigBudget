@@ -28,10 +28,13 @@ import com.steven.nightlybudget.domain.Pace
 import com.steven.nightlybudget.domain.PaceStage
 import com.steven.nightlybudget.domain.QuickLog
 import com.steven.nightlybudget.domain.ShiftClock
+import com.steven.nightlybudget.domain.Settings
+import com.steven.nightlybudget.domain.ShiftSchedule
 import com.steven.nightlybudget.domain.TargetEngine
 import com.steven.nightlybudget.domain.Tonight
 import com.steven.nightlybudget.widget.NightTicker
 import com.steven.nightlybudget.widget.WidgetUpdater
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
@@ -83,6 +86,37 @@ object Reminders {
         schedule(context, nextTriggerMillis(reminderMinute(startMinuteOfDay)), pending)
     }
 
+    /** Schedules the reminder against the next weekday-specific shift start. */
+    fun sync(context: Context, enabled: Boolean, settings: Settings) {
+        ensureChannel(context)
+        val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return
+        val pending = alarmPendingIntent(context)
+        if (!enabled) {
+            alarmManager.cancel(pending)
+            return
+        }
+        schedule(context, nextShiftTriggerMillis(settings), pending)
+    }
+
+    private fun nextShiftTriggerMillis(settings: Settings): Long {
+        val zone = ZoneId.systemDefault()
+        val now = ZonedDateTime.now(zone)
+        val days = settings.drivingDays.ifEmpty { DayOfWeek.entries.toSet() }
+        return (0L..7L).asSequence()
+            .map { now.toLocalDate().plusDays(it) }
+            .filter { it.dayOfWeek in days }
+            .map { date ->
+                val start = settings.shiftStartMinuteFor(date)
+                ShiftSchedule.localDateTimeAtMillis(
+                    date,
+                    LocalTime.of(start / 60, start % 60),
+                    zone,
+                ) - REMINDER_LEAD_MINUTES * 60_000L
+            }
+            .firstOrNull { it > now.toInstant().toEpochMilli() }
+            ?: now.toInstant().toEpochMilli() + 30_000L
+    }
+
     /** The clock minute the reminder speaks: one hour before the scheduled start. */
     fun reminderMinute(startMinuteOfDay: Int): Int =
         (startMinuteOfDay.coerceIn(0, 1_439) - REMINDER_LEAD_MINUTES + 1_440) % 1_440
@@ -131,6 +165,9 @@ object Reminders {
     fun syncRollover(context: Context, enabled: Boolean, minuteOfDay: Int) =
         RolloverAlert.sync(context, enabled, minuteOfDay)
 
+    fun syncRollover(context: Context, enabled: Boolean, settings: Settings) =
+        RolloverAlert.sync(context, enabled, settings)
+
     /** Removes the evening reminder from the shade, after its own "Skip tonight" action. */
     fun dismiss(context: Context) {
         runCatching { NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID) }
@@ -158,7 +195,7 @@ object Reminders {
         val nowMillis = System.currentTimeMillis()
         val actualNow = java.time.Instant.ofEpochMilli(nowMillis)
             .atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
-        val today = Dates.nightDateAt(state.settings.cutoffMinuteOfDay, nowMillis)
+        val today = Dates.nightDateAt(state.settings, nowMillis)
         val target = TargetEngine.compute(state, today, actualNow.toLocalTime(), actualNow)
         val week = target.weekSummary
         // The reminder is about the night ahead. That is tonight when tonight is a driving night,
@@ -294,7 +331,7 @@ object PaceAlert {
         val state = BudgetStore.load(context)
         if (!state.settings.paceAlertEnabled) return
 
-        val today = Dates.nightDateAt(state.settings.cutoffMinuteOfDay)
+        val today = Dates.nightDateAt(state.settings)
         // The same two figures the Tonight screen's pace card uses, so the warning cannot contradict
         // the card: the night's target, and how much of it the money on hand already covers.
         val number = Tonight.of(state, today)
@@ -313,18 +350,19 @@ object PaceAlert {
                 targetCents = number.targetCents,
                 earnedCents = number.coveredCents,
                 workedMinutes = worked,
-                plannedMinutes = ShiftClock.plannedMinutes(state),
+                plannedMinutes = ShiftClock.plannedMinutes(state, today),
             )
         } else {
+            val startMinute = state.settings.shiftStartMinuteFor(today)
             Pace.compute(
                 targetCents = number.targetCents,
                 earnedCents = number.coveredCents,
-                startHour = state.settings.shiftStartHour,
-                shiftMinutes = ShiftClock.plannedMinutes(state),
+                startHour = startMinute / 60,
+                shiftMinutes = ShiftClock.plannedMinutes(state, today),
                 now = LocalTime.now(),
                 earlyHourCutoff = state.settings.nightCutoffHour,
-                startMinuteOfDay = state.settings.startMinuteOfDay,
-                earlyCutoffMinuteOfDay = state.settings.cutoffMinuteOfDay,
+                startMinuteOfDay = startMinute,
+                earlyCutoffMinuteOfDay = state.settings.cutoffMinuteForBudgetDate(today),
             )
         }
         if (pace.stage != PaceStage.DURING || pace.onPace) return
@@ -396,6 +434,18 @@ object RolloverAlert {
         Reminders.schedule(context, Reminders.nextTriggerAt(hour), pending)
     }
 
+    fun sync(context: Context, enabled: Boolean, settings: Settings) {
+        ensureChannel(context)
+        val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return
+        val pending = pendingIntent(context)
+        if (!enabled) {
+            alarmManager.cancel(pending)
+            return
+        }
+        val next = ShiftSchedule.nextBudgetBoundaryAfterMillis(settings = settings)
+        Reminders.schedule(context, next, pending)
+    }
+
     private fun pendingIntent(context: Context): PendingIntent = PendingIntent.getBroadcast(
         context,
         REQUEST_CODE,
@@ -411,7 +461,7 @@ object RolloverAlert {
         val nowMillis = System.currentTimeMillis()
         val actualNow = java.time.Instant.ofEpochMilli(nowMillis)
             .atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
-        val night = Dates.nightDateAt(state.settings.cutoffMinuteOfDay, nowMillis)
+        val night = Dates.nightDateAt(state.settings, nowMillis)
         val target = TargetEngine.compute(state, night, actualNow.toLocalTime(), actualNow)
         val plan = target.week.firstOrNull { it.date == night } ?: return
         if (!plan.isNight) return
@@ -471,7 +521,7 @@ class RolloverReceiver : BroadcastReceiver() {
             val state = BudgetStore.load(context)
             LiveTonight.sync(context, state)
             WidgetUpdater.request(context)
-            Reminders.syncRollover(context, state.settings.remindersEnabled, state.settings.cutoffMinuteOfDay)
+            Reminders.syncRollover(context, state.settings.remindersEnabled, state.settings)
         }.onFailure { AppLog.record(context, "new night", it) }
     }
 
@@ -518,13 +568,13 @@ class ReminderReceiver : BroadcastReceiver() {
                     Reminders.sync(
                         context,
                         state.settings.remindersEnabled,
-                        state.settings.startMinuteOfDay,
+                        state.settings,
                     )
                 }
                 ACTION_SKIP_TONIGHT -> {
                     val state = BudgetStore.load(context)
                     BudgetRepository.get(context)
-                        .setSkipped(Dates.nightDateAt(state.settings.cutoffMinuteOfDay), true)
+                        .setSkipped(Dates.nightDateAt(state.settings), true)
                     Reminders.dismiss(context)
                 }
                 // Android 14 lets an ongoing card be swiped away. The document decides whether the
@@ -565,7 +615,7 @@ class ReminderReceiver : BroadcastReceiver() {
         }
         val repository = BudgetRepository.get(context)
         repository.quickLog(platform, entry.fareCents, entry.tipCents)
-        val today = Dates.key(Dates.nightDateAt(repository.state.value.settings.cutoffMinuteOfDay))
+        val today = Dates.key(Dates.nightDateAt(repository.state.value.settings))
         val tonight = repository.state.value.shifts.filter { it.date == today }
         val total = tonight.sumOf { it.earningsCents }
         val tips = tonight.sumOf { it.tipsCents }
@@ -619,12 +669,12 @@ class ReminderBootReceiver : BroadcastReceiver() {
         runCatching {
             ShiftEndAlarm.sync(context, state)
             TargetBoundaryAlarm.sync(context, state)
-            Reminders.sync(context, state.settings.remindersEnabled, state.settings.startMinuteOfDay)
+            Reminders.sync(context, state.settings.remindersEnabled, state.settings)
             Reminders.syncPace(context, state.settings.paceAlertEnabled, state.settings.paceAlertHour)
             Reminders.syncRollover(
                 context,
                 state.settings.remindersEnabled,
-                state.settings.cutoffMinuteOfDay,
+                state.settings,
             )
         }.onFailure { AppLog.record(context, "restore after $action", it) }
         runCatching { LiveTonight.sync(context, state) }

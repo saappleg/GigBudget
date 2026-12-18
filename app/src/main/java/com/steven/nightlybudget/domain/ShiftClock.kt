@@ -1,5 +1,7 @@
 package com.steven.nightlybudget.domain
 
+import java.time.LocalDate
+
 /**
  * The clock behind the shift timer. Break time is not time on the road, so every reading here is
  * elapsed time minus the breaks — including a break that is still running. Nothing is stored as a
@@ -22,10 +24,16 @@ object ShiftClock {
      * six-hour night must not be divided as if twelve hours were left, whatever the Settings figure
      * says. A night the clock has not started reads the plan.
      */
-    fun plannedMinutes(state: AppState): Int {
-        val running = if (state.activeShiftStartedAt != null) state.activeShiftMinutes else 0
-        return if (running > 0) running.coerceIn(1, 1_440)
-        else state.settings.shiftMinutes.coerceIn(60, 720)
+    fun plannedMinutes(state: AppState, night: LocalDate? = null): Int {
+        val activeDate = state.activeShiftStartedAt?.let { Dates.nightDateAt(state.settings, it) }
+        val running = if (state.activeShiftStartedAt != null && (night == null || night == activeDate)) {
+            state.activeShiftMinutes
+        } else {
+            0
+        }
+        if (running > 0) return running.coerceIn(1, 1_440)
+        val targetDate = night ?: activeDate ?: Dates.nightDateAt(state.settings)
+        return state.settings.shiftMinutesFor(targetDate).coerceIn(60, 720)
     }
 
     /** How long the break in progress has run, or 0 when the clock is running. */

@@ -82,6 +82,153 @@ class TargetEngineTest {
     }
 
     @Test
+    fun `Friday bill is spread over Monday through Thursday and a skipped Monday is spread over the rest`() {
+        val due = BudgetItem(
+            id = "friday",
+            name = "Friday bill",
+            amountCents = 10_000L,
+            dueDate = Dates.key(monday.plusDays(4)),
+            dueTime = "21:00",
+        )
+        val settings = Settings(
+            gasAllowanceCents = 0L,
+            foodAllowanceCents = 0L,
+            drivingDays = DayOfWeek.entries.toSet(),
+            shiftStartMinuteOfDay = 18 * 60,
+            shiftEndTimeMinuteOfDay = 4 * 60,
+            nightShiftWindows = mapOf(
+                DayOfWeek.MONDAY to ShiftWindow(18 * 60, 20 * 60),
+                DayOfWeek.TUESDAY to ShiftWindow(19 * 60, 4 * 60),
+                DayOfWeek.WEDNESDAY to ShiftWindow(20 * 60, 3 * 60),
+                DayOfWeek.THURSDAY to ShiftWindow(21 * 60, 2 * 60),
+            ),
+        )
+        val state = AppState(
+            balances = Account.entries.associateWith { 0L },
+            items = listOf(due),
+            settings = settings,
+        )
+        val noon = LocalDateTime.of(monday, LocalTime.NOON)
+        val result = TargetEngine.compute(state, monday, noon.toLocalTime(), noon)
+        val shares = result.week.associate { it.date to it.dueCents }
+
+        assertEquals(2_500L, shares[monday])
+        assertEquals(2_500L, shares[monday.plusDays(1)])
+        assertEquals(2_500L, shares[monday.plusDays(2)])
+        assertEquals(2_500L, shares[monday.plusDays(3)])
+        assertEquals(0L, shares[monday.plusDays(4)])
+
+        val skipped = state.copy(skipped = setOf(Dates.key(monday)))
+        val shifted = TargetEngine.compute(skipped, monday, noon.toLocalTime(), noon)
+        val redistributed = shifted.week.associate { it.date to it.dueCents }
+        assertEquals(0L, redistributed[monday])
+        assertEquals(3_333L, redistributed[monday.plusDays(1)])
+        assertEquals(3_333L, redistributed[monday.plusDays(2)])
+        assertEquals(3_334L, redistributed[monday.plusDays(3)])
+        assertEquals(10_000L, shifted.week.sumOf { it.dueCents })
+    }
+
+    @Test
+    fun `due time and grace period decide which shift end can still fund a bill`() {
+        val friday = monday.plusDays(4)
+        val item = BudgetItem(
+            id = "early-friday",
+            name = "Friday 2 AM bill",
+            amountCents = 10_000L,
+            dueDate = Dates.key(friday),
+            dueTime = "02:00",
+        )
+        val state = AppState(
+            balances = Account.entries.associateWith { 0L },
+            items = listOf(item),
+            settings = Settings(
+                gasAllowanceCents = 0L,
+                foodAllowanceCents = 0L,
+                drivingDays = DayOfWeek.entries.toSet(),
+                shiftStartMinuteOfDay = 20 * 60,
+                shiftEndTimeMinuteOfDay = 4 * 60,
+            ),
+        )
+        val noon = LocalDateTime.of(monday, LocalTime.NOON)
+        val withoutGrace = TargetEngine.compute(state, monday, noon.toLocalTime(), noon)
+        assertEquals(listOf(monday, monday.plusDays(1), monday.plusDays(2)),
+            withoutGrace.items.single().fundingNights)
+        assertEquals(10_000L, withoutGrace.items.single().remainingCents)
+
+        val withGrace = TargetEngine.compute(
+            state.copy(items = listOf(item.copy(graceDays = 1))),
+            monday,
+            noon.toLocalTime(),
+            noon,
+        )
+        assertEquals(
+            listOf(monday, monday.plusDays(1), monday.plusDays(2), monday.plusDays(3)),
+            withGrace.items.single().fundingNights,
+        )
+        assertEquals(0L, withGrace.week.first { it.date == monday.plusDays(4) }.dueCents)
+    }
+
+    @Test
+    fun `a shift ending after the payment time is not treated as an on time funding night`() {
+        val thursday = monday.plusDays(3)
+        val dueFridayAtTwo = BudgetItem(
+            id = "early-friday-only-shift",
+            name = "Friday 2 AM bill",
+            amountCents = 10_000L,
+            dueDate = Dates.key(thursday.plusDays(1)),
+            dueTime = "02:00",
+        )
+        val state = AppState(
+            balances = Account.entries.associateWith { 0L },
+            items = listOf(dueFridayAtTwo),
+            settings = Settings(
+                gasAllowanceCents = 0L,
+                foodAllowanceCents = 0L,
+                drivingDays = setOf(DayOfWeek.THURSDAY),
+                shiftStartMinuteOfDay = 21 * 60,
+                shiftEndTimeMinuteOfDay = 4 * 60,
+            ),
+        )
+        val earlyThursday = LocalDateTime.of(thursday, LocalTime.of(18, 0))
+        val result = TargetEngine.compute(state, thursday, earlyThursday.toLocalTime(), earlyThursday)
+        val pressure = result.items.single()
+
+        assertTrue(pressure.urgent)
+        assertTrue(pressure.fundingNights.isEmpty())
+        assertEquals(10_000L, result.week.first { it.date == thursday }.dueCents)
+    }
+
+    @Test
+    fun `gas receipts and food spend reduce only that nights allowance once`() {
+        val tuesday = monday.plusDays(1)
+        val state = AppState(
+            balances = Account.entries.associateWith { 0L },
+            shifts = listOf(
+                Shift(id = "monday-cost", date = Dates.key(monday), gasCents = 1_600L, foodCents = 700L),
+            ),
+            fillUps = listOf(
+                FillUp(
+                    id = "monday-receipt",
+                    date = Dates.key(monday),
+                    gallonsThousandths = 5_000,
+                    costCents = 1_800L,
+                ),
+            ),
+            settings = Settings(
+                gasAllowanceCents = 3_000L,
+                foodAllowanceCents = 2_000L,
+                drivingDays = DayOfWeek.entries.toSet(),
+            ),
+        )
+        val noon = LocalDateTime.of(monday, LocalTime.NOON)
+        val result = TargetEngine.compute(state, monday, noon.toLocalTime(), noon)
+
+        assertEquals(2_500L, result.week.first { it.date == monday }.allowanceCents)
+        assertEquals(5_000L, result.week.first { it.date == tuesday }.allowanceCents)
+        assertEquals(2_500L, result.nextShift?.allowanceCents)
+    }
+
+    @Test
     fun `a late Sunday payment stays a seven-night share until the four am budget cutoff`() {
         val sunday = LocalDate.of(2026, 12, 13)
         val state = AppState(

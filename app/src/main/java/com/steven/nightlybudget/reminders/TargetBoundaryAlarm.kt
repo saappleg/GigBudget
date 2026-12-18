@@ -28,14 +28,7 @@ object TargetBoundaryAlarm {
         val now = Instant.ofEpochMilli(nowMillis).atZone(zone)
         val candidates = mutableListOf<Long>()
 
-        val cutoff = ShiftSchedule.localDateTimeAtMillis(
-            now.toLocalDate(),
-            state.settings.cutoffTime,
-            zone,
-        ).let { if (it <= nowMillis) {
-            ShiftSchedule.localDateTimeAtMillis(now.toLocalDate().plusDays(1), state.settings.cutoffTime, zone)
-        } else it }
-        candidates += cutoff
+        candidates += ShiftSchedule.nextBudgetBoundaryAfterMillis(nowMillis, state.settings, zone)
 
         state.items.filterNot { it.closed || it.paused }.forEach { item ->
             val due = item.due ?: return@forEach

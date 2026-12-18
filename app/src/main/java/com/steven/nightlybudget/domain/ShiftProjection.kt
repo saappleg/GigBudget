@@ -25,7 +25,7 @@ object ShiftProjection {
         val merged = Shifts.upsert(state.shifts, classified)
         val previous = merged.replaced ?: timingPrevious
         val pendingNight = state.lastShiftStartedAtMillis.takeIf { it > 0L }?.let { started ->
-            Dates.nightDateAt(state.settings.cutoffMinuteOfDay, started)
+            Dates.nightDateAt(state.settings, started)
         }
         val closesPending = state.pendingShiftCloseOut &&
             pendingNight?.let(Dates::key) == classified.date

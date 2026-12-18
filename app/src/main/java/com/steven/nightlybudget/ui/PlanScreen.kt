@@ -96,11 +96,9 @@ fun PlanScreen(
                     text = "Next seven days",
                     trailing = "${target.nextSeven.nightsLeft} nights left",
                 )
-                val cutoffMinute = state.settings.cutoffMinuteOfDay.coerceIn(0, 1_439)
-                val cutoff = LocalTime.of(cutoffMinute / 60, cutoffMinute % 60)
                 Text(
                     text = "Budget night: ${Dates.short(today)} · ends " +
-                        "${Dates.short(today.plusDays(1))} at ${Dates.clockLabel(cutoff)}",
+                        budgetNightEndLabel(state.settings, today),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

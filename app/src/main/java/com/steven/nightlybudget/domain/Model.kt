@@ -618,6 +618,8 @@ data class Settings(
     val shiftStartMinuteOfDay: Int = -1,
     /** Explicit clock time the shift should end. -1 migrates older duration-only settings. */
     val shiftEndTimeMinuteOfDay: Int = -1,
+    /** Optional weekly overrides. Missing weekdays keep using the usual start and end above. */
+    val nightShiftWindows: Map<DayOfWeek, ShiftWindow> = emptyMap(),
     val drivingDays: Set<DayOfWeek> = setOf(
         DayOfWeek.MONDAY,
         DayOfWeek.TUESDAY,
@@ -754,6 +756,23 @@ data class Settings(
     val shiftWindowMinutes: Int
         get() = (shiftEndMinuteOfDay - startMinuteOfDay + 1_440) % 1_440
 
+    /** The saved shift window for the night labelled with this date. */
+    fun shiftWindowFor(date: LocalDate): ShiftWindow = nightShiftWindows[date.dayOfWeek]
+        ?.takeIf { it.durationMinutes in 60..720 }
+        ?: ShiftWindow(startMinuteOfDay, shiftEndMinuteOfDay)
+
+    fun shiftMinutesFor(date: LocalDate): Int = shiftWindowFor(date).durationMinutes
+
+    fun shiftStartMinuteFor(date: LocalDate): Int = shiftWindowFor(date).startMinuteOfDay
+
+    fun shiftEndMinuteFor(date: LocalDate): Int = shiftWindowFor(date).endMinuteOfDay
+
+    fun cutoffMinuteForBudgetDate(date: LocalDate): Int = if (nightCutoffFollowsShiftEnd) {
+        shiftEndMinuteFor(date.minusDays(1))
+    } else {
+        cutoffMinuteOfDay
+    }
+
     val cutoffMinuteOfDay: Int
         get() = nightCutoffMinuteOfDay.takeIf { it in 0..1_439 }
             ?: nightCutoffHour.coerceIn(0, 23) * 60
@@ -768,6 +787,19 @@ data class Settings(
     /** What every gated surface reads instead of asking about purchases itself. */
     val entitlements: Entitlements
         get() = Entitlements(tier, unlockedFeatures, trialEndsAtMillis)
+}
+
+/** A recurring weekday shift. An end earlier than its start falls on the following date. */
+data class ShiftWindow(
+    val startMinuteOfDay: Int,
+    val endMinuteOfDay: Int,
+) {
+    val durationMinutes: Int
+        get() = (endMinuteOfDay - startMinuteOfDay + 1_440) % 1_440
+
+    val valid: Boolean
+        get() = startMinuteOfDay in 0..1_439 && endMinuteOfDay in 0..1_439 &&
+            durationMinutes in 60..720
 }
 
 /**

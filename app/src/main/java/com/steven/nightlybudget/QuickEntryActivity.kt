@@ -106,7 +106,7 @@ class QuickEntryActivity : ComponentActivity() {
             val repository = BudgetRepository.get(this)
             repository.quickLog(account, fareCents, tipCents)
             val state = repository.state.value
-            val today = Dates.key(Dates.nightDateAt(state.settings.cutoffMinuteOfDay))
+            val today = Dates.key(Dates.nightDateAt(state.settings))
             val tonight = state.shifts.filter { it.date == today }
             val line = buildString {
                 append(account.label)

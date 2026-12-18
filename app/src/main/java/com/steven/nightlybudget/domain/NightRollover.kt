@@ -36,13 +36,13 @@ object NightRollover {
         if (before.activeShiftStartedAt != null && after.activeShiftStartedAt == null &&
             after.pendingShiftCloseOut
         ) {
-            val ended = Dates.key(timerDate(before.activeShiftStartedAt, before.settings.cutoffMinuteOfDay))
+            val ended = Dates.key(timerDate(before.activeShiftStartedAt, before.settings))
             if (ended in before.nightTargets) {
                 return after.copy(completedNightTargets = after.completedNightTargets + ended)
             }
         }
         if (before.shifts === after.shifts && !started) return after
-        val date = Dates.nightDateAt(before.settings.cutoffMinuteOfDay, atMillis ?: at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())
+        val date = Dates.nightDateAt(before.settings, atMillis ?: at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())
         val key = Dates.key(date)
         if (!Schedule.isNight(before, date)) return after
         val old = before.shifts.firstOrNull { it.date == key && !it.costOnly }
@@ -83,7 +83,7 @@ object NightRollover {
      * allowances expire. Existing Money is not a second source of shift earnings.
      */
     fun unpaid(state: AppState, today: LocalDate): Map<String, NightGap> {
-        val active = state.activeShiftStartedAt?.let { timerDate(it, state.settings.cutoffMinuteOfDay) }
+        val active = state.activeShiftStartedAt?.let { timerDate(it, state.settings) }
         val logged = state.shifts.filterNot { it.costOnly }.associateBy { it.date }
         val key = state.nightTargets.keys.asSequence()
             .filter { it in logged || it in state.completedNightTargets }
@@ -113,5 +113,5 @@ object NightRollover {
         }
     }
 
-    private fun timerDate(epochMillis: Long, cutoff: Int): LocalDate = Dates.nightDateAt(cutoff, epochMillis)
+    private fun timerDate(epochMillis: Long, settings: Settings): LocalDate = Dates.nightDateAt(settings, epochMillis)
 }

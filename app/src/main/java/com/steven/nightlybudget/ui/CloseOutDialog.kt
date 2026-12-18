@@ -54,7 +54,7 @@ internal fun closeOutDate(state: AppState): java.time.LocalDate {
     val startMillis = state.activeShiftStartedAt
         ?: state.lastShiftStartedAtMillis.takeIf { it > 0L }
         ?: return defaultShiftDate(state)
-    return Dates.nightDateAt(state.settings.cutoffMinuteOfDay, startMillis)
+    return Dates.nightDateAt(state.settings, startMillis)
 }
 
 internal fun earningsAreComplete(platforms: List<Account>, drafts: Map<Account, String>): Boolean =
@@ -79,7 +79,7 @@ internal fun closeOutDates(state: AppState): List<java.time.LocalDate> {
     val start = state.lastShiftStartedAtMillis.takeIf { it > 0L } ?: return listOf(closeOutDate(state))
     val end = state.lastShiftEndedAtMillis.takeIf { it >= start } ?: return listOf(closeOutDate(state))
     return runCatching {
-        ShiftAttribution.dates(start, end, state.settings.cutoffMinuteOfDay)
+        ShiftAttribution.dates(start, end, state.settings)
     }.getOrDefault(listOf(closeOutDate(state)))
 }
 
@@ -170,7 +170,7 @@ fun CloseOutDialog(
     onOpenFull: (CloseOutDraft) -> Unit,
 ) {
     val dates = remember(
-        state.settings.cutoffMinuteOfDay,
+        state.settings,
         state.activeShiftStartedAt,
         state.lastShiftStartedAtMillis,
         state.lastShiftEndedAtMillis,
@@ -266,7 +266,7 @@ fun CloseOutDialog(
             val projectedState = SetAside.fit(NightRollover.record(state, loggedProjection, actualNow, nowMillis))
             val projectedTarget = TargetEngine.compute(
                 state = projectedState,
-                today = Dates.nightDateAt(state.settings.cutoffMinuteOfDay, nowMillis),
+                today = Dates.nightDateAt(state.settings, nowMillis),
                 now = actualNow.toLocalTime(),
                 actualNow = actualNow,
             )

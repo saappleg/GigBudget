@@ -123,6 +123,19 @@ object Dates {
         return if (atMillis < boundary) at.toLocalDate().minusDays(1) else at.toLocalDate()
     }
 
+    /** Settings-aware budget date, including weekday-specific shift-end cutoffs when selected. */
+    fun nightDateAt(
+        settings: Settings,
+        atMillis: Long = System.currentTimeMillis(),
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): LocalDate = ShiftSchedule.budgetNightDateAt(settings, atMillis, zone)
+
+    /** Local wall-clock overload for deterministic calculations. */
+    fun nightDateAt(settings: Settings, at: LocalDateTime): LocalDate {
+        val zone = ZoneId.systemDefault()
+        return nightDateAt(settings, at.atZone(zone).toInstant().toEpochMilli(), zone)
+    }
+
     /**
      * A rideshare week starts on the driver's payout day, not on Monday. Everything the app calls a
      * week (the weekly total, the history bars) is aligned with the money actually landing.

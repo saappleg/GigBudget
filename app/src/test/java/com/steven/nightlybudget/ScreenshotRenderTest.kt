@@ -24,6 +24,7 @@ import com.steven.nightlybudget.domain.Recurrence
 import com.steven.nightlybudget.domain.ScannedShift
 import com.steven.nightlybudget.domain.Blank
 import com.steven.nightlybudget.domain.Shift
+import com.steven.nightlybudget.domain.ShiftWindow
 import com.steven.nightlybudget.domain.TargetEngine
 import com.steven.nightlybudget.ui.BudgetApp
 import com.steven.nightlybudget.ui.MountedScreen
@@ -39,6 +40,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
 import java.io.FileOutputStream
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
 
@@ -748,6 +750,29 @@ class ScreenshotRenderTest {
     @org.robolectric.annotation.Config(qualifiers = "w411dp-h2900dp-xxhdpi")
     fun renderPlanHorizon() {
         render("plan-horizon", Tab.PLAN, dark = false, statusBarDp = 24, navBarDp = 0)
+    }
+
+    @org.junit.Test
+    @org.robolectric.annotation.Config(qualifiers = "w411dp-h1800dp-xxhdpi")
+    fun renderShiftSettings() {
+        val base = sampleState()
+        val windows = mapOf(
+            DayOfWeek.MONDAY to ShiftWindow(18 * 60, 4 * 60),
+            DayOfWeek.TUESDAY to ShiftWindow(19 * 60, 3 * 60),
+            DayOfWeek.WEDNESDAY to ShiftWindow(20 * 60, 2 * 60),
+            DayOfWeek.THURSDAY to ShiftWindow(17 * 60, 1 * 60),
+            DayOfWeek.FRIDAY to ShiftWindow(18 * 60, 23 * 60),
+            DayOfWeek.SATURDAY to ShiftWindow(16 * 60, 22 * 60),
+            DayOfWeek.SUNDAY to ShiftWindow(15 * 60, 21 * 60),
+        )
+        render(
+            name = "settings-shift-schedule",
+            tab = Tab.SETTINGS,
+            dark = false,
+            statusBarDp = 24,
+            navBarDp = 24,
+            state = base.copy(settings = base.settings.copy(nightShiftWindows = windows)),
+        )
     }
 
     private fun render(

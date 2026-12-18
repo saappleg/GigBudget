@@ -6,6 +6,8 @@ import android.os.Looper
 import android.view.View
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
@@ -665,7 +667,11 @@ class ScreenshotRenderTest {
         activity.setContentView(composeView)
         composeView.setContent {
             CompositionLocalProvider(LocalDensity provides Density(metrics.density, 1f)) {
-                NightlyBudgetTheme(darkTheme = false, dynamicColor = false) { content() }
+                NightlyBudgetTheme(darkTheme = false, dynamicColor = false) {
+                    CompositionLocalProvider(
+                        LocalContentColor provides MaterialTheme.colorScheme.onBackground,
+                    ) { content() }
+                }
             }
         }
         shadowOf(Looper.getMainLooper()).idle()
@@ -698,7 +704,9 @@ class ScreenshotRenderTest {
         composeView.setContent {
             CompositionLocalProvider(LocalDensity provides Density(metrics.density, 1f)) {
                 NightlyBudgetTheme(darkTheme = false, dynamicColor = false) {
-                    content()
+                    CompositionLocalProvider(
+                        LocalContentColor provides MaterialTheme.colorScheme.onBackground,
+                    ) { content() }
                 }
             }
         }
@@ -802,15 +810,19 @@ class ScreenshotRenderTest {
         composeView.setContent {
             CompositionLocalProvider(LocalDensity provides Density(density, fontScale)) {
                 NightlyBudgetTheme(darkTheme = dark, dynamicColor = false) {
-                    BudgetApp(
-                        state = state,
-                        actions = NoopActions,
-                        appInsets = WindowInsets(0, topPx, 0, bottomPx),
-                        initialTab = tab,
-                        todayOverride = today,
-                        nowOverride = now,
-                        recovery = recovery,
-                    )
+                    CompositionLocalProvider(
+                        LocalContentColor provides MaterialTheme.colorScheme.onBackground,
+                    ) {
+                        BudgetApp(
+                            state = state,
+                            actions = NoopActions,
+                            appInsets = WindowInsets(0, topPx, 0, bottomPx),
+                            initialTab = tab,
+                            todayOverride = today,
+                            nowOverride = now,
+                            recovery = recovery,
+                        )
+                    }
                 }
             }
         }

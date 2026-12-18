@@ -1502,6 +1502,10 @@ private fun ShiftTimer(
     val taps = rememberTaps()
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     var choosing by remember { mutableStateOf(false) }
+    val scheduledNight = Dates.nightDateAt(
+        state.settings,
+        if (started != null) now else System.currentTimeMillis(),
+    )
     LaunchedEffect(openStartPrompt, started, state.pendingShiftCloseOut) {
         if (openStartPrompt && started == null && !state.pendingShiftCloseOut) choosing = true
         if (openStartPrompt) onStartPromptHandled()
@@ -1541,7 +1545,7 @@ private fun ShiftTimer(
                 } else {
                     Button(
                         onClick = { choosing = true },
-                        enabled = state.settings.shiftMinutesFor(today) in 60..720,
+                        enabled = state.settings.shiftMinutesFor(scheduledNight) in 60..720,
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("Start shift") }
                 }
@@ -1551,7 +1555,7 @@ private fun ShiftTimer(
                         state.settings,
                     )
                     StartShiftDialog(
-                        plannedMinutes = state.settings.shiftMinutesFor(today),
+                        plannedMinutes = state.settings.shiftMinutesFor(scheduledNight),
                         scheduledEndAtMillis = scheduledEndAtMillis,
                         onDismiss = { choosing = false },
                         onStart = { minutes ->

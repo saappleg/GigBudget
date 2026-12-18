@@ -98,25 +98,31 @@ fun PlaidBankBalancesCard(
     val balancesToApply = linked.moneySyncPreview().orEmpty()
     val review = linked.moneySyncReview(state::balance)
 
-    PanelCard(modifier = Modifier.fillMaxWidth()) {
+    val sectionSummary = when {
+        linked.errorMessage != null -> "Bank sync needs attention · expand to review"
+        linked.items.isEmpty() -> "Not connected · on-demand bank sync"
+        else -> "${linked.items.size} connection${if (linked.items.size == 1) "" else "s"} · " +
+            "${assignedAccounts.size} of ${eligibleAccounts.size} USD accounts assigned"
+    }
+    ExpandablePanel(
+        title = "Bank balances",
+        summary = sectionSummary,
+        initiallyExpanded = linked.errorMessage != null,
+    ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Bank balances", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        if (linked.items.isEmpty()) "Connect a bank for an on-demand live balance"
-                        else "${linked.items.size} bank connection${if (linked.items.size == 1) "" else "s"}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                    TextButton(
-                        enabled = !linked.isLoading,
-                        onClick = { editingConnection = true },
-                    ) {
+                Text(
+                    "Manage bank connections and account assignments",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    enabled = !linked.isLoading,
+                    onClick = { editingConnection = true },
+                ) {
                     Text(if (linked.hasGateToken) "Manage" else "Set up")
                 }
             }

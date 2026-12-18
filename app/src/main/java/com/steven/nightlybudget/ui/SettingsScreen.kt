@@ -151,9 +151,8 @@ fun SettingsScreen(
     var shiftWindowError by remember { mutableStateOf<String?>(null) }
     val backupFolderSet = remember(refresh, folderPassphrase) { BackupFolder.isSetUp(context) }
 
-    // One group open at a time. The screen used to draw every card at once, so finding the Gemini key
-    // or a restore point meant scrolling past the shift timer and the widget tools to reach it.
-    var openSection by rememberSaveable { mutableStateOf<String?>("look") }
+    // Keep the long settings page folded on entry; the first row still shows the cutoff and default shift.
+    var openSection by rememberSaveable { mutableStateOf<String?>(null) }
 
     // Turning an alert on is the moment the driver expects it to work. The permission used to be
     // asked for only at launch, and only if a setting was already on — so switching the reminder on
@@ -311,6 +310,393 @@ fun SettingsScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        item(key = "shift-header") {
+            CollapsibleHeader(
+                title = "Shift schedule",
+                summary = if (state.settings.nightCutoffFollowsShiftEnd) {
+                    "Cutoff follows each night's shift end · default ${state.settings.shiftWindowLabel}"
+                } else {
+                    "Budget night ends ${Dates.clockLabel(state.settings.cutoffTime)} · default ${state.settings.shiftWindowLabel}"
+                },
+                open = openSection == "shift",
+                onToggle = { openSection = if (openSection == "shift") null else "shift" },
+            )
+        }
+        // Shift schedule and cutoff
+        if (openSection == "shift") {
+        item(key = "shift") {
+            PanelCard(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                    Text("Default shift window", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "The shift stops automatically at Ends. Day cut-off decides which budget night " +
+                            "receives earnings and bills. They can match or use separate times.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { pickingShiftStart = true },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("Starts", style = MaterialTheme.typography.labelSmall)
+                                Text(Dates.clockLabel(state.settings.shiftStartTime))
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = { pickingShiftEnd = true },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("Ends", style = MaterialTheme.typography.labelSmall)
+                                Text(Dates.clockLabel(state.settings.shiftEndTime))
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "${state.settings.shiftWindowLabel} · " +
+                            "${Coach.shiftHoursLabel(state.settings.shiftWindowMinutes)} hours",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Day cut-off", style = MaterialTheme.typography.labelMedium)
+                            Text(
+                                "Next budget night starts " + settingsDateTime(
+                                    ShiftSchedule.nextBudgetBoundaryAfterMillis(settings = state.settings),
+                                ) + ".",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { pickingCutoffTime = true },
+                            enabled = !state.settings.nightCutoffFollowsShiftEnd,
+                        ) { Text(Dates.clockLabel(state.settings.cutoffTime)) }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Use shift end as day cut-off", modifier = Modifier.weight(1f))
+                        Switch(
+                            checked = state.settings.nightCutoffFollowsShiftEnd,
+                            onCheckedChange = actions::setCutoffFollowsShiftEnd,
+                        )
+                    }
+                    Text(
+                        "The cutoff assigns this night’s earnings. It does not stop the timer unless it matches Ends.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    FormSection(
+                        title = "Per-night hours",
+                        summary = if (shiftWindowError != null) {
+                            "Shift time needs to be 1–12 hours"
+                        } else {
+                            "Different start and end times for each weekday"
+                        },
+                        initiallyExpanded = false,
+                    ) {
+                        Text(
+                            "Times repeat each week. Each day can have its own start and end; an earlier end is the next morning. Days without an override use the default above.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(onClick = {
+                            copyShiftFrom = Dates.nightDateAt(state.settings).dayOfWeek
+                            copyShiftTo = emptySet()
+                            copyingShiftTimes = true
+                        }) { Text("Copy times to other nights") }
+                        DayOfWeek.entries.forEach { day ->
+                            val window = state.settings.shiftWindowFor(
+                                java.time.LocalDate.now().with(java.time.temporal.TemporalAdjusters.nextOrSame(day)),
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    day.getDisplayName(TextStyle.SHORT, locale),
+                                    modifier = Modifier.weight(1f),
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                                OutlinedButton(
+                                    onClick = {
+                                        pendingShiftEndMinute = null
+                                        editingNightDay = day
+                                        pickingShiftStart = true
+                                    },
+                                    modifier = Modifier.weight(1.35f),
+                                ) { Text(Dates.clockLabel(LocalTime.of(window.startMinuteOfDay / 60, window.startMinuteOfDay % 60))) }
+                                Text("to", style = MaterialTheme.typography.bodySmall)
+                                OutlinedButton(
+                                    onClick = {
+                                        pendingShiftEndMinute = null
+                                        editingNightDay = day
+                                        pickingShiftEnd = true
+                                    },
+                                    modifier = Modifier.weight(1.35f),
+                                ) { Text(Dates.clockLabel(LocalTime.of(window.endMinuteOfDay / 60, window.endMinuteOfDay % 60))) }
+                            }
+                        }
+                    }
+                    val shownEndAt = state.activeShiftEndAtMillis.takeIf {
+                        state.activeShiftStartedAt != null && it > 0L
+                    } ?: ShiftSchedule.nextEndAtMillis(System.currentTimeMillis(), state.settings)
+                    Text(
+                        (if (state.activeShiftStartedAt != null) "This shift ends " else "Next shift ends ") +
+                            settingsDateTime(shownEndAt),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    val upcomingNight = Dates.nightDateAt(state.settings)
+                    val windowMinutes = state.settings.shiftMinutesFor(upcomingNight)
+                    if (windowMinutes !in 60..720) {
+                        Text(
+                            "Choose shift times for ${upcomingNight.dayOfWeek.getDisplayName(TextStyle.FULL, locale)} between 1 and 12 hours apart before starting a shift.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    shiftWindowError?.let { error ->
+                        Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    }
+                    val exactAlarmsAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+                        context.getSystemService(android.app.AlarmManager::class.java)?.canScheduleExactAlarms() == true
+                    if (!exactAlarmsAllowed) {
+                        Text(
+                            "Android may delay automatic stopping while this app is closed until exact alarms are allowed.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(onClick = {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(AndroidSettings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
+                                        .setData(android.net.Uri.parse("package:${context.packageName}")),
+                                )
+                            }.onFailure { onMessage("Open Android settings and allow alarms and reminders for Gig Budget.") }
+                        }) { Text("Allow exact alarms") }
+                    }
+                    FormSection(
+                        title = "Quick shift length",
+                        summary = "Adjusts the default shift end",
+                        initiallyExpanded = false,
+                    ) {
+                        Text(
+                            "Choosing a length changes Ends. The new time is confirmed before it is saved.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(240, 300, 360, 420, 480, 600, 720).forEach { minutes ->
+                                val suggestedEnd = (state.settings.startMinuteOfDay + minutes) % 1_440
+                                FilterChip(
+                                    selected = state.settings.shiftMinutes == minutes,
+                                    onClick = { requestShiftEndChange(suggestedEnd) },
+                                    label = { Text("${Coach.shiftHoursLabel(minutes)} hr") },
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                    }
+                }
+            }
+        }
+
+        }
+
+        item(key = "floor-header") {
+            CollapsibleHeader(
+                title = "Hourly earning floor",
+                summary = if (state.settings.nightFloorCents > 0L) {
+                    "${Money.format(state.settings.nightFloorCents)} per hour"
+                } else {
+                    "No hourly floor set"
+                },
+                open = openSection == "floor",
+                onToggle = { openSection = if (openSection == "floor") null else "floor" },
+            )
+        }
+        if (openSection == "floor") {
+        item(key = "floor") {
+            PanelCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text("What an hour is worth", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "The nightly number comes from your bills, so a week with small bills can " +
+                            "read as covered at any rate at all. Your own floor grades the night " +
+                            "itself: the close-out and the night list say when an hour paid less than " +
+                            "this, whatever the rent happened to be.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    EditableMoneyField(
+                        label = "Your floor per hour",
+                        cents = state.settings.nightFloorCents,
+                        onCommit = { actions.setNightFloor(it) },
+                    )
+                    Text(
+                        if (state.settings.nightFloorCents > 0L) {
+                            "A thin night is named on the close-out and marked in the night list. " +
+                                "Zero turns the grade off."
+                        } else {
+                            "No floor set, so nights are read only against their bills."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        }
+
+        item(key = "alerts-header") {
+            CollapsibleHeader(
+                title = "Alerts & live display",
+                summary = if (!notificationsAllowed) {
+                    "Android notifications are blocked"
+                } else {
+                    listOfNotNull(
+                        "Shift reminder".takeIf { state.settings.remindersEnabled },
+                        "Pace warning".takeIf { state.settings.paceAlertEnabled },
+                        "Live number".takeIf { state.settings.liveNotificationEnabled },
+                    ).ifEmpty { listOf("All alerts off") }.joinToString(" · ")
+                },
+                open = openSection == "alerts",
+                onToggle = { openSection = if (openSection == "alerts") null else "alerts" },
+            )
+        }
+        if (openSection == "alerts") {
+        if (!notificationsAllowed) {
+            item(key = "notification-permission") {
+                PanelCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                        Text("Android notifications are off", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "Reminders and live updates cannot appear until notifications are " +
+                                "allowed for Gig Budget.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(onClick = {
+                            notificationSettings.launch(
+                                Intent(AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                    .putExtra(AndroidSettings.EXTRA_APP_PACKAGE, context.packageName),
+                            )
+                        }) { Text("Open notification settings") }
+                    }
+                }
+            }
+        }
+
+        item(key = "reminder") {
+            PanelCard(Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Shift reminder", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "One hour before each scheduled shift, with that night's target and actions to " +
+                                "log earnings or skip the night.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(
+                        checked = state.settings.remindersEnabled,
+                        modifier = Modifier.semantics { contentDescription = "Evening reminder" },
+                        onCheckedChange = { enabled ->
+                            if (enabled) enableNotification(NotificationSetting.REMINDER)
+                            else actions.setRemindersEnabled(false)
+                        },
+                    )
+                }
+            }
+        }
+
+        item(key = "pace") {
+            PanelCard(Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Mid-shift warning", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "One notification, only when the night is behind pace.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(
+                        checked = state.settings.paceAlertEnabled,
+                        modifier = Modifier.semantics { contentDescription = "Mid-shift warning" },
+                        onCheckedChange = { enabled ->
+                            if (enabled) enableNotification(NotificationSetting.PACE)
+                            else actions.setPaceAlertEnabled(false)
+                        },
+                    )
+                }
+                if (state.settings.paceAlertEnabled) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        (0..23).forEach { hour ->
+                            FilterChip(
+                                selected = state.settings.paceAlertHour == hour,
+                                onClick = { actions.setPaceAlertHour(hour) },
+                                label = { Text(settingsClock(hour)) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item(key = "live") {
+            PanelCard(Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Tonight's number, always visible", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "A silent ongoing notification with what is left and the hourly rate it means. More reliable than the widget while you drive.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(
+                        checked = state.settings.liveNotificationEnabled,
+                        modifier = Modifier.semantics { contentDescription = "Tonight's number notification" },
+                        onCheckedChange = { enabled ->
+                            if (enabled) enableNotification(NotificationSetting.LIVE)
+                            else actions.setLiveNotificationEnabled(false)
+                        },
+                    )
+                }
+            }
+        }
+        }
+
         item(key = "look-header") {
             CollapsibleHeader(
                 title = "Appearance",
@@ -509,346 +895,6 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.error,
                         )
                     }
-                }
-            }
-        }
-
-        }
-        item(key = "shift-header") {
-            CollapsibleHeader(
-                title = "Shift & alerts",
-                summary = "Length, hourly floor, reminder, pace and the live number",
-                open = openSection == "shift",
-                onToggle = { openSection = if (openSection == "shift") null else "shift" },
-            )
-        }
-        // Shift & alerts
-        if (openSection == "shift") {
-
-        if (!notificationsAllowed) {
-            item(key = "notification-permission") {
-                PanelCard(Modifier.fillMaxWidth()) {
-                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                        Text("Android notifications are off", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            "Reminders and live updates cannot appear until notifications are " +
-                                "allowed for Gig Budget.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        TextButton(onClick = {
-                            notificationSettings.launch(
-                                Intent(AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS)
-                                    .putExtra(AndroidSettings.EXTRA_APP_PACKAGE, context.packageName),
-                            )
-                        }) { Text("Open notification settings") }
-                    }
-                }
-            }
-        }
-
-        item(key = "shift") {
-            PanelCard(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text("Default shift window", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "The shift stops automatically at Ends. Day cut-off decides which budget night " +
-                            "receives earnings and bills. They can match or use separate times.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = { pickingShiftStart = true },
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("Starts", style = MaterialTheme.typography.labelSmall)
-                                Text(Dates.clockLabel(state.settings.shiftStartTime))
-                            }
-                        }
-                        OutlinedButton(
-                            onClick = { pickingShiftEnd = true },
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("Ends", style = MaterialTheme.typography.labelSmall)
-                                Text(Dates.clockLabel(state.settings.shiftEndTime))
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "${state.settings.shiftWindowLabel} · " +
-                            "${Coach.shiftHoursLabel(state.settings.shiftWindowMinutes)} hours",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Text("Weekly shift times", style = MaterialTheme.typography.labelLarge)
-                    Text(
-                        "Times repeat each week. Each day can have its own start and end; an earlier end is the next morning. Days without an override use the default above.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    TextButton(onClick = {
-                        copyShiftFrom = Dates.nightDateAt(state.settings).dayOfWeek
-                        copyShiftTo = emptySet()
-                        copyingShiftTimes = true
-                    }) { Text("Copy times to other nights") }
-                    DayOfWeek.entries.forEach { day ->
-                        val window = state.settings.shiftWindowFor(
-                            java.time.LocalDate.now().with(java.time.temporal.TemporalAdjusters.nextOrSame(day)),
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text(
-                                day.getDisplayName(TextStyle.SHORT, locale),
-                                modifier = Modifier.weight(1f),
-                                style = MaterialTheme.typography.labelMedium,
-                            )
-                            OutlinedButton(
-                                onClick = {
-                                    pendingShiftEndMinute = null
-                                    editingNightDay = day
-                                    pickingShiftStart = true
-                                },
-                                modifier = Modifier.weight(1.35f),
-                            ) { Text(Dates.clockLabel(LocalTime.of(window.startMinuteOfDay / 60, window.startMinuteOfDay % 60))) }
-                            Text("to", style = MaterialTheme.typography.bodySmall)
-                            OutlinedButton(
-                                onClick = {
-                                    pendingShiftEndMinute = null
-                                    editingNightDay = day
-                                    pickingShiftEnd = true
-                                },
-                                modifier = Modifier.weight(1.35f),
-                            ) { Text(Dates.clockLabel(LocalTime.of(window.endMinuteOfDay / 60, window.endMinuteOfDay % 60))) }
-                        }
-                    }
-                    val shownEndAt = state.activeShiftEndAtMillis.takeIf {
-                        state.activeShiftStartedAt != null && it > 0L
-                    } ?: ShiftSchedule.nextEndAtMillis(System.currentTimeMillis(), state.settings)
-                    Text(
-                        (if (state.activeShiftStartedAt != null) "This shift ends " else "Next shift ends ") +
-                            settingsDateTime(shownEndAt),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    val upcomingNight = Dates.nightDateAt(state.settings)
-                    val windowMinutes = state.settings.shiftMinutesFor(upcomingNight)
-                    if (windowMinutes !in 60..720) {
-                        Text(
-                            "Choose shift times for ${upcomingNight.dayOfWeek.getDisplayName(TextStyle.FULL, locale)} between 1 and 12 hours apart before starting a shift.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
-                    shiftWindowError?.let { error ->
-                        Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                    }
-                    val exactAlarmsAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
-                        context.getSystemService(android.app.AlarmManager::class.java)?.canScheduleExactAlarms() == true
-                    if (!exactAlarmsAllowed) {
-                        Text(
-                            "Android may delay automatic stopping while this app is closed until exact alarms are allowed.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        TextButton(onClick = {
-                            runCatching {
-                                context.startActivity(
-                                    Intent(AndroidSettings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
-                                        .setData(android.net.Uri.parse("package:${context.packageName}")),
-                                )
-                            }.onFailure { onMessage("Open Android settings and allow alarms and reminders for Gig Budget.") }
-                        }) { Text("Allow exact alarms") }
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        "Quick length",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        "Choosing a length changes Ends. The new time is confirmed before it is saved.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(240, 300, 360, 420, 480, 600, 720).forEach { minutes ->
-                            val suggestedEnd = (state.settings.startMinuteOfDay + minutes) % 1_440
-                            FilterChip(
-                                selected = state.settings.shiftMinutes == minutes,
-                                onClick = { requestShiftEndChange(suggestedEnd) },
-                                label = { Text("${Coach.shiftHoursLabel(minutes)} hr") },
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Day cut-off", style = MaterialTheme.typography.labelMedium)
-                            Text(
-                                "Next budget night starts " + settingsDateTime(
-                                    ShiftSchedule.nextBudgetBoundaryAfterMillis(settings = state.settings),
-                                ) + ".",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        OutlinedButton(
-                            onClick = { pickingCutoffTime = true },
-                            enabled = !state.settings.nightCutoffFollowsShiftEnd,
-                        ) { Text(Dates.clockLabel(state.settings.cutoffTime)) }
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Use shift end as day cut-off", modifier = Modifier.weight(1f))
-                        Switch(
-                            checked = state.settings.nightCutoffFollowsShiftEnd,
-                            onCheckedChange = actions::setCutoffFollowsShiftEnd,
-                        )
-                    }
-                    Text(
-                        "The cutoff assigns this night’s earnings. It does not stop the timer unless it matches Ends.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-
-        item(key = "floor") {
-            PanelCard(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text("What an hour is worth", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "The nightly number comes from your bills, so a week with small bills can " +
-                            "read as covered at any rate at all. Your own floor grades the night " +
-                            "itself: the close-out and the night list say when an hour paid less than " +
-                            "this, whatever the rent happened to be.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    EditableMoneyField(
-                        label = "Your floor per hour",
-                        cents = state.settings.nightFloorCents,
-                        onCommit = { actions.setNightFloor(it) },
-                    )
-                    Text(
-                        if (state.settings.nightFloorCents > 0L) {
-                            "A thin night is named on the close-out and marked in the night list. " +
-                                "Zero turns the grade off."
-                        } else {
-                            "No floor set, so nights are read only against their bills."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-
-        item(key = "reminder") {
-            PanelCard(Modifier.fillMaxWidth()) {
-                Row(
-                    Modifier.fillMaxWidth().padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Shift reminder", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "One hour before each scheduled shift, with that night's target and actions to " +
-                                "log earnings or skip the night.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Switch(
-                        checked = state.settings.remindersEnabled,
-                        modifier = Modifier.semantics { contentDescription = "Evening reminder" },
-                        onCheckedChange = { enabled ->
-                            if (enabled) enableNotification(NotificationSetting.REMINDER)
-                            else actions.setRemindersEnabled(false)
-                        },
-                    )
-                }
-            }
-        }
-
-        item(key = "pace") {
-            PanelCard(Modifier.fillMaxWidth()) {
-                Row(
-                    Modifier.fillMaxWidth().padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Mid-shift warning", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "One notification, only when the night is behind pace.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Switch(
-                        checked = state.settings.paceAlertEnabled,
-                        modifier = Modifier.semantics { contentDescription = "Mid-shift warning" },
-                        onCheckedChange = { enabled ->
-                            if (enabled) enableNotification(NotificationSetting.PACE)
-                            else actions.setPaceAlertEnabled(false)
-                        },
-                    )
-                }
-                if (state.settings.paceAlertEnabled) {
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        (0..23).forEach { hour ->
-                            FilterChip(
-                                selected = state.settings.paceAlertHour == hour,
-                                onClick = { actions.setPaceAlertHour(hour) },
-                                label = { Text(settingsClock(hour)) },
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        item(key = "live") {
-            PanelCard(Modifier.fillMaxWidth()) {
-                Row(
-                    Modifier.fillMaxWidth().padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Tonight's number, always visible", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "A silent ongoing notification with what is left and the hourly rate it means. More reliable than the widget while you drive.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Switch(
-                        checked = state.settings.liveNotificationEnabled,
-                        modifier = Modifier.semantics { contentDescription = "Tonight's number notification" },
-                        onCheckedChange = { enabled ->
-                            if (enabled) enableNotification(NotificationSetting.LIVE)
-                            else actions.setLiveNotificationEnabled(false)
-                        },
-                    )
                 }
             }
         }

@@ -40,13 +40,21 @@ fun BackupBalanceCard(
 ) {
     var advancePlatform by rememberSaveable { mutableStateOf<Account?>(null) }
     var repaymentPlatform by rememberSaveable { mutableStateOf<Account?>(null) }
+    val owed = listOf(Account.UBER, Account.LYFT).sumOf { state.backupBalanceOwed(it) }
+    val available = listOf(Account.UBER, Account.LYFT).sumOf { state.backupBalanceAvailable(it) }
 
-    PanelCard(Modifier.fillMaxWidth()) {
+    ExpandablePanel(
+        title = "Backup funds",
+        summary = if (owed == 0L && available == 0L) {
+            "Limits, advances and repayments · manual tracker"
+        } else {
+            "Available ${Money.format(available)} · owed ${Money.format(owed)}"
+        },
+    ) {
         Column(
-            Modifier.fillMaxWidth().padding(16.dp),
+            Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text("Backup funds", style = MaterialTheme.typography.titleMedium)
             Text(
                 "Set the limit currently shown in Uber or Lyft; availability can change. Record a " +
                     "draw and its repayment here. Borrowed money is tracked as debt, not earnings " +

@@ -59,7 +59,6 @@ fun ItemsScreen(
     var editing by remember { mutableStateOf<BudgetItem?>(null) }
     var reserving by remember { mutableStateOf<BudgetItem?>(null) }
     var paying by remember { mutableStateOf<BudgetItem?>(null) }
-    var showClosed by remember { mutableStateOf(false) }
 
     val open = remember(state.items) { state.items.filter { !it.closed }.sortedWith(compareBy({ it.dueDate == null }, { it.dueDate ?: "" }, { it.name })) }
     val closed = remember(state.items) { state.items.filter { it.closed } }
@@ -214,33 +213,34 @@ fun ItemsScreen(
         }
 
         if (closed.isNotEmpty()) {
-            item(key = "closed-header") {
-                TextButton(onClick = { showClosed = !showClosed }, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (showClosed) "Hide settled items" else "Show ${closed.size} settled item${if (closed.size == 1) "" else "s"}")
-                }
-            }
-            if (showClosed) {
-                items(items = closed, key = { it.id }) { item ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = item.name,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            text = "paid",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        IconButton(onClick = {
-                            actions.deleteItem(item.id)
-                            onUndo("Deleted ${item.name}", { actions.addItem(item) })
-                        }) {
-                            Icon(Icons.Filled.Delete, contentDescription = "Delete paid item")
+            item(key = "settled-items") {
+                ExpandablePanel(
+                    title = "Settled items",
+                    summary = "${closed.size} paid or closed · excluded from what is left to earn",
+                ) {
+                    closed.forEachIndexed { index, item ->
+                        if (index > 0) Spacer(Modifier.height(4.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = item.name,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = "paid",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            IconButton(onClick = {
+                                actions.deleteItem(item.id)
+                                onUndo("Deleted ${item.name}", { actions.addItem(item) })
+                            }) {
+                                Icon(Icons.Filled.Delete, contentDescription = "Delete paid item")
+                            }
                         }
                     }
                 }

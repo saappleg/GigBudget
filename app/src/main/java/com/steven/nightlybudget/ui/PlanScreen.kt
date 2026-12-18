@@ -142,15 +142,31 @@ fun PlanScreen(
             .sortedWith(compareBy({ it.due }, { it.dueTime.orEmpty() }))
         if (upcomingBills.isNotEmpty()) {
             item(key = "payment-calendar") {
-                PanelCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                        Text("Payment calendar", style = MaterialTheme.typography.titleMedium)
+                val firstBill = upcomingBills.first()
+                val firstDueTime = firstBill.dueTime?.let { raw ->
+                    runCatching { LocalTime.parse(raw) }.getOrNull()
+                }
+                val paymentSummary = buildString {
+                    append(Money.format(state.remainingFor(firstBill)))
+                    append(" · ")
+                    append(firstBill.name)
+                    append(" · Due ")
+                    append(Dates.short(firstBill.due!!))
+                    firstDueTime?.let { append(" at ${Dates.clockLabel(it)}") }
+                    if (upcomingBills.size > 1) append(" · +${upcomingBills.size - 1} more")
+                }
+                ExpandablePanel(
+                    title = "Payment calendar",
+                    summary = paymentSummary,
+                    initiallyExpanded = false,
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             "Amount still due and the shifts available before payment.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(6.dp))
                         upcomingBills.take(8).forEachIndexed { index, bill ->
                             val pressure = target.items.firstOrNull { it.item.id == bill.id }
                             val due = bill.due!!
@@ -191,15 +207,26 @@ fun PlanScreen(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
-                                    bill.graceUntil != null -> Text(
+                                }
+                                if (bill.graceUntil != null) {
+                                    Text(
                                         "Grace through ${Dates.short(bill.graceUntil!!)}",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
+                                if (pressure != null && pressure.fundingNights.isNotEmpty()) {
+                                    Text(
+                                        "Funding shifts · ${pressure.fundingNights.joinToString(" · ") { Dates.short(it) }}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
-                            if (index < upcomingBills.take(8).lastIndex) {
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+                            if (index < minOf(8, upcomingBills.size) - 1) {
+                                HorizontalDivider(
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                                )
                             }
                         }
                         if (upcomingBills.size > 8) {
@@ -218,99 +245,149 @@ fun PlanScreen(
             WeekPlanCard(plan = weekPlan)
         }
 
-        item(key = "ahead-header") {
-            SectionHeader(text = "Looking ahead")
+        item(key = "ahead") {
+            ExpandablePanel(
+                title = "Looking ahead",
+                summary = "Goals and progress beyond this week",
+                initiallyExpanded = false,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    GoalsCard(state = state, target = target, actions = actions)
+                    HorizonCard(reading = horizon)
+                }
+            }
         }
 
-        item(key = "goals") {
-            GoalsCard(state = state, target = target, actions = actions)
+        item(key = "planning-tools") {
+            ExpandablePanel(
+                title = "Planning tools",
+                summary = "What-if plans, time off, taxes and quests",
+                initiallyExpanded = false,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    WhatIfCard(state = state, target = target)
+                    NightOffCard(state = state, today = target.today, actions = actions)
+                    TaxCard(state = state, today = target.today, actions = actions)
+                    QuestCard(state = state, actions = actions)
+                }
+            }
         }
 
-        item(key = "horizon") {
-            HorizonCard(reading = horizon)
-        }
-
-        item(key = "tools-header") {
-            SectionHeader(text = "Planning tools")
-        }
-
-        item(key = "what-if") {
-            WhatIfCard(state = state, target = target)
-        }
-
-        item(key = "night-off") {
-            NightOffCard(state = state, today = target.today, actions = actions)
-        }
-
-        item(key = "tax") {
-            TaxCard(state = state, today = target.today, actions = actions)
-        }
-
-        item(key = "quests") {
-            QuestCard(state = state, actions = actions)
-        }
-
-        item(key = "note") {
+        item(key = "deadline-note") {
             Text(
                 "Targets only count nights before a bill's due date, or before the end of its grace period. A payment due in the afternoon is not covered by that night's earnings.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        item(key = "preferences-header") {
-            SectionHeader(text = "Plan preferences")
-        }
 
-        item(key = "hours") {
-            val feasibility = remember(state, target) { Feasibility.read(state, target) }
-            if (feasibility != null) {
-                PanelCard(Modifier.fillMaxWidth()) {
-                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                        Text("The week in hours", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "${Money.format(feasibility.needCents)} still to earn at your " +
-                                "${Money.format(feasibility.hourlyCents)}/hr is " +
-                                "${Feasibility.duration(feasibility.neededMinutes)} of driving.",
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        val nights = if (feasibility.nightsLeft == 1) "night" else "nights"
-                        val verdict = if (feasibility.short) {
-                            "${Feasibility.duration(-feasibility.spareMinutes)} short"
-                        } else {
-                            "${Feasibility.duration(feasibility.spareMinutes)} spare"
+        item(key = "plan-preferences") {
+            val drivingNights = state.settings.drivingDays.size
+            val drivingLabel = if (drivingNights == 1) "1 driving night" else "$drivingNights driving nights"
+            ExpandablePanel(
+                title = "Plan preferences",
+                summary = "$drivingLabel · gas ${Money.format(state.settings.gasAllowanceCents)} · " +
+                    "food ${Money.format(state.settings.foodAllowanceCents)} · week starts " +
+                    state.settings.payoutDay.getDisplayName(TextStyle.SHORT, Locale.US),
+                initiallyExpanded = false,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    val feasibility = remember(state, target) { Feasibility.read(state, target) }
+                    if (feasibility != null) {
+                        PanelCard(Modifier.fillMaxWidth()) {
+                            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                                Text("The week in hours", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "${Money.format(feasibility.needCents)} still to earn at your " +
+                                        "${Money.format(feasibility.hourlyCents)}/hr is " +
+                                        "${Feasibility.duration(feasibility.neededMinutes)} of driving.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                val nights = if (feasibility.nightsLeft == 1) "night" else "nights"
+                                val verdict = if (feasibility.short) {
+                                    "${Feasibility.duration(-feasibility.spareMinutes)} short"
+                                } else {
+                                    "${Feasibility.duration(feasibility.spareMinutes)} spare"
+                                }
+                                Text(
+                                    "${feasibility.nightsLeft} $nights · scheduled shifts total " +
+                                        "${Feasibility.duration(feasibility.plannedMinutes)} · $verdict",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (feasibility.short) MaterialTheme.colorScheme.error
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
-                        Text(
-                            "${feasibility.nightsLeft} $nights · scheduled shifts total " +
-                                "${Feasibility.duration(feasibility.plannedMinutes)} · $verdict",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (feasibility.short) MaterialTheme.colorScheme.error
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                     }
-                }
-            }
-        }
-
-        item(key = "weekdays") {
-            PanelCard(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text("Driving days", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "Usual days you drive. Skipping one moves its share onto your other days. " +
-                            "The hours for each day are set in Settings → Shift & alerts.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        DayOfWeek.entries.forEach { day ->
-                            FilterChip(
-                                selected = day in state.settings.drivingDays,
-                                onClick = { actions.toggleDrivingDay(day) },
-                                label = {
-                                    Text(day.getDisplayName(TextStyle.SHORT, Locale.US).take(3))
-                                },
+                    PanelCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                            Text("Driving days", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "Usual days you drive. Skipping one moves its share onto your other days. " +
+                                    "The hours for each day are set in Settings → Shift & alerts.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                DayOfWeek.entries.forEach { day ->
+                                    FilterChip(
+                                        selected = day in state.settings.drivingDays,
+                                        onClick = { actions.toggleDrivingDay(day) },
+                                        label = {
+                                            Text(day.getDisplayName(TextStyle.SHORT, Locale.US).take(3))
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    TimeOffCard(state = state, actions = actions, today = today)
+                    PanelCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                            Text("Pay-week starts", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "This is the first day used by weekly totals, history charts and the nightly " +
+                                    "countdown. Choose instant or weekly payouts for each app in Settings.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                DayOfWeek.entries.forEach { day ->
+                                    FilterChip(
+                                        selected = state.settings.payoutDay == day,
+                                        onClick = { actions.setPayoutDay(day) },
+                                        label = { Text(day.getDisplayName(TextStyle.SHORT, Locale.US).take(3)) },
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                "This pay week: ${Dates.short(target.weekSummary.start)} – ${Dates.short(target.weekSummary.end)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                    PanelCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text("Per-shift allowance", style = MaterialTheme.typography.titleMedium)
+                            EditableMoneyField(
+                                label = "Gas per shift",
+                                cents = state.settings.gasAllowanceCents,
+                                onCommit = { actions.setAllowances(it, state.settings.foodAllowanceCents) },
+                            )
+                            EditableMoneyField(
+                                label = "Food per shift",
+                                cents = state.settings.foodAllowanceCents,
+                                onCommit = { actions.setAllowances(state.settings.gasAllowanceCents, it) },
+                            )
+                            Text(
+                                "Spending logged on a night reduces that night's remaining allowance.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
@@ -318,62 +395,7 @@ fun PlanScreen(
             }
         }
 
-        item(key = "time-off") {
-            TimeOffCard(state = state, actions = actions, today = today)
-        }
 
-        item(key = "payout") {
-            PanelCard(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text("Pay-week starts", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "This is the first day used by weekly totals, history charts and the nightly " +
-                            "countdown. Choose instant or weekly payouts for each app in Settings.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        DayOfWeek.entries.forEach { day ->
-                            FilterChip(
-                                selected = state.settings.payoutDay == day,
-                                onClick = { actions.setPayoutDay(day) },
-                                label = { Text(day.getDisplayName(TextStyle.SHORT, Locale.US).take(3)) },
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        "This pay week: ${Dates.short(target.weekSummary.start)} – ${Dates.short(target.weekSummary.end)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            }
-        }
-
-        item(key = "allowance") {
-            PanelCard(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Per-shift allowance", style = MaterialTheme.typography.titleMedium)
-                    EditableMoneyField(
-                        label = "Gas per shift",
-                        cents = state.settings.gasAllowanceCents,
-                        onCommit = { actions.setAllowances(it, state.settings.foodAllowanceCents) },
-                    )
-                    EditableMoneyField(
-                        label = "Food per shift",
-                        cents = state.settings.foodAllowanceCents,
-                        onCommit = { actions.setAllowances(state.settings.gasAllowanceCents, it) },
-                    )
-                    Text(
-                        "Spending logged on a night reduces that night's remaining allowance.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
 
     }
 

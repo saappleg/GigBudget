@@ -260,190 +260,212 @@ fun HistoryScreen(
                 }
             }
         }
-        item(key = "week-timeline") { WeekTimeline(state, target.today) }
-
-        item(key = "settle") {
-            SettleUpCard(
-                close = SettleUp.of(state, target),
-                onSetDrivingDays = onOpenSettings,
-                onSaveClosingPoint = {
-                    val saved = actions.saveRestorePoint("week-close")
-                    onMessage(if (saved) "Closing point saved" else "Could not save that point")
-                },
-                onSaveStatement = {
-                    saveStatement(
-                        Statement.week(state, SettleUp.of(state, target)),
-                        "nightly-budget-week.txt",
-                    )
-                },
-            )
-        }
-
-        item(key = "compare") { CompareCard(compare) }
-
-        if (!coverage.complete) {
-            item(key = "coverage") { CoverageCard(coverage) }
-        }
-
-        item(key = "statement") {
-            PanelCard(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text("Hand it to someone", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "The nights as logged, over a month or a quarter — for a rental company, a " +
-                            "landlord or a lender. Takings, tips, costs and miles as recorded, nothing more.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+        item(key = "week-tools") {
+            ExpandablePanel(
+                title = "Week overview",
+                summary = insights.weeks.lastOrNull()?.let {
+                    "${Money.format(it.earnedCents)} earned this pay week · ${it.nights} nights"
+                } ?: "Weekly timeline, settle-up and statement exports",
+            ) {
+                WeekTimeline(state, target.today)
+                Spacer(Modifier.height(10.dp))
+                SettleUpCard(
+                    close = SettleUp.of(state, target),
+                    onSetDrivingDays = onOpenSettings,
+                    onSaveClosingPoint = {
+                        val saved = actions.saveRestorePoint("week-close")
+                        onMessage(if (saved) "Closing point saved" else "Could not save that point")
+                    },
+                    onSaveStatement = {
+                        saveStatement(
+                            Statement.week(state, SettleUp.of(state, target)),
+                            "nightly-budget-week.txt",
+                        )
+                    },
+                )
+                Spacer(Modifier.height(10.dp))
+                CompareCard(compare)
+                if (!coverage.complete) {
                     Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = {
-                                saveStatement(
-                                    Statement.period(
-                                        state,
-                                        target.today.minusDays(29),
-                                        target.today,
-                                    ),
-                                    "nightly-budget-30-nights.txt",
-                                )
-                            },
-                            modifier = Modifier.weight(1f),
-                        ) { Text("Last 30 nights") }
-                        OutlinedButton(
-                            onClick = {
-                                saveStatement(
-                                    Statement.period(
-                                        state,
-                                        target.today.withDayOfMonth(1).minusMonths(2),
-                                        target.today,
-                                    ),
-                                    "nightly-budget-quarter.txt",
-                                )
-                            },
-                            modifier = Modifier.weight(1f),
-                        ) { Text("This quarter") }
-                    }
+                    CoverageCard(coverage)
                 }
-            }
-        }
-
-        item(key = "weeks-header") {
-            SectionHeader(
-                text = "Pay weeks",
-                trailing = "starting ${state.settings.payoutDay.name.lowercase().replaceFirstChar { it.uppercase() }}",
-            )
-        }
-
-        item(key = "bars") {
-            PanelCard(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                    if (insights.isEmpty) {
+                Spacer(Modifier.height(10.dp))
+                PanelCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                        Text("Hand it to someone", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "Log your first shift and this fills in: takings per pay week, your average night and where the money came from.",
+                            "The nights as logged, over a month or a quarter — for a rental company, a " +
+                                "landlord or a lender. Takings, tips, costs and miles as recorded, nothing more.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                    } else {
-                        WeekBars(insights)
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    saveStatement(
+                                        Statement.period(
+                                            state,
+                                            target.today.minusDays(29),
+                                            target.today,
+                                        ),
+                                        "nightly-budget-30-nights.txt",
+                                    )
+                                },
+                                modifier = Modifier.weight(1f),
+                            ) { Text("Last 30 nights") }
+                            OutlinedButton(
+                                onClick = {
+                                    saveStatement(
+                                        Statement.period(
+                                            state,
+                                            target.today.withDayOfMonth(1).minusMonths(2),
+                                            target.today,
+                                        ),
+                                        "nightly-budget-quarter.txt",
+                                    )
+                                },
+                                modifier = Modifier.weight(1f),
+                            ) { Text("This quarter") }
+                        }
                     }
                 }
             }
         }
 
-        if (rateTrend.hasReading) {
-            item(key = "rate-trend") { RateTrendCard(reading = rateTrend) }
-        }
-
-        if (weekday.hasReading) {
-            item(key = "weekday") { WeekdayCard(reading = weekday) }
-        }
-
-        item(key = "platforms-header") {
-            SectionHeader(text = "Where it came from", trailing = "logged nights")
-        }
-
-        item(key = "platforms") {
-            PanelCard(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                    PlatformSplit(insights)
-                    Spacer(Modifier.height(14.dp))
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
-                    Spacer(Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        StatTile("Gas", Money.format(insights.gasCents), Modifier.weight(1f))
-                        StatTile("Food", Money.format(insights.foodCents), Modifier.weight(1f))
-                        StatTile("Tolls", Money.format(insights.otherCents), Modifier.weight(1f))
+        item(key = "earnings-trends") {
+            ExpandablePanel(
+                title = "Pay weeks & trends",
+                summary = if (insights.isEmpty) {
+                    "Log a night to see weekly totals and earning patterns"
+                } else {
+                    "${insights.nightsWorked} nights · avg ${Money.format(insights.averagePerNightCents)}/night"
+                },
+            ) {
+                SectionHeader(
+                    text = "Pay weeks",
+                    trailing = "starting ${state.settings.payoutDay.name.lowercase().replaceFirstChar { it.uppercase() }}",
+                )
+                Spacer(Modifier.height(8.dp))
+                PanelCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                        if (insights.isEmpty) {
+                            Text(
+                                "Log your first shift and this fills in: takings per pay week, your average night and where the money came from.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else {
+                            WeekBars(insights)
+                        }
                     }
-                    Spacer(Modifier.height(14.dp))
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
-                    Spacer(Modifier.height(12.dp))
-                    PlatformEconomics(insights.platforms)
+                }
+                if (rateTrend.hasReading) {
+                    Spacer(Modifier.height(10.dp))
+                    RateTrendCard(reading = rateTrend)
+                }
+                if (weekday.hasReading) {
+                    Spacer(Modifier.height(10.dp))
+                    WeekdayCard(reading = weekday)
                 }
             }
         }
 
-        item(key = "night-header") { SectionHeader(text = "Per night") }
+        item(key = "platform-breakdown") {
+            ExpandablePanel(
+                title = "Where it came from",
+                summary = "${Money.format(insights.totalEarnedCents)} earned · " +
+                    "gas ${Money.format(insights.gasCents)} · food ${Money.format(insights.foodCents)}",
+            ) {
+                PanelCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                        PlatformSplit(insights)
+                        Spacer(Modifier.height(14.dp))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+                        Spacer(Modifier.height(12.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            StatTile("Gas", Money.format(insights.gasCents), Modifier.weight(1f))
+                            StatTile("Food", Money.format(insights.foodCents), Modifier.weight(1f))
+                            StatTile("Tolls", Money.format(insights.otherCents), Modifier.weight(1f))
+                        }
+                        Spacer(Modifier.height(14.dp))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+                        Spacer(Modifier.height(12.dp))
+                        PlatformEconomics(insights.platforms)
+                    }
+                }
+            }
+        }
 
-        item(key = "night-stats") {
-            PanelCard(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        StatTile("Nights", "${insights.nightsWorked}", Modifier.weight(1f))
-                        StatTile("Average", Money.format(insights.averagePerNightCents), Modifier.weight(1f))
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        StatTile(
-                            "Best night",
-                            insights.bestNight?.let { Money.format(it.cents) } ?: "—",
-                            Modifier.weight(1f),
-                        )
-                        StatTile(
-                            "Tip: aim for",
-                            Money.format(target.weekSummary.targetCents / target.weekSummary.nightsLeft.coerceAtLeast(1)),
-                            Modifier.weight(1f),
-                        )
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        StatTile(
-                            "After gas & food",
-                            Money.format(insights.netPerNightCents),
-                            Modifier.weight(1f),
-                        )
-                        StatTile(
-                            "Gas took",
-                            "${(insights.gasShareOfGross * 100).roundToInt()}% of gross",
-                            Modifier.weight(1f),
-                        )
-                    }
-                    if (insights.hasWear) {
+        item(key = "night-performance") {
+            ExpandablePanel(
+                title = "Per-night results",
+                summary = if (insights.isEmpty) {
+                    "Averages and best night appear after you log shifts"
+                } else {
+                    "Avg ${Money.format(insights.averagePerNightCents)} gross · " +
+                        "${Money.format(insights.netPerNightCents)} after gas & food"
+                },
+            ) {
+                PanelCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            StatTile("Nights", "${insights.nightsWorked}", Modifier.weight(1f))
+                            StatTile("Average", Money.format(insights.averagePerNightCents), Modifier.weight(1f))
+                        }
                         Spacer(Modifier.height(12.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             StatTile(
-                                "After the car",
-                                Money.format(insights.netAfterCarPerNightCents),
+                                "Best night",
+                                insights.bestNight?.let { Money.format(it.cents) } ?: "—",
                                 Modifier.weight(1f),
                             )
                             StatTile(
-                                "Car wear",
-                                Money.format(insights.wearCents),
+                                "Tip: aim for",
+                                Money.format(target.weekSummary.targetCents / target.weekSummary.nightsLeft.coerceAtLeast(1)),
                                 Modifier.weight(1f),
                             )
                         }
-                    }
-                    val weakest = insights.weakestRate
-                    if (weakest != null) {
                         Spacer(Modifier.height(12.dp))
-                        // A long night with an ordinary gross hides here: fine on dollars, worst of
-                        // the week per hour.
-                        Text(
-                            "Worst paid hour · ${Dates.short(weakest.date)} at " +
-                                "${Money.format(weakest.perHourCents)}/hr over ${ShiftClock.short(weakest.minutes.toLong())}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            StatTile(
+                                "After gas & food",
+                                Money.format(insights.netPerNightCents),
+                                Modifier.weight(1f),
+                            )
+                            StatTile(
+                                "Gas took",
+                                "${(insights.gasShareOfGross * 100).roundToInt()}% of gross",
+                                Modifier.weight(1f),
+                            )
+                        }
+                        if (insights.hasWear) {
+                            Spacer(Modifier.height(12.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                StatTile(
+                                    "After the car",
+                                    Money.format(insights.netAfterCarPerNightCents),
+                                    Modifier.weight(1f),
+                                )
+                                StatTile(
+                                    "Car wear",
+                                    Money.format(insights.wearCents),
+                                    Modifier.weight(1f),
+                                )
+                            }
+                        }
+                        val weakest = insights.weakestRate
+                        if (weakest != null) {
+                            Spacer(Modifier.height(12.dp))
+                            // A long night with an ordinary gross hides here: fine on dollars, worst of
+                            // the week per hour.
+                            Text(
+                                "Worst paid hour · ${Dates.short(weakest.date)} at " +
+                                    "${Money.format(weakest.perHourCents)}/hr over ${ShiftClock.short(weakest.minutes.toLong())}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }
@@ -452,116 +474,142 @@ fun HistoryScreen(
         // The curve needs timed fares, not hours: a night logged fare by fare has an hour-by-hour
         // reading even when nobody ran the clock.
         if (!hours.isEmpty || state.shifts.any { it.timedFares.isNotEmpty() }) {
-            item(key = "clock-header") { SectionHeader(text = "By the clock") }
-            if (!hours.isEmpty) {
-                item(key = "hours") {
-                    HoursCard(
-                        hours = hours,
-                        currentStartHour = state.settings.shiftStartHour,
-                        onUseStartHour = { hour ->
-                            actions.setShiftStartHour(hour)
-                            onMessage("Nights now start at ${Hours.label(hour)}")
-                        },
-                    )
+            item(key = "clock-analysis") {
+                ExpandablePanel(
+                    title = "By the clock",
+                    summary = "Hourly earnings and the point the night slowed down",
+                ) {
+                    if (!hours.isEmpty) {
+                        HoursCard(
+                            hours = hours,
+                            currentStartHour = state.settings.shiftStartHour,
+                            onUseStartHour = { hour ->
+                                actions.setShiftStartHour(hour)
+                                onMessage("Nights now start at ${Hours.label(hour)}")
+                            },
+                        )
+                    }
+                    val curve = remember(state) { NightCurve.read(state) }
+                    if (curve.hasReading) {
+                        if (!hours.isEmpty) Spacer(Modifier.height(8.dp))
+                        NightCurveCard(reading = curve)
+                    }
                 }
-            }
-            item(key = "curve") {
-                val curve = remember(state) { NightCurve.read(state) }
-                if (curve.hasReading) NightCurveCard(reading = curve)
             }
         }
 
         if (idle.hasReading) {
-            item(key = "idle-header") { SectionHeader(text = "Time that paid nothing") }
-            item(key = "idle") { IdleCard(reading = idle) }
+            item(key = "idle-analysis") {
+                ExpandablePanel(
+                    title = "Time that paid nothing",
+                    summary = "${idle.idleLabel ?: "No idle time"} idle · " +
+                        "${idle.measurableNights} nights measured",
+                ) {
+                    IdleCard(reading = idle)
+                }
+            }
         }
 
         if (allowance.hasReading) {
-            item(key = "costs-header") { SectionHeader(text = "What the nights cost") }
-            item(key = "allowance") { AllowanceCard(allowance) }
+            item(key = "night-costs") {
+                ExpandablePanel(
+                    title = "Gas & food",
+                    summary = "Actual ${Money.format(allowance.actualPerNightCents)}/night · " +
+                        "planned ${Money.format(allowance.plannedPerNightCents)}",
+                ) {
+                    AllowanceCard(allowance)
+                }
+            }
         }
 
         if (miles.loggedTenths > 0) {
-            if (allowance.hasReading || hours.isEmpty) {
-                item(key = "car-header") { SectionHeader(text = "The car") }
-            }
-            item(key = "miles") {
-                PanelCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                        Text("Business miles", style = MaterialTheme.typography.titleSmall)
-                        Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            StatTile(
-                                "Logged",
-                                "${Coach.tenthsToMiles(miles.loggedTenths)} mi",
-                                Modifier.weight(1f),
-                            )
-                            StatTile(
-                                "Nights with miles",
-                                "${state.shifts.count { it.milesTenths > 0 }}",
-                                Modifier.weight(1f),
-                            )
-                        }
-                        if (miles.hasReading) {
-                            Spacer(Modifier.height(12.dp))
+            item(key = "car-details") {
+                ExpandablePanel(
+                    title = "The car",
+                    summary = if (miles.hasReading) {
+                        "${Coach.tenthsToMiles(miles.loggedTenths)} mi logged · " +
+                            "${(miles.paidShare * 100).roundToInt()}% offer-paid"
+                    } else {
+                        "${Coach.tenthsToMiles(miles.loggedTenths)} mi logged · log offers for paid-mile share"
+                    },
+                ) {
+                    PanelCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                            Text("Business miles", style = MaterialTheme.typography.titleSmall)
+                            Spacer(Modifier.height(8.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 StatTile(
-                                    "Paid miles",
-                                    "${Coach.tenthsToMiles(miles.paidTenths)} mi",
+                                    "Logged",
+                                    "${Coach.tenthsToMiles(miles.loggedTenths)} mi",
                                     Modifier.weight(1f),
                                 )
                                 StatTile(
-                                    "Deadhead",
-                                    "${Coach.tenthsToMiles(miles.deadheadTenths)} mi",
+                                    "Nights with miles",
+                                    "${state.shifts.count { it.milesTenths > 0 }}",
                                     Modifier.weight(1f),
                                 )
                             }
-                            if (mileRevenueCents > 0L && mileCostCents > 0L) {
-                                Spacer(Modifier.height(8.dp))
+                            if (miles.hasReading) {
+                                Spacer(Modifier.height(12.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    StatTile(
+                                        "Paid miles",
+                                        "${Coach.tenthsToMiles(miles.paidTenths)} mi",
+                                        Modifier.weight(1f),
+                                    )
+                                    StatTile(
+                                        "Deadhead",
+                                        "${Coach.tenthsToMiles(miles.deadheadTenths)} mi",
+                                        Modifier.weight(1f),
+                                    )
+                                }
+                                if (mileRevenueCents > 0L && mileCostCents > 0L) {
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(
+                                        "A mile paid ${Money.format(mileRevenueCents)} and cost " +
+                                            "${Money.format(mileCostCents)} — " +
+                                            "${Money.format((mileRevenueCents - mileCostCents).coerceAtLeast(0L))} " +
+                                            "kept.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                                Spacer(Modifier.height(10.dp))
+                                GaugeBar(
+                                    progress = miles.paidShare,
+                                    label = "Share of miles an accepted offer paid for",
+                                )
+                                Spacer(Modifier.height(6.dp))
                                 Text(
-                                    "A mile paid ${Money.format(mileRevenueCents)} and cost " +
-                                        "${Money.format(mileCostCents)} — " +
-                                        "${Money.format((mileRevenueCents - mileCostCents).coerceAtLeast(0L))} " +
-                                        "kept.",
+                                    "${(miles.paidShare * 100).roundToInt()}% of your miles were on an " +
+                                        "accepted offer, from ${miles.acceptedOffers} " +
+                                        "offer${if (miles.acceptedOffers == 1) "" else "s"} you logged.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.primary,
                                 )
+                                if (miles.offersExceedLog) {
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        "The accepted offers add up to more miles than the nights record, so " +
+                                            "some nights are missing their miles and the share is a floor.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                }
                             }
-                            Spacer(Modifier.height(10.dp))
-                            GaugeBar(
-                                progress = miles.paidShare,
-                                label = "Share of miles an accepted offer paid for",
-                            )
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                "${(miles.paidShare * 100).roundToInt()}% of your miles were on an " +
-                                    "accepted offer, from ${miles.acceptedOffers} " +
-                                    "offer${if (miles.acceptedOffers == 1) "" else "s"} you logged.",
+                                text = if (miles.hasReading) {
+                                    "Paid miles are the trips the offers show; the rest is the pickup leg " +
+                                        "and the drive home. Fuel money stays on the fill-up log."
+                                } else {
+                                    "These are the miles you typed on a night. Log an offer you accepted and " +
+                                        "the paid share fills in. Fuel money stays on the fill-up log."
+                                },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            if (miles.offersExceedLog) {
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    "The accepted offers add up to more miles than the nights record, so " +
-                                        "some nights are missing their miles and the share is a floor.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.error,
-                                )
-                            }
                         }
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = if (miles.hasReading) {
-                                "Paid miles are the trips the offers show; the rest is the pickup leg " +
-                                    "and the drive home. Fuel money stays on the fill-up log."
-                            } else {
-                                "These are the miles you typed on a night. Log an offer you accepted and " +
-                                    "the paid share fills in. Fuel money stays on the fill-up log."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                     }
                 }
             }

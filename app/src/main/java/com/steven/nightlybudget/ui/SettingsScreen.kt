@@ -618,10 +618,11 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    val windowMinutes = (state.settings.shiftEndMinuteOfDay - state.settings.startMinuteOfDay + 1_440) % 1_440
+                    val upcomingNight = Dates.nightDateAt(state.settings)
+                    val windowMinutes = state.settings.shiftMinutesFor(upcomingNight)
                     if (windowMinutes !in 60..720) {
                         Text(
-                            "Choose an end time 1 to 12 hours after the start time before starting a shift.",
+                            "Choose shift times for ${upcomingNight.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.getDefault())} between 1 and 12 hours apart before starting a shift.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                         )

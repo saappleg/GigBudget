@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  The widget's card: the hero's ink field with the hero's two aurora washes, as far as a
+  The widget's card: the hero's deep-space field with the hero's two restrained light washes, as far as a
   home-screen widget can go. A launcher draws a widget from a layout and a handful of drawables, so
   there is no blur and no shader — but a radial gradient under a rounded ink rectangle is the same
   bloom the card draws in the app, and the ink itself is 94% opaque so a little of the wallpaper
@@ -11,11 +11,11 @@
     <item>
         <shape android:shape="rectangle">
             <corners android:radius="26dp" />
-            <solid android:color="#F714181F" />
+            <solid android:color="#F70A0A14" />
         </shape>
     </item>
 
-    <!-- The marigold bloom in the top-right corner, the same light the hero's dial sits in. -->
+    <!-- The lime bloom in the top-right corner, the same light the hero's dial sits in. -->
     <item>
         <shape android:shape="rectangle">
             <corners android:radius="26dp" />
@@ -24,8 +24,8 @@
                 android:centerX="0.92"
                 android:centerY="0.06"
                 android:gradientRadius="130dp"
-                android:startColor="#7AFFC24B"
-                android:endColor="#00FFC24B" />
+                android:startColor="#7AA1F373"
+                android:endColor="#00A1F373" />
         </shape>
     </item>
 
@@ -38,8 +38,8 @@
                 android:centerX="0.04"
                 android:centerY="0.98"
                 android:gradientRadius="140dp"
-                android:startColor="#4D63D8CB"
-                android:endColor="#0063D8CB" />
+                android:startColor="#4D63D9CD"
+                android:endColor="#0063D9CD" />
         </shape>
     </item>
 </layer-list>

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Android 12 opens the app on a splash screen whether the app asked for one or not. These are
-         the same paper/ink tone as the window behind it and the launcher's own glyph, so the launch
+         the same surface/ink tones as the window behind it and the launcher's own glyph, so the launch
          is one deliberate fade from the icon into the page instead of a default white flash and a
          squashed icon on a wallpaper-coloured square. -->
     <style name="Theme.NightlyBudget" parent="android:Theme.Material.NoActionBar">

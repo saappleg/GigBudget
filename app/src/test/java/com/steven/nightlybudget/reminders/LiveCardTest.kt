@@ -18,7 +18,7 @@ import java.time.LocalDate
  * The live update's bar and its picture are the only things the app paints on it, so they have to
  * mean something: the filled part is the covered share of the night, the rest is the track, and the
  * dial on the ink tile is the same share drawn round. The fill is a gradient rather than one flat
- * colour — deep marigold into pale gold — because a two-colour bar read as a progress widget from
+ * colour — neon lime into pale lime — because a two-colour bar read as a progress widget from
  * any other app, and the dial is a lit gauge: a glow under the arc, a gradient across it and a
  * bright head where the night has reached. The tracker dot and the pace milestone are still gone on
  * purpose: each one drew a second, unrelated scale next to the money.
@@ -28,27 +28,27 @@ import java.time.LocalDate
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class LiveCardTest {
 
-    private val marigold = 0xFF9B4B00.toInt()
-    private val pale = 0xFFFFDDB6.toInt()
-    private val track = 0xFFEDE0CE.toInt()
-    private val ink = 0xFF101419.toInt()
+    private val neonLime = 0xFFA1F373.toInt()
+    private val pale = 0xFFDDFBC8.toInt()
+    private val track = 0xFFE0E6DA.toInt()
+    private val ink = 0xFF0A0A14.toInt()
 
     private val colours = ShadeColors(
-        accent = marigold,
+        accent = neonLime,
         track = track,
         accentSoft = pale,
         accentDeep = 0xFF321300.toInt(),
     )
 
     /**
-     * A lit pixel: opaque and warm enough to be the arc rather than the track. The track is the
-     * surface tone blended over the ink at low alpha, which lands near a red of 62; the arc is
-     * marigold at 155 and above.
+     * A lit pixel: opaque and bright enough to be the arc rather than the track. The track is the
+     * surface tone blended over the ink at low alpha; the lime arc has a strong green channel.
      */
     private fun lit(bitmap: Bitmap, x: Int, y: Int): Boolean {
         val pixel = bitmap.getPixel(x, y)
         return android.graphics.Color.alpha(pixel) == 255 &&
-            android.graphics.Color.red(pixel) > 120
+            android.graphics.Color.green(pixel) > 180 &&
+            android.graphics.Color.green(pixel) > android.graphics.Color.red(pixel)
     }
 
     private fun litPixels(bitmap: Bitmap): Int {
@@ -112,7 +112,7 @@ class LiveCardTest {
         val fill = LiveCard.segments(50, colours).filter { it.second != colours.track }
 
         assertTrue("the fill should be graded", fill.map { it.second }.distinct().size >= 4)
-        assertEquals("the fill starts at the accent", marigold, fill.first().second)
+        assertEquals("the fill starts at the accent", neonLime, fill.first().second)
         assertEquals("and ends at its pale end", pale, fill.last().second)
     }
 

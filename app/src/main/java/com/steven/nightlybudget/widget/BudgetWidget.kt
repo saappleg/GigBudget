@@ -27,12 +27,11 @@ import com.steven.nightlybudget.domain.TargetResult
 import java.time.LocalDate
 import kotlin.math.roundToInt
 
-// The hero's own marigold and its pale end, so the widget's dial, track and labels are the colours
-// the card in the app is drawn with rather than a near-miss amber.
-private val HERO_ACCENT = android.graphics.Color.parseColor("#FFC24B")
-private val HERO_ACCENT_SOFT = android.graphics.Color.parseColor("#FFE2A6")
-private val HERO_ACCENT_GLOW = android.graphics.Color.parseColor("#47FFC24B")
-private val RING_TRACK = android.graphics.Color.parseColor("#42F7F4EC")
+// The hero's neon lime and pale end keep the widget's dial and progress in the app's palette.
+private val HERO_ACCENT = android.graphics.Color.parseColor("#A1F373")
+private val HERO_ACCENT_SOFT = android.graphics.Color.parseColor("#DDFBC8")
+private val HERO_ACCENT_GLOW = android.graphics.Color.parseColor("#47A1F373")
+private val RING_TRACK = android.graphics.Color.parseColor("#42F0F2F4")
 
 /** The same RemoteViews sent to the launcher, also inflated by our host-rendering tests. */
 internal fun widgetViews(
@@ -182,7 +181,7 @@ internal fun coverageRing(progress: Float, sizePx: Int = 168): Bitmap {
     val sweep = 360f * share
     if (sweep > 1f) {
         // The same three passes the hero's dial makes: a soft glow under the arc, the arc in a
-        // marigold sweep gradient, and the head left rounded. A single flat colour here was the one
+        // lime sweep gradient, and the head left rounded. A single flat colour here was the one
         // place the widget did not match the card it mirrors.
         paint.color = HERO_ACCENT_GLOW
         paint.strokeWidth = stroke * 2.4f
@@ -190,7 +189,7 @@ internal fun coverageRing(progress: Float, sizePx: Int = 168): Bitmap {
         paint.strokeWidth = stroke
         // The gradient is drawn as short arcs rather than with a shader: a widget's picture is a
         // bitmap handed to another app's process, and at 38dp the steps are invisible while the
-        // colours stay exactly the hero's two ambers.
+        // colours stay exactly the hero's lime shades.
         val steps = 36
         paint.strokeCap = Paint.Cap.BUTT
         for (step in 0 until steps) {

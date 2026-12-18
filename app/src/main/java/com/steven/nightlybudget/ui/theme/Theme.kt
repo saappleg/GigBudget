@@ -24,114 +24,109 @@ import androidx.compose.ui.unit.dp
 import com.steven.nightlybudget.domain.ThemeMode
 
 /**
- * Marigold on warm paper, Material 3 Expressive: a vivid burnt-marigold primary, a dusty olive
- * secondary and a cool teal tertiary for contrast, with paper-toned surfaces that step up in
- * saturation as a container rises instead of gaining a shadow. Wallpaper colours still win on
- * Android 12+; the ink hero keeps this identity either way.
+ * Deep Space and Neon Lime, using Material 3 Expressive roles. Surfaces stay quiet while the lime
+ * identifies the target, primary actions and progress. Dynamic wallpaper colors remain available
+ * to explicit callers, while the app uses this stable palette so its screens, widget and shade agree.
  */
 private val LightScheme = lightColorScheme(
-    primary = Color(0xFF9B4B00),
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFFFDDB6),
-    onPrimaryContainer = Color(0xFF321300),
-    secondary = Color(0xFF5F5B40),
+    primary = Color(0xFFA1F373),
+    onPrimary = Color(0xFF0A0A14),
+    primaryContainer = Color(0xFFDDFBC8),
+    onPrimaryContainer = Color(0xFF19320F),
+    secondary = Color(0xFF506347),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFE8E2C0),
-    onSecondaryContainer = Color(0xFF1C1B05),
-    tertiary = Color(0xFF00696E),
+    secondaryContainer = Color(0xFFE0EAD6),
+    onSecondaryContainer = Color(0xFF182112),
+    tertiary = Color(0xFF006B64),
     onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFF9CF1F6),
-    onTertiaryContainer = Color(0xFF002022),
-    background = Color(0xFFFDF8F0),
-    onBackground = Color(0xFF1D1B16),
-    surface = Color(0xFFFDF8F0),
-    onSurface = Color(0xFF1D1B16),
-    surfaceVariant = Color(0xFFEDE0CE),
-    onSurfaceVariant = Color(0xFF4E4536),
-    surfaceTint = Color(0xFF9B4B00),
+    tertiaryContainer = Color(0xFFC0F2E9),
+    onTertiaryContainer = Color(0xFF00201D),
+    background = Color(0xFFF5F7F1),
+    onBackground = Color(0xFF11151A),
+    surface = Color(0xFFF5F7F1),
+    onSurface = Color(0xFF11151A),
+    surfaceVariant = Color(0xFFE0E6DA),
+    onSurfaceVariant = Color(0xFF41493E),
+    surfaceTint = Color(0xFF3F6B2D),
     surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFF9F2E7),
-    surfaceContainer = Color(0xFFF4EBDD),
-    surfaceContainerHigh = Color(0xFFEEE4D4),
-    surfaceContainerHighest = Color(0xFFE8DDCB),
-    outline = Color(0xFF807567),
-    outlineVariant = Color(0xFFD4C6B2),
+    surfaceContainerLow = Color(0xFFF0F3EB),
+    surfaceContainer = Color(0xFFEBEFE5),
+    surfaceContainerHigh = Color(0xFFE5EADD),
+    surfaceContainerHighest = Color(0xFFDDE4D4),
+    outline = Color(0xFF70796A),
+    outlineVariant = Color(0xFFCDD5C5),
     error = Color(0xFFBA1A1A),
     onError = Color(0xFFFFFFFF),
     errorContainer = Color(0xFFFFDAD6),
     onErrorContainer = Color(0xFF410002),
-    inverseSurface = Color(0xFF332F28),
-    inverseOnSurface = Color(0xFFF7EFE3),
-    inversePrimary = Color(0xFFFFB870),
-    // The fixed roles are the same in both schemes by definition: a bright, always-legible
-    // marigold/olive/teal set for anything that must not follow the wallpaper (a badge on a
-    // photograph, a chip over ink) and must not dim in the dark either.
-    primaryFixed = Color(0xFFFFDDB6),
-    primaryFixedDim = Color(0xFFFFB870),
-    onPrimaryFixed = Color(0xFF321300),
-    onPrimaryFixedVariant = Color(0xFF743400),
-    secondaryFixed = Color(0xFFE8E2C0),
-    secondaryFixedDim = Color(0xFFCCC6A4),
-    onSecondaryFixed = Color(0xFF1C1B05),
-    onSecondaryFixedVariant = Color(0xFF494729),
-    tertiaryFixed = Color(0xFF9CF1F6),
-    tertiaryFixedDim = Color(0xFF80D4DA),
-    onTertiaryFixed = Color(0xFF002022),
-    onTertiaryFixedVariant = Color(0xFF004F53),
-    // Paper has no scrim of its own; the surface tones give the sheet its depth instead.
-    surfaceBright = Color(0xFFFFFBF5),
-    surfaceDim = Color(0xFFE4DACB),
+    inverseSurface = Color(0xFF292D25),
+    inverseOnSurface = Color(0xFFF1F4EC),
+    inversePrimary = Color(0xFF4B7739),
+    primaryFixed = Color(0xFFDDFBC8),
+    primaryFixedDim = Color(0xFFB9F29B),
+    onPrimaryFixed = Color(0xFF19320F),
+    onPrimaryFixedVariant = Color(0xFF355B26),
+    secondaryFixed = Color(0xFFE0EAD6),
+    secondaryFixedDim = Color(0xFFC4D2B8),
+    onSecondaryFixed = Color(0xFF182112),
+    onSecondaryFixedVariant = Color(0xFF394832),
+    tertiaryFixed = Color(0xFFC0F2E9),
+    tertiaryFixedDim = Color(0xFFA4D8D0),
+    onTertiaryFixed = Color(0xFF00201D),
+    onTertiaryFixedVariant = Color(0xFF164E49),
+    surfaceBright = Color(0xFFFCFDF9),
+    surfaceDim = Color(0xFFD9E0D2),
     scrim = Color(0xFF000000),
 )
 
 private val DarkScheme = darkColorScheme(
-    primary = Color(0xFFFFB870),
-    onPrimary = Color(0xFF522300),
-    primaryContainer = Color(0xFF743400),
-    onPrimaryContainer = Color(0xFFFFDCBE),
-    secondary = Color(0xFFCCC6A4),
-    onSecondary = Color(0xFF323117),
-    secondaryContainer = Color(0xFF494729),
-    onSecondaryContainer = Color(0xFFE8E2C0),
-    tertiary = Color(0xFF80D4DA),
-    onTertiary = Color(0xFF00373A),
-    tertiaryContainer = Color(0xFF004F53),
-    onTertiaryContainer = Color(0xFF9CF1F6),
-    background = Color(0xFF14120E),
-    onBackground = Color(0xFFE9E1D5),
-    surface = Color(0xFF14120E),
-    onSurface = Color(0xFFE9E1D5),
-    surfaceVariant = Color(0xFF4E4536),
-    onSurfaceVariant = Color(0xFFD2C4B0),
-    surfaceTint = Color(0xFFFFB870),
-    surfaceContainerLowest = Color(0xFF0F0D09),
-    surfaceContainerLow = Color(0xFF1C1913),
-    surfaceContainer = Color(0xFF211E17),
-    surfaceContainerHigh = Color(0xFF2B271F),
-    surfaceContainerHighest = Color(0xFF373229),
-    outline = Color(0xFF9B8F7E),
-    outlineVariant = Color(0xFF4E4536),
+    primary = Color(0xFFA1F373),
+    onPrimary = Color(0xFF0A0A14),
+    primaryContainer = Color(0xFF355B26),
+    onPrimaryContainer = Color(0xFFDDFBC8),
+    secondary = Color(0xFFB9C8AD),
+    onSecondary = Color(0xFF24301E),
+    secondaryContainer = Color(0xFF354430),
+    onSecondaryContainer = Color(0xFFDCE9D2),
+    tertiary = Color(0xFF88D9D0),
+    onTertiary = Color(0xFF003732),
+    tertiaryContainer = Color(0xFF15534D),
+    onTertiaryContainer = Color(0xFFB8F2E9),
+    background = Color(0xFF0A0A14),
+    onBackground = Color(0xFFF0F2F4),
+    surface = Color(0xFF0A0A14),
+    onSurface = Color(0xFFF0F2F4),
+    surfaceVariant = Color(0xFF343642),
+    onSurfaceVariant = Color(0xFFC1C3CC),
+    surfaceTint = Color(0xFFA1F373),
+    surfaceContainerLowest = Color(0xFF07070F),
+    surfaceContainerLow = Color(0xFF10111A),
+    surfaceContainer = Color(0xFF151621),
+    surfaceContainerHigh = Color(0xFF1E202C),
+    surfaceContainerHighest = Color(0xFF282A37),
+    outline = Color(0xFF898B96),
+    outlineVariant = Color(0xFF373945),
     error = Color(0xFFFFB4AB),
     onError = Color(0xFF690005),
     errorContainer = Color(0xFF93000A),
     onErrorContainer = Color(0xFFFFDAD6),
-    inverseSurface = Color(0xFFE9E1D5),
-    inverseOnSurface = Color(0xFF332F28),
-    inversePrimary = Color(0xFF9B4B00),
-    primaryFixed = Color(0xFFFFDDB6),
-    primaryFixedDim = Color(0xFFFFB870),
-    onPrimaryFixed = Color(0xFF321300),
-    onPrimaryFixedVariant = Color(0xFF743400),
-    secondaryFixed = Color(0xFFE8E2C0),
-    secondaryFixedDim = Color(0xFFCCC6A4),
-    onSecondaryFixed = Color(0xFF1C1B05),
-    onSecondaryFixedVariant = Color(0xFF494729),
-    tertiaryFixed = Color(0xFF9CF1F6),
-    tertiaryFixedDim = Color(0xFF80D4DA),
-    onTertiaryFixed = Color(0xFF002022),
-    onTertiaryFixedVariant = Color(0xFF004F53),
-    surfaceBright = Color(0xFF3A352B),
-    surfaceDim = Color(0xFF14120E),
+    inverseSurface = Color(0xFFE8EBE4),
+    inverseOnSurface = Color(0xFF20231D),
+    inversePrimary = Color(0xFF4A7537),
+    primaryFixed = Color(0xFFDDFBC8),
+    primaryFixedDim = Color(0xFFB9F29B),
+    onPrimaryFixed = Color(0xFF19320F),
+    onPrimaryFixedVariant = Color(0xFF355B26),
+    secondaryFixed = Color(0xFFE0EAD6),
+    secondaryFixedDim = Color(0xFFC4D2B8),
+    onSecondaryFixed = Color(0xFF182112),
+    onSecondaryFixedVariant = Color(0xFF394832),
+    tertiaryFixed = Color(0xFFC0F2E9),
+    tertiaryFixedDim = Color(0xFFA4D8D0),
+    onTertiaryFixed = Color(0xFF00201D),
+    onTertiaryFixedVariant = Color(0xFF164E49),
+    surfaceBright = Color(0xFF333542),
+    surfaceDim = Color(0xFF0A0A14),
     scrim = Color(0xFF000000),
 )
 
@@ -164,28 +159,27 @@ data class HeroColors(
 )
 
 private val LightHero = HeroColors(
-    container = Color(0xFF101419),
-    content = Color(0xFFFBF6EC),
-    muted = Color(0xFFADB6C4),
-    accent = Color(0xFFFFC24B),
-    accentAlt = Color(0xFF63D8CB),
-    accentSoft = Color(0xFFFFE2A6),
+    container = Color(0xFF0A0A14),
+    content = Color(0xFFF4F5F6),
+    muted = Color(0xFFB4B8C3),
+    accent = Color(0xFFA1F373),
+    accentAlt = Color(0xFF63D9CD),
+    accentSoft = Color(0xFFDDFBC8),
 )
 
 private val DarkHero = HeroColors(
-    container = Color(0xFF1A1E25),
-    content = Color(0xFFFBF6EC),
-    muted = Color(0xFFA7B0BD),
-    accent = Color(0xFFFFC24B),
-    accentAlt = Color(0xFF6FE0D2),
-    accentSoft = Color(0xFFFFE7B4),
+    container = Color(0xFF0A0A14),
+    content = Color(0xFFF4F5F6),
+    muted = Color(0xFFB4B8C3),
+    accent = Color(0xFFA1F373),
+    accentAlt = Color(0xFF63D9CD),
+    accentSoft = Color(0xFFC7F5A9),
 )
 
 val LocalHeroColors = staticCompositionLocalOf { LightHero }
 
 /**
- * The same palette the app uses, including wallpaper-based dynamic colors on Android 12+,
- * exposed so the home-screen widget can match the app exactly.
+ * The same palette the app uses, with wallpaper colors available to explicit callers that opt in.
  */
 fun appColorScheme(context: Context, dark: Boolean): ColorScheme {
     val supportsDynamic = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
@@ -222,21 +216,18 @@ data class ShadeColors(
 /**
  * The app's own colours, for the surfaces Android draws outside Compose.
  *
- * Deliberately the fixed marigold-on-ink set rather than the wallpaper's: the live update borrowed
- * the phone's dynamic primary, and on this driver's phone that was a magenta belonging to no screen
- * of ours — a pink bar under an amber app, with a red tile beside it. The shade now looks like the
- * app, on every phone, and follows only light and dark.
+ * The fixed lime-on-ink set keeps the live update, widget and app on one palette on every phone.
  */
 fun shadeColors(context: Context): ShadeColors {
     val night = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
         Configuration.UI_MODE_NIGHT_YES
     val scheme = if (night) DarkScheme else LightScheme
+    val hero = if (night) DarkHero else LightHero
     return ShadeColors(
-        accent = scheme.primary.toArgb(),
+        accent = hero.accent.toArgb(),
         track = scheme.surfaceVariant.toArgb(),
-        // Both are the same warm family as the accent: burnt marigold into pale gold in the light
-        // scheme, and the reverse in the dark one.
-        accentSoft = scheme.primaryContainer.toArgb(),
+        // Match the hero's light gradient end instead of using a dark-mode container highlight.
+        accentSoft = hero.accentSoft.toArgb(),
         accentDeep = scheme.onPrimaryContainer.toArgb(),
     )
 }
@@ -259,7 +250,7 @@ fun darkThemeFor(mode: ThemeMode): Boolean = resolveDark(mode, isSystemInDarkThe
 @Composable
 fun NightlyBudgetTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    dynamicColor: Boolean = true,
+    dynamicColor: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current

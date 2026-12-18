@@ -159,7 +159,7 @@ fun Modifier.pressScale(source: MutableInteractionSource): Modifier {
 }
 
 /**
- * Expressive section rule: a marigold dot, a bold section name, and the count in a tonal pill.
+ * Expressive section rule: a lime marker, a bold section name, and the count in a tonal pill.
  */
 @Composable
 fun SectionHeader(text: String, modifier: Modifier = Modifier, trailing: String? = null) {
@@ -536,7 +536,7 @@ fun SecureBudgetField(
 /**
  * A folding section of a form. The forms in this app are long — a night has earnings, tips, spending,
  * miles and hours — so each group folds shut behind a header that still says what is inside it: the
- * marigold title, a one-line summary of the values in it, and a chevron that turns as it opens.
+ * lime title, a one-line summary of the values in it, and a chevron that turns as it opens.
  *
  * A section holding a problem opens itself: a folded field with an error in it would leave Save
  * disabled with nothing on screen to fix, so [error] both colours the title and unfolds the group.

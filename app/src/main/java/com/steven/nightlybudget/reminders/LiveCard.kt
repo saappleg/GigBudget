@@ -21,8 +21,8 @@ import kotlin.math.sin
  * Android 16's progress style is the only part of a promoted card the app gets to paint: a bar split
  * into coloured segments, so the split is where the money is rather than a percentage with no
  * meaning. The card used to draw it in two flat colours, which is why it read as a progress widget
- * from any other app. The covered part is now a graded fill — deep marigold at the left of the
- * night's earnings, pale gold at the right — and the picture beside the headline is a lit dial: a
+ * from any other app. The covered part is now a graded neon-lime fill, and the picture beside the
+ * headline is a lit dial: a
  * glow under the arc, a sweep gradient across it and a bright head where it stops.
  *
  * Everything here is the app's own palette applied to the number the shade has always printed —
@@ -30,7 +30,14 @@ import kotlin.math.sin
  */
 object LiveCard {
     /** The ink the hero and the widget are painted on, so the card looks like the app on any phone. */
-    private const val INK = 0xFF101419.toInt()
+    private const val INK = 0xFF0A0A14.toInt()
+
+    private val ReferencePalette = ShadeColors(
+        accent = 0xFFA1F373.toInt(),
+        track = 0xFF343642.toInt(),
+        accentSoft = 0xFFDDFBC8.toInt(),
+        accentDeep = 0xFF355B26.toInt(),
+    )
 
     /** 64dp at 3x: the size the shade asks a large icon for. */
     const val ICON_PX = 192
@@ -94,11 +101,15 @@ object LiveCard {
      * share of the night the accounts already cover.
      *
      * A promoted live update will not carry a custom layout, so the large icon is the only image it
-     * can show beside the words. It is drawn as a lit gauge rather than a flat stroke: a warm glow
-     * behind the arc, a marigold-to-pale-gradient across the arc itself, and a bright head where the
+     * can show beside the words. It is drawn as a lit gauge rather than a flat stroke: a lime glow
+     * behind the arc, a lime-to-pale gradient across the arc itself, and a bright head where the
      * night has got to. At 0% it is still a dial rather than an empty space.
      */
-    fun icon(coveredPercent: Int?, sizePx: Int = ICON_PX): Bitmap {
+    fun icon(
+        coveredPercent: Int?,
+        sizePx: Int = ICON_PX,
+        colours: ShadeColors = ReferencePalette,
+    ): Bitmap {
         val tile = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(tile)
         val inset = sizePx * 0.02f
@@ -131,7 +142,7 @@ object LiveCard {
         )
         val sweep = 360f * progress
 
-        // 1. The glow: a warm wash under the arc, so the fill looks lit rather than painted on.
+        // 1. The glow: a lime wash under the arc, so the fill looks lit rather than painted on.
         canvas.drawArc(
             bounds,
             -90f,
@@ -141,7 +152,7 @@ object LiveCard {
                 style = Paint.Style.STROKE
                 strokeWidth = stroke * 2.3f
                 strokeCap = Paint.Cap.ROUND
-                color = withAlpha(0xFFFFC24B.toInt(), 110)
+                color = withAlpha(colours.accent, 110)
             },
         )
 
@@ -153,7 +164,7 @@ object LiveCard {
             shader = SweepGradient(
                 centre,
                 centre,
-                intArrayOf(0xFFFFE2A6.toInt(), 0xFFFFC24B.toInt(), 0xFFFFE2A6.toInt()),
+                intArrayOf(colours.accentSoft, colours.accent, colours.accentSoft),
                 null,
             ).apply {
                 setLocalMatrix(Matrix().apply { postRotate(-90f, centre, centre) })
@@ -171,7 +182,7 @@ object LiveCard {
                 x,
                 y,
                 stroke * 0.62f,
-                Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFF3D0.toInt() },
+                Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFEFFFF1.toInt() },
             )
         }
         return tile

@@ -178,6 +178,8 @@ data class FareEntry(
     val platform: Account = Account.UBER,
     val cents: Long = 0L,
     val tipCents: Long = 0L,
+    /** True when this tip was handed over in cash rather than paid through the platform. */
+    val tipInCash: Boolean = false,
 ) {
     val time: LocalTime? get() = if (atMinute in 0..1439) LocalTime.of(atMinute / 60, atMinute % 60) else null
     val totalCents: Long get() = cents + tipCents

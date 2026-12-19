@@ -768,6 +768,7 @@ object BudgetStore {
                                 put("platform", fare.platform.name)
                                 put("cents", fare.cents)
                                 put("tipCents", fare.tipCents)
+                                put("tipInCash", fare.tipInCash)
                             })
                         }
                     })
@@ -947,6 +948,7 @@ object BudgetStore {
                     }.getOrDefault(Account.UBER),
                     cents = fare.optLong("cents", 0L).coerceAtLeast(0L),
                     tipCents = fare.optLong("tipCents", 0L).coerceAtLeast(0L),
+                    tipInCash = fare.optBoolean("tipInCash", false),
                 )
             }.filter { it.cents > 0L || it.tipCents > 0L }
         }

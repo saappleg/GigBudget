@@ -2729,7 +2729,7 @@ fun NightReceiptDialog(
                             label = (fare.time?.let { Dates.clockLabel(it) } ?: "No time") +
                                 " · ${fare.platform.label}" +
                                 (if (fare.tipCents > 0L) {
-                                    " (incl. ${Money.format(fare.tipCents)} tip)"
+                                    " (incl. ${Money.format(fare.tipCents)} ${if (fare.tipInCash) "cash tip" else "tip"})"
                                 } else {
                                     ""
                                 }),

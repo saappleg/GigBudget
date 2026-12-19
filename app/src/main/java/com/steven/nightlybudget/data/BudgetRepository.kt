@@ -1436,6 +1436,7 @@ class BudgetRepository internal constructor(private val context: Context) {
         night: LocalDate? = null,
         /** Minutes after midnight the fare was earned, or -1 when the time is not recorded. */
         atMinute: Int = -1,
+        tipInCash: Boolean = false,
     ) {
         if (cents <= 0L && tipCents <= 0L) return
         // Before the cut-off hour a fare still belongs to the night that started yesterday, unless
@@ -1448,12 +1449,13 @@ class BudgetRepository internal constructor(private val context: Context) {
             platform = platform,
             cents = cents,
             tipCents = tipCents,
+            tipInCash = tipInCash,
         )
         val label = buildString {
             if (cents > 0L) append("${Money.format(cents)} fare")
             if (tipCents > 0L) {
                 if (isNotEmpty()) append(" + ")
-                append("${Money.format(tipCents)} tip")
+                append("${Money.format(tipCents)} ${if (tipInCash) "cash " else ""}tip")
             }
         }
         update("${platform.label} · $label") { state ->
@@ -1464,6 +1466,7 @@ class BudgetRepository internal constructor(private val context: Context) {
                 id = UUID.randomUUID().toString(),
                 tipCents = tipCents,
                 fare = fare,
+                tipInCash = tipInCash,
             )
             val shifts = QuickLog.apply(
                 state.shifts,
@@ -1473,6 +1476,7 @@ class BudgetRepository internal constructor(private val context: Context) {
                 addition.id,
                 tipCents,
                 fare,
+                tipInCash = tipInCash,
             )
             if (shifts == state.shifts) return@update state
             val previous = state.shifts.firstOrNull { it.date == date }

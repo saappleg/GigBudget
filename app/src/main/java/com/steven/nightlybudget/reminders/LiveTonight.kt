@@ -19,6 +19,7 @@ import com.steven.nightlybudget.data.ShadeStamp
 import com.steven.nightlybudget.domain.Account
 import com.steven.nightlybudget.domain.AppState
 import com.steven.nightlybudget.domain.Dates
+import com.steven.nightlybudget.domain.EarningsSources
 import com.steven.nightlybudget.domain.ShiftClock
 import com.steven.nightlybudget.domain.Tonight
 import com.steven.nightlybudget.ui.theme.shadeColors
@@ -70,7 +71,9 @@ object LiveTonight {
             onBreak = state.activeBreakStartedAt != null,
             now = nowMillis,
         )
-        // One number, worked out once: the three lines, the chip figure and the bar all quote it.
+        // Source proportions come from this night's saved shift entries, never current balances.
+        val earningsSources = EarningsSources.forNight(state.shifts, Dates.key(number.date))
+        // One number, worked out once: the three lines and the chip figure all quote it.
         val shade = ShadeText.of(number)
         // The stamp is this post's own time, not the last one's: it is written before the builder
         // reads it so the notification cannot describe the figure that was on screen before.
@@ -177,7 +180,7 @@ object LiveTonight {
         // not marked on it: that bar measures money, and a second scale on it read as a glitch.
         if (Build.VERSION.SDK_INT >= 36) {
             runCatching {
-                builder.setStyle(LiveCard.style(number, colours))
+                builder.setStyle(LiveCard.style(number, colours, earningsSources))
             }.onFailure { AppLog.record(context, "live card", it) }
         } else {
             // A phone that cannot draw the segmented bar still gets the whole line: with no style

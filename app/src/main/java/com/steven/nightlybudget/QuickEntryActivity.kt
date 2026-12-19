@@ -74,8 +74,8 @@ class QuickEntryActivity : ComponentActivity() {
                     tipOnly = tipOnly,
                     initialPlatform = tapped,
                     onDismiss = { finish() },
-                    onSubmit = { account, fareCents, tipCents ->
-                        log(account, fareCents, tipCents)
+                    onSubmit = { account, fareCents, tipCents, tipInCash ->
+                        log(account, fareCents, tipCents, tipInCash)
                         finish()
                     },
                     onOpenPad = { account ->
@@ -101,10 +101,10 @@ class QuickEntryActivity : ComponentActivity() {
      * toast that repeats tonight's total so the driver sees the night adding up without opening
      * anything.
      */
-    private fun log(account: Account, fareCents: Long, tipCents: Long) {
+    private fun log(account: Account, fareCents: Long, tipCents: Long, tipInCash: Boolean) {
         runCatching {
             val repository = BudgetRepository.get(this)
-            repository.quickLog(account, fareCents, tipCents)
+            repository.quickLog(account, fareCents, tipCents, tipInCash = tipInCash)
             val state = repository.state.value
             val today = Dates.key(Dates.nightDateAt(state.settings))
             val tonight = state.shifts.filter { it.date == today }
@@ -112,8 +112,10 @@ class QuickEntryActivity : ComponentActivity() {
                 append(account.label)
                 if (fareCents > 0L) append(" +${Money.format(fareCents)}")
                 if (tipCents > 0L) {
-                    if (fareCents > 0L) append(" · tip ${Money.format(tipCents)}")
-                    else append(" tip +${Money.format(tipCents)}")
+                    val tipLabel = if (tipInCash) "cash tip" else "tip"
+                    if (fareCents > 0L) append(" · $tipLabel ${Money.format(tipCents)}")
+                    else append(" $tipLabel +${Money.format(tipCents)}")
+                    if (tipInCash) append(" · Cash balance")
                 }
                 append(" · tonight ${Money.format(tonight.sumOf { it.earningsCents })}")
             }
@@ -139,11 +141,12 @@ private fun QuickEntryDialog(
     tipOnly: Boolean,
     initialPlatform: Account,
     onDismiss: () -> Unit,
-    onSubmit: (Account, Long, Long) -> Unit,
+    onSubmit: (Account, Long, Long, Boolean) -> Unit,
     onOpenPad: (Account) -> Unit,
 ) {
     var platform by remember { mutableStateOf(initialPlatform) }
     var text by remember { mutableStateOf("") }
+    var tipInCash by remember { mutableStateOf(false) }
     // The amounts already typed on this platform, newest first: the fastest entry is the one that
     // needs no keyboard at all.
     val picks = remember(state, platform, tipOnly) {
@@ -172,7 +175,7 @@ private fun QuickEntryDialog(
                     )
                 }
                 Text(
-                    "Which app",
+                    if (tipOnly) "Which platform was the tip for?" else "Which app",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -184,6 +187,13 @@ private fun QuickEntryDialog(
                             label = { Text(candidate.label) },
                         )
                     }
+                }
+                if (tipOnly) {
+                    FilterChip(
+                        selected = tipInCash,
+                        onClick = { tipInCash = !tipInCash },
+                        label = { Text("Paid in cash") },
+                    )
                 }
                 if (picks.isNotEmpty()) {
                     Text(
@@ -199,6 +209,7 @@ private fun QuickEntryDialog(
                                         platform,
                                         if (tipOnly) 0L else cents,
                                         if (tipOnly) cents else 0L,
+                                        tipOnly && tipInCash,
                                     )
                                 },
                                 label = { Text(Money.format(cents)) },
@@ -225,7 +236,11 @@ private fun QuickEntryDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Text(
-                    "Goes into tonight's total and your ${platform.label} balance.",
+                    if (tipOnly && tipInCash) {
+                        "Recorded as a ${platform.label} tip and added to your Cash balance."
+                    } else {
+                        "Goes into tonight's total and your ${platform.label} balance."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -237,10 +252,10 @@ private fun QuickEntryDialog(
                 onClick = {
                     if (tipOnly) {
                         val cents = tipCents ?: return@TextButton
-                        onSubmit(platform, 0L, cents)
+                        onSubmit(platform, 0L, cents, tipInCash)
                     } else {
                         val parsed = entry ?: return@TextButton
-                        onSubmit(platform, parsed.fareCents, parsed.tipCents)
+                        onSubmit(platform, parsed.fareCents, parsed.tipCents, false)
                     }
                 },
             ) { Text(if (tipOnly) "Add tip" else "Log it") }

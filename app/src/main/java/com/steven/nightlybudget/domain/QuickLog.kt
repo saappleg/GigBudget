@@ -64,16 +64,23 @@ object QuickLog {
         id: String,
         tipCents: Long = 0L,
         fare: FareEntry? = null,
+        tipInCash: Boolean = false,
     ): Shift {
-        val base = Shift(id = id, date = date, fares = listOfNotNull(fare))
+        val platformTipCents = if (tipInCash) 0L else tipCents
+        val base = Shift(
+            id = id,
+            date = date,
+            fares = listOfNotNull(fare),
+            cashTipsCents = if (tipInCash) tipCents else 0L,
+        )
         // Cash and bank are not earning platforms; a fare can only belong to a gig app.
         if (!platform.gig) return base
         return when (platform) {
-            Account.UBER -> base.copy(uberCents = cents, uberTipsCents = tipCents)
-            Account.LYFT -> base.copy(lyftCents = cents, lyftTipsCents = tipCents)
+            Account.UBER -> base.copy(uberCents = cents, uberTipsCents = platformTipCents)
+            Account.LYFT -> base.copy(lyftCents = cents, lyftTipsCents = platformTipCents)
             else -> base.copy(
                 gigCents = if (cents > 0L) mapOf(platform to cents) else emptyMap(),
-                gigTipsCents = if (tipCents > 0L) mapOf(platform to tipCents) else emptyMap(),
+                gigTipsCents = if (platformTipCents > 0L) mapOf(platform to platformTipCents) else emptyMap(),
             )
         }
     }
@@ -91,24 +98,29 @@ object QuickLog {
         newId: String,
         tipCents: Long = 0L,
         fare: FareEntry? = null,
+        tipInCash: Boolean = false,
     ): List<Shift> {
         if (cents <= 0L && tipCents <= 0L) return shifts
         if (!platform.gig) return shifts
 
         val tonight = shifts.firstOrNull { it.date == date }
-            ?: return (shifts + shiftFor(date, platform, cents, newId, tipCents, fare))
+            ?: return (shifts + shiftFor(date, platform, cents, newId, tipCents, fare, tipInCash))
                 .sortedByDescending { it.date }
 
         val fares = if (fare != null) tonight.fares + fare else tonight.fares
+        val platformTipCents = if (tipInCash) 0L else tipCents
+        val cashTipCents = if (tipInCash) tipCents else 0L
         val merged = when (platform) {
             Account.UBER -> tonight.copy(
                 uberCents = tonight.uberCents + cents,
-                uberTipsCents = tonight.uberTipsCents + tipCents,
+                uberTipsCents = tonight.uberTipsCents + platformTipCents,
+                cashTipsCents = tonight.cashTipsCents + cashTipCents,
                 fares = fares,
             )
             Account.LYFT -> tonight.copy(
                 lyftCents = tonight.lyftCents + cents,
-                lyftTipsCents = tonight.lyftTipsCents + tipCents,
+                lyftTipsCents = tonight.lyftTipsCents + platformTipCents,
+                cashTipsCents = tonight.cashTipsCents + cashTipCents,
                 fares = fares,
             )
             else -> tonight.copy(
@@ -117,12 +129,13 @@ object QuickLog {
                 } else {
                     tonight.gigCents
                 },
-                gigTipsCents = if (tipCents > 0L) {
+                gigTipsCents = if (platformTipCents > 0L) {
                     tonight.gigTipsCents +
-                        (platform to (tonight.gigTipsCents[platform] ?: 0L) + tipCents)
+                        (platform to (tonight.gigTipsCents[platform] ?: 0L) + platformTipCents)
                 } else {
                     tonight.gigTipsCents
                 },
+                cashTipsCents = tonight.cashTipsCents + cashTipCents,
                 fares = fares,
             )
         }

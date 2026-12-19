@@ -95,7 +95,7 @@
                 android:textSize="11sp" />
         </LinearLayout>
 
-        <!-- The same dial the hero draws: clockwise from twelve, in the accent's gradient. -->
+        <!-- The same dial as the Tonight tracker, segmented by the earning sources. -->
         <ImageView
             android:id="@+id/widget_ring"
             android:layout_width="36dp"
@@ -112,16 +112,13 @@
         android:layout_weight="1"
         android:orientation="vertical" />
 
-    <!-- The coverage track: filled pale lime into neon lime, from the left. -->
-    <ProgressBar
+    <!-- Source-colored coverage bar. The bitmap comes from the same shift entries as the ring. -->
+    <ImageView
         android:id="@+id/widget_track"
-        style="?android:attr/progressBarStyleHorizontal"
         android:layout_width="match_parent"
         android:layout_height="5dp"
-        android:indeterminate="false"
-        android:max="100"
-        android:progress="0"
-        android:progressDrawable="@drawable/widget_track" />
+        android:contentDescription=""
+        android:scaleType="fitXY" />
 
     <LinearLayout
         android:id="@+id/widget_gap_track"

@@ -71,6 +71,7 @@ import com.steven.nightlybudget.domain.BudgetItem
 import com.steven.nightlybudget.domain.Nudges
 import com.steven.nightlybudget.domain.Coach
 import com.steven.nightlybudget.domain.Dates
+import com.steven.nightlybudget.domain.EarningsSources
 import com.steven.nightlybudget.domain.FundedShare
 import com.steven.nightlybudget.domain.ItemPressure
 import com.steven.nightlybudget.domain.Money
@@ -500,6 +501,8 @@ fun TonightScreen(
                     Coach.observedPerHour(state, today).second
                 }
                 PaceCard(
+                    state = state,
+                    nightDate = tonight.date,
                     pace = if (worked > 0L) {
                         Pace.fromClock(
                             targetCents = tonight.targetCents,
@@ -1128,12 +1131,18 @@ private fun CoverageTrack(share: Float, hero: HeroColors, modifier: Modifier = M
 
 @Composable
 private fun PaceCard(
+    state: AppState,
+    nightDate: LocalDate,
     pace: NightPace,
     startHour: Int,
     startMinuteOfDay: Int,
     loggedCents: Long,
     timeToTarget: TimeToTargetReading?,
 ) {
+    val earningSources = remember(state.shifts, nightDate) {
+        EarningsSources.forNight(state.shifts, Dates.key(nightDate))
+    }
+    val sourceSegments = sourceGaugeSegments(earningSources)
     PanelCard(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Text(
@@ -1147,7 +1156,13 @@ private fun PaceCard(
                 StatTile("Still to earn", Money.format(pace.remainingCents), Modifier.weight(1f))
             }
             Spacer(Modifier.height(12.dp))
-            GaugeBar(pace.progress, label = "Tonight's pace")
+            SourceGaugeBar(
+                progress = pace.progress,
+                sources = sourceSegments,
+                label = "Tonight's progress by earning source",
+            )
+            Spacer(Modifier.height(6.dp))
+            SourceGaugeLegend(sourceSegments)
             Spacer(Modifier.height(8.dp))
             val finishedShort = pace.stage == PaceStage.AFTER && pace.remainingCents > 0L
             Text(

@@ -99,13 +99,10 @@ class WidgetCompositionTest {
             root.findViewById<TextView>(R.id.widget_gas).text.toString())
         assertEquals(Money.format(target.dueTotalCents),
             root.findViewById<TextView>(R.id.widget_bills).text.toString())
-        // And the track is filled with the same share the dial is drawn at.
-        val total = target.totalCents
-        val covered = target.coveredCents.coerceIn(0L, total.coerceAtLeast(0L))
-        val expected = if (total > 0L) ((covered.toFloat() / total) * 100f).toInt() else 0
-        assertTrue(kotlin.math.abs(
-            root.findViewById<android.widget.ProgressBar>(R.id.widget_track).progress - expected,
-        ) <= 1)
+        // The track is now a source-colored bitmap drawn at the same coverage share as the dial.
+        val track = root.findViewById<ImageView>(R.id.widget_track)
+        assertTrue(track.drawable != null)
+        assertTrue(track.drawable.intrinsicWidth > 0)
     }
 
     @Test

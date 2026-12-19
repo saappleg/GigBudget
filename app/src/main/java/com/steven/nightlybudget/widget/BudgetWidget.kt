@@ -20,10 +20,14 @@ import com.steven.nightlybudget.MainActivity
 import com.steven.nightlybudget.R
 import com.steven.nightlybudget.data.BudgetStore
 import com.steven.nightlybudget.data.WidgetLog
+import com.steven.nightlybudget.domain.Account
 import com.steven.nightlybudget.domain.Dates
+import com.steven.nightlybudget.domain.EarningsSource
+import com.steven.nightlybudget.domain.EarningsSources
 import com.steven.nightlybudget.domain.Money
 import com.steven.nightlybudget.domain.TargetEngine
 import com.steven.nightlybudget.domain.TargetResult
+import com.steven.nightlybudget.ui.theme.PlatformColors
 import java.time.LocalDate
 import kotlin.math.roundToInt
 
@@ -40,6 +44,7 @@ internal fun widgetViews(
     widthDp: Int = 280,
     heightDp: Int = 180,
     timerRunning: Boolean = false,
+    earningsSources: List<EarningsSource> = emptyList(),
 ): RemoteViews {
     val total = target.totalCents
     val covered = target.coveredCents.coerceIn(0L, total.coerceAtLeast(0L))
@@ -83,12 +88,25 @@ internal fun widgetViews(
         // A larger dial is drawn larger rather than upscaled: the bitmap follows the view it fills.
         setImageViewBitmap(
             R.id.widget_ring,
-            coverageRing(progress, (ringDp * 3f).roundToInt().coerceAtLeast(120)),
+            coverageRing(
+                progress,
+                (ringDp * 3f).roundToInt().coerceAtLeast(120),
+                earningsSources,
+            ),
         )
         // The hero's frosted strip, with the same two halves of the target on it.
         setTextViewText(R.id.widget_gas, Money.format(target.allowanceCents))
         setTextViewText(R.id.widget_bills, Money.format(target.dueTotalCents))
-        setProgressBar(R.id.widget_track, 100, (progress * 100f).roundToInt(), false)
+        val density = context.resources.displayMetrics.density
+        setImageViewBitmap(
+            R.id.widget_track,
+            coverageBar(
+                progress,
+                (widthDp * density).roundToInt().coerceAtLeast(120),
+                (trackDp * density).roundToInt().coerceAtLeast(6),
+                earningsSources,
+            ),
+        )
         // Narrow placements give the amount priority instead of clipping it behind the dial, and a
         // two-row placement drops the track and then the strip rather than squeezing them to slivers.
         setViewVisibility(R.id.widget_ring, if (widthDp < 240) View.GONE else View.VISIBLE)
@@ -164,7 +182,11 @@ internal fun widgetViews(
     }
 }
 
-internal fun coverageRing(progress: Float, sizePx: Int = 168): Bitmap {
+internal fun coverageRing(
+    progress: Float,
+    sizePx: Int = 168,
+    earningsSources: List<EarningsSource> = emptyList(),
+): Bitmap {
     val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
     val stroke = sizePx * 0.11f
@@ -180,31 +202,144 @@ internal fun coverageRing(progress: Float, sizePx: Int = 168): Bitmap {
     val share = progress.coerceIn(0f, 1f)
     val sweep = 360f * share
     if (sweep > 1f) {
-        // The same three passes the hero's dial makes: a soft glow under the arc, the arc in a
-        // lime sweep gradient, and the head left rounded. A single flat colour here was the one
-        // place the widget did not match the card it mirrors.
-        paint.color = HERO_ACCENT_GLOW
-        paint.strokeWidth = stroke * 2.4f
-        canvas.drawArc(oval, -90f, sweep, false, paint)
-        paint.strokeWidth = stroke
-        // The gradient is drawn as short arcs rather than with a shader: a widget's picture is a
-        // bitmap handed to another app's process, and at 38dp the steps are invisible while the
-        // colours stay exactly the hero's lime shades.
-        val steps = 36
-        paint.strokeCap = Paint.Cap.BUTT
-        for (step in 0 until steps) {
-            val from = -90f + sweep * step / steps
-            // One degree of overlap, so consecutive arcs cannot leave a hairline between them.
-            val to = -90f + sweep * (step + 1) / steps + if (step == steps - 1) 0f else 1.2f
-            val middle = (step + 0.5f) / steps
-            val mix = if (middle <= 0.5f) middle * 2f else (1f - middle) * 2f
-            paint.color = blend(HERO_ACCENT_SOFT, HERO_ACCENT, mix)
-            canvas.drawArc(oval, from, to - from, false, paint)
+        val sources = earningsSources.filter { it.cents > 0L }
+        if (sources.isEmpty()) {
+            // Older/manual data keeps the familiar accent gradient when it has no source detail.
+            paint.color = HERO_ACCENT_GLOW
+            paint.strokeWidth = stroke * 2.4f
+            canvas.drawArc(oval, -90f, sweep, false, paint)
+            paint.strokeWidth = stroke
+            val steps = 36
+            paint.strokeCap = Paint.Cap.BUTT
+            for (step in 0 until steps) {
+                val from = -90f + sweep * step / steps
+                val to = -90f + sweep * (step + 1) / steps + if (step == steps - 1) 0f else 1.2f
+                val middle = (step + 0.5f) / steps
+                val mix = if (middle <= 0.5f) middle * 2f else (1f - middle) * 2f
+                paint.color = blend(HERO_ACCENT_SOFT, HERO_ACCENT, mix)
+                canvas.drawArc(oval, from, to - from, false, paint)
+            }
+            paint.strokeCap = Paint.Cap.ROUND
+        } else {
+            val total = sources.sumOf { it.cents }
+            var start = -90f
+            sources.forEachIndexed { index, source ->
+                val segmentSweep = if (index == sources.lastIndex) {
+                    (-90f + sweep - start).coerceAtLeast(0f)
+                } else {
+                    sweep * (source.cents.toDouble() / total.toDouble()).toFloat()
+                }
+                if (segmentSweep > 0f) {
+                    val color = sourceColor(source)
+                    val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        style = Paint.Style.STROKE
+                        strokeWidth = stroke * 2.2f
+                        strokeCap = Paint.Cap.ROUND
+                        this.color = withAlpha(color, 56)
+                    }
+                    canvas.drawArc(oval, start, segmentSweep, false, glow)
+                    paint.strokeWidth = stroke
+                    paint.strokeCap = Paint.Cap.ROUND
+                    paint.color = color
+                    canvas.drawArc(
+                        oval,
+                        start,
+                        segmentSweep + if (index < sources.lastIndex) 0.8f else 0f,
+                        false,
+                        paint,
+                    )
+                }
+                start += segmentSweep
+            }
         }
-        paint.strokeCap = Paint.Cap.ROUND
     }
     return bitmap
 }
+
+/** A small horizontal twin of the ring, made as a bitmap so every earning source gets its own color. */
+internal fun coverageBar(
+    progress: Float,
+    widthPx: Int,
+    heightPx: Int,
+    earningsSources: List<EarningsSource> = emptyList(),
+): Bitmap {
+    val width = widthPx.coerceAtLeast(1)
+    val height = heightPx.coerceAtLeast(1)
+    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    val radius = height / 2f
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    paint.color = RING_TRACK
+    canvas.drawRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat()), radius, radius, paint)
+
+    val fillWidth = width * progress.coerceIn(0f, 1f)
+    if (fillWidth <= 0f) return bitmap
+    val sources = earningsSources.filter { it.cents > 0L }
+    val total = sources.sumOf { it.cents }
+    if (total > 0L) {
+        var left = 0f
+        var firstColor: Int? = null
+        var lastColor: Int? = null
+        sources.forEachIndexed { index, source ->
+            val segmentWidth = if (index == sources.lastIndex) {
+                (fillWidth - left).coerceAtLeast(0f)
+            } else {
+                fillWidth * (source.cents.toDouble() / total.toDouble()).toFloat()
+            }
+            if (segmentWidth > 0f) {
+                val color = sourceColor(source)
+                if (firstColor == null) firstColor = color
+                lastColor = color
+                paint.color = color
+                canvas.drawRect(left, 0f, left + segmentWidth, height.toFloat(), paint)
+            }
+            left += segmentWidth
+        }
+        if (fillWidth >= height) {
+            firstColor?.let { canvas.drawCircle(radius, radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = it }) }
+            lastColor?.let { canvas.drawCircle(fillWidth - radius, radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = it }) }
+        } else {
+            paint.color = firstColor ?: HERO_ACCENT
+            canvas.drawRoundRect(RectF(0f, 0f, fillWidth, height.toFloat()), radius, radius, paint)
+        }
+    } else {
+        val steps = 36
+        for (step in 0 until steps) {
+            val from = fillWidth * step / steps
+            val to = fillWidth * (step + 1) / steps
+            val mix = (step + 0.5f) / steps
+            paint.color = blend(HERO_ACCENT_SOFT, HERO_ACCENT, mix)
+            canvas.drawRect(from, 0f, to + if (step == steps - 1) 0f else 0.6f, height.toFloat(), paint)
+        }
+        if (fillWidth >= height) {
+            canvas.drawCircle(radius, radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = HERO_ACCENT_SOFT })
+            canvas.drawCircle(fillWidth - radius, radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = HERO_ACCENT })
+        } else {
+            paint.color = HERO_ACCENT
+            canvas.drawRoundRect(RectF(0f, 0f, fillWidth, height.toFloat()), radius, radius, paint)
+        }
+    }
+    return bitmap
+}
+
+private fun sourceColor(source: EarningsSource): Int = when (source.account) {
+    Account.UBER -> PlatformColors.UBER_BLUE.toInt()
+    Account.LYFT -> PlatformColors.LYFT_PINK.toInt()
+    Account.DOORDASH -> 0xFFFF5A3DL.toInt()
+    Account.SPARK -> 0xFF2AA9E0L.toInt()
+    Account.FLEX -> 0xFFFF9900L.toInt()
+    Account.CASH -> HERO_ACCENT
+    Account.BANK -> 0xFF9AA3ADL.toInt()
+    null -> HERO_ACCENT_SOFT
+}
+
+private fun withAlpha(color: Int, alpha: Int): Int =
+    android.graphics.Color.argb(
+        alpha.coerceIn(0, 255),
+        android.graphics.Color.red(color),
+        android.graphics.Color.green(color),
+        android.graphics.Color.blue(color),
+    )
 
 /** Blends two ARGB colours; [mix] 0 is [from], 1 is [to]. */
 private fun blend(from: Int, to: Int, mix: Float): Int {
@@ -274,6 +409,9 @@ class BudgetWidgetReceiver : AppWidgetProvider() {
                             width,
                             height,
                             timerRunning = state.activeShiftStartedAt != null,
+                            earningsSources = target.nextShift?.let { night ->
+                                EarningsSources.forNight(state.shifts, Dates.key(night.date))
+                            }.orEmpty(),
                         ),
                     )
                 }

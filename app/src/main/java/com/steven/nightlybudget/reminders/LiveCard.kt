@@ -8,7 +8,10 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.SweepGradient
 import androidx.core.app.NotificationCompat
+import com.steven.nightlybudget.domain.Account
+import com.steven.nightlybudget.domain.EarningsSource
 import com.steven.nightlybudget.domain.TonightNumber
+import com.steven.nightlybudget.ui.theme.PlatformColors
 import com.steven.nightlybudget.ui.theme.ShadeColors
 import com.steven.nightlybudget.widget.coverageRing
 import kotlin.math.cos
@@ -18,11 +21,10 @@ import kotlin.math.sin
 /**
  * What the live update looks like, beyond its lines of type.
  *
- * Android 16's progress style is the only part of a promoted card the app gets to paint: a bar split
- * into coloured segments, so the split is where the money is rather than a percentage with no
- * meaning. The card used to draw it in two flat colours, which is why it read as a progress widget
- * from any other app. The covered part is now a graded neon-lime fill, and the picture beside the
- * headline is a lit dial: a
+ * Android 16's progress style is the only part of a promoted card the app gets to paint. The
+ * covered fill is split by earnings recorded for the current night, not by the balances those
+ * earnings later moved through. Uber and Lyft keep their own brand colors across transfers. The
+ * picture beside the headline is a lit dial: a
  * glow under the arc, a sweep gradient across it and a bright head where it stops.
  *
  * Everything here is the app's own palette applied to the number the shade has always printed —
@@ -53,42 +55,94 @@ object LiveCard {
      * in the surface tone. The lengths always add up to 100, so the bar cannot disagree with the
      * figure beside it.
      */
-    fun segments(coveredPercent: Int, colours: ShadeColors): List<Pair<Int, Int>> {
+    fun segments(
+        coveredPercent: Int,
+        colours: ShadeColors,
+        earningsSources: List<EarningsSource> = emptyList(),
+    ): List<Pair<Int, Int>> {
         val covered = coveredPercent.coerceIn(0, 100)
         val rest = 100 - covered
         val out = mutableListOf<Pair<Int, Int>>()
+        val sources = earningsSources.filter { it.cents > 0L }
+
         if (covered > 0) {
-            val base = covered / STEPS
-            var extra = covered % STEPS
-            for (step in 0 until STEPS) {
-                val length = base + if (extra > 0) {
-                    extra -= 1
-                    1
-                } else {
-                    0
+            val sourceTotal = sources.sumOf { it.cents }
+            if (sourceTotal > 0L) {
+                val widths = allocateWidths(covered, sources)
+                sources.forEachIndexed { index, source ->
+                    val width = widths[index]
+                    if (width > 0) out += width to sourceColor(source, colours)
                 }
-                if (length <= 0) continue
-                val mix = if (STEPS == 1) 0f else step / (STEPS - 1f)
-                out += length to blend(colours.accent, colours.accentSoft, mix)
+            } else {
+                // Old/manual nights without source detail retain the app's familiar accent gradient.
+                val base = covered / STEPS
+                var extra = covered % STEPS
+                for (step in 0 until STEPS) {
+                    val length = base + if (extra > 0) {
+                        extra -= 1
+                        1
+                    } else {
+                        0
+                    }
+                    if (length <= 0) continue
+                    val mix = if (STEPS == 1) 0f else step / (STEPS - 1f)
+                    out += length to blend(colours.accent, colours.accentSoft, mix)
+                }
             }
         }
         if (rest > 0) out += rest to colours.track
-        // A night with nothing due still draws the whole bar as track rather than nothing at all.
         if (out.isEmpty()) out += 100 to colours.track
         return out
     }
+
+    private fun allocateWidths(totalWidth: Int, sources: List<EarningsSource>): List<Int> {
+        val sourceTotal = sources.sumOf { it.cents }
+        if (sourceTotal <= 0L) return List(sources.size) { 0 }
+
+        val exact = sources.map { source ->
+            totalWidth.toDouble() * source.cents.toDouble() / sourceTotal.toDouble()
+        }
+        val widths = exact.map { it.toInt() }.toMutableList()
+        var remaining = totalWidth - widths.sum()
+        val order = exact.indices.sortedByDescending { index ->
+            exact[index] - widths[index]
+        }
+        var index = 0
+        while (remaining > 0 && order.isNotEmpty()) {
+            widths[order[index % order.size]] += 1
+            remaining -= 1
+            index += 1
+        }
+        return widths
+    }
+
+    private fun sourceColor(source: EarningsSource, colours: ShadeColors): Int =
+        when (source.account) {
+            Account.UBER -> PlatformColors.UBER_BLUE.toInt()
+            Account.LYFT -> PlatformColors.LYFT_PINK.toInt()
+            Account.DOORDASH -> 0xFFFF5A3DL.toInt()
+            Account.SPARK -> 0xFF2AA9E0L.toInt()
+            Account.FLEX -> 0xFFFF9900L.toInt()
+            Account.CASH -> colours.accent
+            Account.BANK -> colours.accentDeep
+            null -> colours.accentSoft
+        }
 
     /**
      * The bar itself: the covered share of the night, in graded steps. Styled by progress, so the
      * segments are what the card draws — without that flag the system paints the whole bar in the
      * notification colour and every colour chosen here is thrown away.
      */
-    fun style(number: TonightNumber, colours: ShadeColors): NotificationCompat.ProgressStyle {
+    fun style(
+        number: TonightNumber,
+        colours: ShadeColors,
+        earningsSources: List<EarningsSource> = emptyList(),
+    ): NotificationCompat.ProgressStyle {
         val covered = number.coveredPercent ?: 0
         val style = NotificationCompat.ProgressStyle()
             .setStyledByProgress(true)
             .setProgress(covered)
-        segments(covered, colours).forEach { (length, colour) ->
+        segments(covered, colours, earningsSources).forEach { (length, colour) ->
             style.addProgressSegment(
                 NotificationCompat.ProgressStyle.Segment(length).setColor(colour),
             )

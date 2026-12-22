@@ -312,7 +312,7 @@ internal fun coverageBar(
             }
             if (segmentWidth > 0f) {
                 val color = sourceColor(source)
-                if (firstColor == null) firstColor = color
+                firstColor = firstColor ?: color
                 lastColor = color
                 paint.color = color
                 canvas.drawRect(left, 0f, left + segmentWidth, height.toFloat(), paint)

@@ -6,6 +6,7 @@ human label shown in **Money → bottom of the screen**.
 
 | versionName | versionCode | What changed |
 | --- | --- | --- |
+| 11.66 | 135 | **The signature collapsing header returns.** The large Gig Budget title and next-shift subtitle shrink into the compact app bar as you scroll, with page-specific titles on other tabs. The responsive widget, contrast and dedicated navigation space from 11.65 stay intact. |
 | 11.65 | 134 | **Drive-focused polish.** Dark foreground roles in light mode, the original lime-on-ink hero, compact page-specific headers, dedicated navigation space, clearer plan labels, optional shift fields folded without dropping saved values, and widget funding date follows Tonight's covered-night handoff. Widgets resize from a compact two-action layout to a full breakdown using actual host dimensions. |
 | 11.64 | 133 | **The home-screen widget follows the source colors.** Its circular gauge and horizontal progress track now use the same source-colored split as Tonight, including Uber blue (#276EF1) and Lyft pink (#FF00BF), based on earnings recorded for the target night. |
 | 11.63 | 132 | **Source colors stay with the earnings.** The Tonight tracker and Android 16 live notification split covered progress by the earnings recorded for that night. Uber is brand blue (#276EF1) and Lyft is brand pink (#FF00BF); cash-paid tips remain assigned to the selected platform's source. Moving money between balances does not change the color split, and the existing balance-based target calculation stays intact. |

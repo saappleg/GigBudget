@@ -58,7 +58,6 @@ import com.steven.nightlybudget.domain.ShiftSchedule
 import com.steven.nightlybudget.domain.TargetResult
 import com.steven.nightlybudget.domain.Tonight
 import com.steven.nightlybudget.domain.TonightNumber
-import com.steven.nightlybudget.ui.theme.LocalHeroColors
 import kotlinx.coroutines.delay
 import java.time.LocalDate
 import java.time.LocalTime
@@ -232,7 +231,6 @@ private fun FigureBlock(
     onEndShift: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val hero = LocalHeroColors.current
     var choosingShift by remember { mutableStateOf(false) }
     val taps = rememberTaps()
     Column(modifier = modifier) {
@@ -254,7 +252,7 @@ private fun FigureBlock(
         Spacer(Modifier.height(6.dp))
         MoneyFigure(
             cents = night.remainingCents,
-            color = hero.accent,
+            color = MaterialTheme.colorScheme.primary,
             dollarsStyle = MaterialTheme.typography.displayLarge,
             centsStyle = MaterialTheme.typography.headlineMedium,
         )

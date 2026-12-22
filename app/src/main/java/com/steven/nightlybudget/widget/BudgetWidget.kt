@@ -27,6 +27,8 @@ import com.steven.nightlybudget.domain.EarningsSources
 import com.steven.nightlybudget.domain.Money
 import com.steven.nightlybudget.domain.TargetEngine
 import com.steven.nightlybudget.domain.TargetResult
+import com.steven.nightlybudget.domain.AppState
+import com.steven.nightlybudget.domain.Tonight
 import com.steven.nightlybudget.ui.theme.PlatformColors
 import java.time.LocalDate
 import kotlin.math.roundToInt
@@ -36,6 +38,22 @@ private val HERO_ACCENT = android.graphics.Color.parseColor("#A1F373")
 private val HERO_ACCENT_SOFT = android.graphics.Color.parseColor("#DDFBC8")
 private val HERO_ACCENT_GLOW = android.graphics.Color.parseColor("#47A1F373")
 private val RING_TRACK = android.graphics.Color.parseColor("#42F0F2F4")
+
+/** Widget uses the same dated funding display as Tonight, including a covered-night handoff. */
+internal fun widgetDisplayTarget(state: AppState, nowMillis: Long): TargetResult {
+    val date = Dates.nightDateAt(state.settings, nowMillis)
+    val actualNow = java.time.Instant.ofEpochMilli(nowMillis)
+        .atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
+    val current = TargetEngine.compute(state, date, actualNow.toLocalTime(), actualNow)
+    val display = Tonight.display(state, date, now = nowMillis, calculatedTarget = current)
+    return current.copy(
+        nextShift = display.plan,
+        dueTotalCents = display.plan?.dueCents ?: 0L,
+        allowanceCents = display.plan?.allowanceCents ?: 0L,
+        totalCents = display.targetCents,
+        coveredCents = display.coveredCents,
+    )
+}
 
 /** The same RemoteViews sent to the launcher, also inflated by our host-rendering tests. */
 internal fun widgetViews(
@@ -386,14 +404,7 @@ class BudgetWidgetReceiver : AppWidgetProvider() {
                 // tonight while the app still shows the one that is running.
                 val state = BudgetStore.load(context)
                 val nowMillis = System.currentTimeMillis()
-                val actualNow = java.time.Instant.ofEpochMilli(nowMillis)
-                    .atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
-                val target = TargetEngine.compute(
-                    state,
-                    Dates.nightDateAt(state.settings, nowMillis),
-                    actualNow.toLocalTime(),
-                    actualNow,
-                )
+                val target = widgetDisplayTarget(state, nowMillis)
                 ids.forEach { id ->
                     val options = manager.getAppWidgetOptions(id)
                     val width = options

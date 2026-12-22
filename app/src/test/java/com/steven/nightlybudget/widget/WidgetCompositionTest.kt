@@ -51,6 +51,29 @@ class WidgetCompositionTest {
     }
 
     @Test
+    fun theWidgetAdvancesWithTonightAfterCoverage() {
+        val date = LocalDate.of(2026, 3, 2)
+        val now = date.atTime(18, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val state = com.steven.nightlybudget.domain.AppState(
+            balances = mapOf(com.steven.nightlybudget.domain.Account.UBER to 15_000L),
+            settings = com.steven.nightlybudget.domain.Settings(
+                drivingDays = setOf(java.time.DayOfWeek.MONDAY),
+                gasAllowanceCents = 10_000L,
+                foodAllowanceCents = 0L,
+            ),
+        )
+        val target = widgetDisplayTarget(state, now)
+        val number = com.steven.nightlybudget.domain.Tonight.display(state, date, now = now)
+        assertEquals(date.plusDays(7), target.nextShift?.date)
+        assertEquals(number.targetDate, target.nextShift?.date)
+        assertEquals(10_000L, target.totalCents)
+        assertEquals(5_000L, target.coveredCents)
+        val context = RuntimeEnvironment.getApplication()
+        val root = widgetViews(context, target).apply(context, FrameLayout(context))
+        assertEquals("$50.00", root.findViewById<TextView>(R.id.widget_amount).text.toString())
+    }
+
+    @Test
     fun theWidgetInflatesTheSameWayTheLauncherDoes() {
         val (root, target) = render(widthDp = 280)
         val amount = root.findViewById<TextView>(R.id.widget_amount)

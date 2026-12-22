@@ -28,9 +28,11 @@ import com.steven.nightlybudget.domain.ThemeMode
  * identifies the target, primary actions and progress. Dynamic wallpaper colors remain available
  * to explicit callers, while the app uses this stable palette so its screens, widget and shade agree.
  */
-private val LightScheme = lightColorScheme(
-    primary = Color(0xFFA1F373),
-    onPrimary = Color(0xFF0A0A14),
+// Neon lime stays on the instrument panel and dark surfaces. The foreground role on
+// light surfaces must be dark enough for text, icons, focus rings and controls.
+internal val LightScheme = lightColorScheme(
+    primary = Color(0xFF355B26),
+    onPrimary = Color(0xFFFFFFFF),
     primaryContainer = Color(0xFFDDFBC8),
     onPrimaryContainer = Color(0xFF19320F),
     secondary = Color(0xFF506347),

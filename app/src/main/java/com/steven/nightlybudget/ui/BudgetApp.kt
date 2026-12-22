@@ -31,7 +31,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ShortNavigationBar
@@ -57,6 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -291,7 +292,8 @@ fun BudgetApp(
         return
     }
 
-    // Compact, fixed chrome keeps the useful content above the navigation dock.
+    // Restore the signature expressive title; the actual content viewport still clears both bars.
+    val appBar = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val motion = MaterialTheme.motionScheme
     // A tab tap is a placement, not a press: the system's segment tick confirms it without a
     // second sound, and nothing buzzes when the tap lands on the tab already showing.
@@ -313,33 +315,34 @@ fun BudgetApp(
         // edge above cards that stop halfway across.
         val sideMargin = if (maxWidth > 680.dp) (maxWidth - 680.dp) / 2 else 0.dp
         Scaffold(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().nestedScroll(appBar.nestedScrollConnection),
         containerColor = Color.Transparent,
         // Everything below is inset-aware on its own: the app bar owns the status bar and the
         // navigation bar owns the gesture area. Nothing else may apply those insets again.
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(hostState = snackbar) },
         topBar = {
-            TopAppBar(
-                modifier = Modifier.padding(horizontal = sideMargin),
+            LargeFlexibleTopAppBar(
+                modifier = Modifier
+                    .background(MaterialTheme.colorScheme.background)
+                    .padding(horizontal = sideMargin),
                 title = {
-                    Column {
+                    Text(
+                        text = if (tab == Tab.TONIGHT) "Gig Budget" else tab.label,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                subtitle = if (tab == Tab.TONIGHT) {
+                    {
                         Text(
-                            text = if (tab == Tab.TONIGHT) "Gig Budget" else tab.label,
-                            style = MaterialTheme.typography.titleLarge,
+                            text = nextShiftLine,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        if (tab == Tab.TONIGHT) {
-                            Text(
-                                text = nextShiftLine,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
                     }
+                } else {
+                    null
                 },
                 actions = {
                     FilledTonalIconButton(onClick = { tab = Tab.SETTINGS }) {
@@ -370,7 +373,9 @@ fun BudgetApp(
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
                     titleContentColor = MaterialTheme.colorScheme.onBackground,
+                    scrolledContainerColor = MaterialTheme.colorScheme.background,
                 ),
+                scrollBehavior = appBar,
             )
         },
         bottomBar = {

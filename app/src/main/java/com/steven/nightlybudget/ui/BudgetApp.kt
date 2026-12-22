@@ -31,7 +31,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LargeFlexibleTopAppBar
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ShortNavigationBar
@@ -46,21 +46,17 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -73,8 +69,6 @@ import com.steven.nightlybudget.domain.Dates
 import com.steven.nightlybudget.domain.Money
 import com.steven.nightlybudget.domain.TargetEngine
 import com.steven.nightlybudget.reminders.TargetBoundaryAlarm
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -297,20 +291,11 @@ fun BudgetApp(
         return
     }
 
-    // A large title collapses into the bar as the night's list scrolls, the signature Expressive
-    // app bar. Every screen's list is nested under this Scaffold, so they all drive it.
-    val appBar = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    // One motion scheme for the app's own transitions too: the theme already gives components the
-    // expressive curves, and the bar, the tab change and the screen push should not use a
-    // different spring than the control that opened them.
+    // Compact, fixed chrome keeps the useful content above the navigation dock.
     val motion = MaterialTheme.motionScheme
     // A tab tap is a placement, not a press: the system's segment tick confirms it without a
     // second sound, and nothing buzzes when the tap lands on the tab already showing.
     val taps = rememberTaps()
-    // One backdrop for the two glass planes. The page is the source; the bars are siblings
-    // that sample it, which is what keeps the blur from sampling itself.
-    val hazeState = rememberHazeState()
-    val glass = glassChromeAvailable
     val nextShiftLine = if (target.nextShift == null) {
         "No night planned"
     } else {
@@ -328,32 +313,33 @@ fun BudgetApp(
         // edge above cards that stop halfway across.
         val sideMargin = if (maxWidth > 680.dp) (maxWidth - 680.dp) / 2 else 0.dp
         Scaffold(
-        modifier = Modifier.fillMaxSize().nestedScroll(appBar.nestedScrollConnection),
+        modifier = Modifier.fillMaxSize(),
         containerColor = Color.Transparent,
         // Everything below is inset-aware on its own: the app bar owns the status bar and the
         // navigation bar owns the gesture area. Nothing else may apply those insets again.
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(hostState = snackbar) },
         topBar = {
-            // The platform's large flexible app bar: the title and the next-shift line are its
-            // own title and subtitle slots, so the subtitle collapses and expands on the bar's
-            // curve instead of a hand-animated second line.
-            LargeFlexibleTopAppBar(
-                modifier = Modifier.padding(horizontal = sideMargin).chromeGlass(hazeState),
+            TopAppBar(
+                modifier = Modifier.padding(horizontal = sideMargin),
                 title = {
-                    // ai-design-check-ignore-next-line sentence-case -- the product name is Gig Budget
-                    Text(
-                        text = "Gig Budget",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                subtitle = {
-                    Text(
-                        text = nextShiftLine,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Column {
+                        Text(
+                            text = if (tab == Tab.TONIGHT) "Gig Budget" else tab.label,
+                            style = MaterialTheme.typography.titleLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (tab == Tab.TONIGHT) {
+                            Text(
+                                text = nextShiftLine,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 },
                 actions = {
                     FilledTonalIconButton(onClick = { tab = Tab.SETTINGS }) {
@@ -382,57 +368,26 @@ fun BudgetApp(
                 },
                 windowInsets = appInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
                 colors = TopAppBarDefaults.topAppBarColors(
-                    // Unfilled at rest, glass once the page slides under it: a tinted band sitting
-                    // over nothing reads as a mistake, which is why the placement rule wants the
-                    // bar transparent until it is actually covering content.
-                    containerColor = Color.Transparent,
-                    scrolledContainerColor = if (glass) {
-                        glassChromeTint()
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainer
-                    },
+                    containerColor = MaterialTheme.colorScheme.background,
                     titleContentColor = MaterialTheme.colorScheme.onBackground,
                 ),
-                scrollBehavior = appBar,
             )
         },
         bottomBar = {
-            // Expressive navigation floats as a tonal capsule instead of sitting flush on the
-            // screen edge, and the short bar puts the selected icon over its label.
+            // Retain the rounded dock, but make it a distinct, opaque control area.
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.background)
                     .windowInsetsPadding(
                         appInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
                     )
                     .padding(horizontal = 16.dp + sideMargin, vertical = 8.dp),
             ) {
-                val capsule = MaterialTheme.shapes.extraLarge
                 Surface(
-                    shape = capsule,
-                    // The dock is the second and last glass plane: the Surface itself stays
-                    // transparent so the blurred page can come through, and `chromePane` lays the
-                    // tint, sheen and hairline over that blur. Where the platform cannot blur, the
-                    // same pane is simply opaque.
-                    color = if (glass) {
-                        Color.Transparent
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHigh
-                    },
-                    tonalElevation = if (glass) 0.dp else 3.dp,
-                    // A shadow under a translucent pane reads as a grey smear on the page rather
-                    // than depth: the hairline is what separates glass from what it covers.
-                    shadowElevation = if (glass) 0.dp else 8.dp,
-                    modifier = Modifier
-                        .clip(capsule)
-                        .chromeGlass(hazeState)
-                        .then(
-                            if (glass) {
-                                Modifier.chromePane(capsule, glassChromeTint(0.72f))
-                            } else {
-                                Modifier
-                            },
-                        ),
+                    shape = MaterialTheme.shapes.extraLarge,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    tonalElevation = 1.dp,
                 ) {
                     ShortNavigationBar(
                         containerColor = Color.Transparent,
@@ -457,30 +412,13 @@ fun BudgetApp(
             }
         },
     ) { innerPadding ->
-        // The bar collapses as the page scrolls, so its measured height changes every frame.
-        // Feeding that into the lists' content padding would shift the page up and down while it
-        // moves; the expanded height is recorded once and used from then on.
-        val expandedTop = remember { mutableStateOf(innerPadding.calculateTopPadding()) }
-        SideEffect {
-            if (innerPadding.calculateTopPadding() > expandedTop.value) {
-                expandedTop.value = innerPadding.calculateTopPadding()
-            }
-        }
-        val chromePadding = PaddingValues(
-            top = expandedTop.value,
-            bottom = innerPadding.calculateBottomPadding(),
-        )
+        // Give all screens the same actual content viewport, not the space underneath
+        // either bar. The screen-local list and floating quick log now clear the dock.
+        val chromePadding = PaddingValues()
         Box(
-            // No layout padding: the page runs edge to edge under both glass bars, and each
-            // screen turns `chromePadding` into its own content padding so items clear the chrome
-            // while everything in between scrolls beneath the blur.
-            modifier = Modifier.fillMaxSize().hazeSource(hazeState),
+            modifier = Modifier.fillMaxSize().padding(innerPadding),
             contentAlignment = Alignment.TopCenter,
         ) {
-            // The page's own field is part of what the bars sample, not something behind them. The
-            // source used to start below this wash, so a dock sitting over empty paper blurred
-            // nothing at all and read as a flat tint; with the wash inside the source, the glass
-            // has the page's real colour underneath it even when no card is in view.
             Box(
                 modifier = Modifier.fillMaxSize().background(
                     Brush.verticalGradient(

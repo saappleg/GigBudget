@@ -389,33 +389,7 @@ fun ShiftDialog(
                         label = "Shift date",
                         date = date,
                         onDateSelected = { date = it },
-                        supporting = "A shift that started before midnight belongs to that night.",
-                    )
-                }
-                val started = start
-                if (splitCloseOut) {
-                    val endedAt = state.lastShiftEndedAtMillis.takeIf { it > 0L }
-                        ?.let { java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()) }
-                    Text(
-                        "Started ${started?.let(Dates::clockLabel) ?: "not recorded"}" +
-                            (endedAt?.let { " · stopped ${Dates.short(it.toLocalDate())} ${Dates.clockLabel(it.toLocalTime())}" } ?: ""),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                } else {
-                    FieldButton(
-                        label = "Started",
-                        value = started?.let { Dates.clockLabel(it) } ?: "Not recorded",
-                        onClick = { startPicker = true },
-                        onClear = if (started != null) ({ start = null }) else null,
-                    )
-                }
-                if (started != null && hours != null && hours > 0) {
-                    Text(
-                        "Runs about ${Dates.clockLabel(started)} to " +
-                            "${Dates.clockLabel(started.plusMinutes(hours.toLong()))}.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
+                        supporting = "Use the date the shift began.",
                     )
                 }
                 FormSection(
@@ -424,7 +398,13 @@ fun ShiftDialog(
                     note = "Each app's pay, then its tips. Leave an app at zero if it paid nothing.",
                     error = earnedError,
                 ) {
-                    platforms.chunked(2).forEach { pair ->
+                    val everyday = remember(platforms) { platforms.filter { account ->
+                        account == Account.UBER || account == Account.LYFT ||
+                            earningsDrafts[account].orEmpty().isNotBlank() ||
+                            (tips[account] ?: 0L) != 0L
+                    }.ifEmpty { platforms.take(2) } }
+                    val additional = platforms.filterNot { it in everyday }
+                    everyday.chunked(2).forEach { pair ->
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             pair.forEach { account ->
                                 DraftMoneyField(
@@ -435,6 +415,28 @@ fun ShiftDialog(
                                 )
                             }
                             if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                    if (additional.isNotEmpty()) {
+                        FormSection(
+                            title = "Other gig apps",
+                            summary = additional.joinToString { it.label },
+                            initiallyExpanded = false,
+                            error = quickDraftIncomplete || additional.any { earnings[it] == null },
+                        ) {
+                            additional.chunked(2).forEach { pair ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    pair.forEach { account ->
+                                        DraftMoneyField(
+                                            "${account.label} earnings",
+                                            earningsDrafts[account].orEmpty(),
+                                            { value -> earningsDrafts = earningsDrafts + (account to value) },
+                                            Modifier.weight(1f),
+                                        )
+                                    }
+                                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                }
+                            }
                         }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -463,39 +465,47 @@ fun ShiftDialog(
                             }
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        DraftMoneyField(
-                            label = "Cash tips",
-                            value = cashTipText,
-                            onValueChange = { cashTipText = it },
-                            modifier = Modifier.weight(1f),
-                        )
+                    FormSection(
+                        title = "Cash tips and adjustments",
+                        summary = if ((cashTip ?: 0L) == 0L && (adjustment ?: 0L) == 0L) "None" else
+                            "Cash tips ${Money.format(cashTip ?: 0L)} · correction ${Money.format(adjustment ?: 0L)}",
+                        initiallyExpanded = (cashTip ?: 0L) != 0L || (adjustment ?: 0L) != 0L,
+                        error = cashTip == null || adjustment == null || adjustmentTooBig,
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            DraftMoneyField(
+                                label = "Cash tips",
+                                value = cashTipText,
+                                onValueChange = { cashTipText = it },
+                                modifier = Modifier.weight(1f),
+                            )
+                            BudgetField(
+                                value = adjustmentText,
+                                onValueChange = { adjustmentText = it },
+                                label = { Text("Adjustment (+/-)") },
+                                singleLine = true,
+                                isError = adjustment == null || adjustmentTooBig,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                supportingText = {
+                                    Text(
+                                        when {
+                                            adjustmentTooBig ->
+                                                "More than the bank holds (${Money.format(available(Account.BANK))})."
+                                            else -> "A platform correction. Type -12.50 to take money back."
+                                        },
+                                    )
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                         BudgetField(
-                            value = adjustmentText,
-                            onValueChange = { adjustmentText = it },
-                            label = { Text("Adjustment (+/-)") },
+                            value = adjustmentNote,
+                            onValueChange = { adjustmentNote = it },
+                            label = { Text("What the adjustment was for") },
                             singleLine = true,
-                            isError = adjustment == null || adjustmentTooBig,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            supportingText = {
-                                Text(
-                                    when {
-                                        adjustmentTooBig ->
-                                            "More than the bank holds (${Money.format(available(Account.BANK))})."
-                                        else -> "A platform correction. Type -12.50 to take money back."
-                                    },
-                                )
-                            },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
-                    BudgetField(
-                        value = adjustmentNote,
-                        onValueChange = { adjustmentNote = it },
-                        label = { Text("What the adjustment was for") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
                 }
                 FormSection(
                     title = "What you spent",
@@ -677,10 +687,36 @@ fun ShiftDialog(
                 }
                 FormSection(
                     title = "How long it ran",
-                    summary = ranSummary,
+                    summary = (start?.let { Dates.clockLabel(it) } ?: "Start not recorded") + " · " + ranSummary,
                     initiallyExpanded = false,
                     error = ranError,
                 ) {
+                    val started = start
+                    if (splitCloseOut) {
+                        val endedAt = state.lastShiftEndedAtMillis.takeIf { it > 0L }
+                            ?.let { java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()) }
+                        Text(
+                            "Started ${started?.let(Dates::clockLabel) ?: "not recorded"}" +
+                                (endedAt?.let { " · stopped ${Dates.short(it.toLocalDate())} ${Dates.clockLabel(it.toLocalTime())}" } ?: ""),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        FieldButton(
+                            label = "Started",
+                            value = started?.let { Dates.clockLabel(it) } ?: "Not recorded",
+                            onClick = { startPicker = true },
+                            onClear = if (started != null) ({ start = null }) else null,
+                        )
+                    }
+                    if (started != null && hours != null && hours > 0) {
+                        Text(
+                            "Runs about ${Dates.clockLabel(started)} to " +
+                                "${Dates.clockLabel(started.plusMinutes(hours.toLong()))}.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                     BudgetField(
                         value = hoursText,
                         onValueChange = { hoursText = it },

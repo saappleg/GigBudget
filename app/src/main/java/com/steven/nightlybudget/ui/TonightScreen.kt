@@ -1097,7 +1097,7 @@ private fun TargetHero(
             TextButton(
                 onClick = onOpenPlan,
                 contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
-            ) { Text("See the seven-night plan") }
+            ) { Text("See the seven-night plan", color = hero.accent) }
         }
     }
 }

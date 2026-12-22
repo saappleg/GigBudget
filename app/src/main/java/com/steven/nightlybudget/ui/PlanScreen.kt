@@ -53,6 +53,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.steven.nightlybudget.domain.AppState
 import com.steven.nightlybudget.domain.Dates
@@ -499,6 +500,8 @@ private fun DayRow(
         !plan.isNight -> "Rest day"
         plan.totalCents > 0L && plan.shortfallCents == 0L -> "Covered"
         plan.totalCents == 0L -> "No target"
+        plan.dueCents + plan.goalCents == 0L -> "Gas & food"
+        plan.allowanceCents == 0L -> "Bills and goals"
         else -> "Bills and gas & food"
     }
     Column(Modifier.fillMaxWidth()) {
@@ -556,7 +559,13 @@ private fun DayRow(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(onClick = { expanded = !expanded }) {
+            TextButton(
+                onClick = { expanded = !expanded },
+                modifier = Modifier.semantics {
+                    contentDescription = if (expanded) "Hide details for $label" else "Details for $label"
+                    stateDescription = if (expanded) "Expanded" else "Collapsed"
+                },
+            ) {
                 Text(if (expanded) "Hide details" else "Details")
             }
             Spacer(Modifier.weight(1f))

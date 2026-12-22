@@ -148,6 +148,47 @@ class WidgetCompositionTest {
         assertEquals(View.VISIBLE, wide.findViewById<ImageView>(R.id.widget_ring).visibility)
     }
 
+    @Test
+    fun aTwoCellPlacementKeepsAmountAndTwoActionsVisible() {
+        val context = RuntimeEnvironment.getApplication()
+        val target = TargetEngine.compute(BudgetStore.load(context), LocalDate.now())
+        val root = widgetViews(context, target, 140, 120).apply(context, FrameLayout(context))
+        assertEquals(View.GONE, root.findViewById<View>(R.id.widget_log).visibility)
+        assertEquals(View.GONE, root.findViewById<View>(R.id.widget_ring).visibility)
+        assertEquals(View.GONE, root.findViewById<View>(R.id.widget_stats).visibility)
+        assertEquals(View.VISIBLE, root.findViewById<View>(R.id.widget_fare).visibility)
+        assertEquals(View.VISIBLE, root.findViewById<View>(R.id.widget_timer).visibility)
+        val density = context.resources.displayMetrics.density
+        root.measure(
+            View.MeasureSpec.makeMeasureSpec((140 * density).toInt(), View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec((120 * density).toInt(), View.MeasureSpec.EXACTLY),
+        )
+        root.layout(0, 0, root.measuredWidth, root.measuredHeight)
+        val actions = root.findViewById<View>(R.id.widget_actions)
+        assertTrue(actions.bottom <= root.height - root.paddingBottom)
+        assertTrue(root.findViewById<TextView>(R.id.widget_amount).text.isNotEmpty())
+    }
+
+    @Test
+    fun rotationUsesPairedDimensionsRatherThanBothMinimums() {
+        val options = android.os.Bundle().apply {
+            putInt(android.appwidget.AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 140)
+            putInt(android.appwidget.AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 340)
+            putInt(android.appwidget.AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 120)
+            putInt(android.appwidget.AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 220)
+        }
+        assertEquals(listOf(android.util.SizeF(140f, 220f), android.util.SizeF(340f, 120f)), widgetSizes(options))
+    }
+
+    @Test
+    fun modernHostProvidesExactResizeVariants() {
+        val sizes = arrayListOf(android.util.SizeF(140f, 120f), android.util.SizeF(300f, 180f))
+        val options = android.os.Bundle().apply {
+            putParcelableArrayList(android.appwidget.AppWidgetManager.OPTION_APPWIDGET_SIZES, sizes)
+        }
+        assertEquals(sizes, widgetSizes(options))
+    }
+
     private fun countLabelledTextViews(view: View): Int {
         var count = if (view is TextView && view.text.isNotEmpty()) 1 else 0
         if (view is android.view.ViewGroup) {

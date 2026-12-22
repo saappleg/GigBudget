@@ -13,6 +13,7 @@ import android.graphics.RectF
 import android.os.Build
 import android.os.Bundle
 import android.util.TypedValue
+import android.util.SizeF
 import android.util.Log
 import android.view.View
 import android.widget.RemoteViews
@@ -84,21 +85,24 @@ internal fun widgetViews(
         remaining <= 0L -> "covered by the money you already have"
         else -> "still to earn · ${Money.format(total)} target"
     }
-    // Every size on the card is worked out from the size the launcher reports, so a placement dragged
-    // taller grows the figure, the type, the dial and the track to fill the new height instead of
-    // leaving it in one empty band above the buttons. The height sets the size and the width caps it:
-    // the figure sits beside the dial and the strip is split in half, so only the card's width can
-    // say how far the type may grow before it clips. The caps are what the card's longest lines need
-    // at 250dp wide, and the floors are the 4x2 card's own sizes. At the 4x3 card (250x180dp) every
-    // one of these is exactly the size the layout used to hard-code: 26sp figure, 36dp dial, 5dp track.
+    // Measure against the launcher's actual available bounds, not a fixed grid assumption.
+    val compact = widthDp < 200 || heightDp < 145
+    val hasRing = widthDp >= 240 && heightDp >= 145
+    val hasStats = widthDp >= 250 && heightDp >= 175
+    val hasTrack = heightDp >= 145
+    val hasCaption = heightDp >= 150 && widthDp >= 200
     val widthScale = widthDp / 250f
-    val amountSp = minOf(heightDp * 0.145f, 37.5f * widthScale).coerceAtLeast(21f)
-    val smallSp = minOf(heightDp * 0.061f, 14.3f * widthScale).coerceAtLeast(11f)
-    val captionSp = minOf(heightDp * 0.061f, 12.6f * widthScale).coerceAtLeast(11f)
-    val statSp = minOf(heightDp * 0.072f, 16.2f * widthScale).coerceAtLeast(13f)
-    val statLabelSp = minOf(heightDp * 0.05f, 11.2f * widthScale).coerceAtLeast(9f)
-    val ringDp = minOf(heightDp * 0.2f, 48f * widthScale).coerceAtLeast(36f)
-    val trackDp = minOf(heightDp * 0.028f, 10f * widthScale).coerceAtLeast(5f)
+    val digits = Money.format(remaining).length.coerceAtLeast(5)
+    val reservedForRing = if (hasRing) 66f else 0f
+    val usableWidth = (widthDp - (if (compact) 16 else 30) - reservedForRing).coerceAtLeast(60f)
+    val amountSp = minOf(heightDp * 0.145f, 37.5f * widthScale, usableWidth / (digits * 0.61f))
+        .coerceAtLeast(12f)
+    val smallSp = minOf(heightDp * 0.061f, 14.3f * widthScale).coerceIn(10f, 15f)
+    val captionSp = minOf(heightDp * 0.061f, 12.6f * widthScale).coerceIn(10f, 14f)
+    val statSp = minOf(heightDp * 0.072f, 16.2f * widthScale).coerceIn(12f, 19f)
+    val statLabelSp = minOf(heightDp * 0.05f, 11.2f * widthScale).coerceIn(9f, 12f)
+    val ringDp = minOf(heightDp * 0.2f, 48f * widthScale).coerceIn(32f, 58f)
+    val trackDp = minOf(heightDp * 0.028f, 10f * widthScale).coerceIn(5f, 10f)
     return RemoteViews(context.packageName, R.layout.budget_widget_native).apply {
         setTextViewText(R.id.widget_night, night)
         setTextViewText(R.id.widget_amount, Money.format(remaining))
@@ -125,14 +129,16 @@ internal fun widgetViews(
                 earningsSources,
             ),
         )
-        // Narrow placements give the amount priority instead of clipping it behind the dial, and a
-        // two-row placement drops the track and then the strip rather than squeezing them to slivers.
-        setViewVisibility(R.id.widget_ring, if (widthDp < 240) View.GONE else View.VISIBLE)
-        setViewVisibility(R.id.widget_track, if (heightDp >= 130) View.VISIBLE else View.GONE)
-        setViewVisibility(R.id.widget_stats, if (heightDp >= 150) View.VISIBLE else View.GONE)
-        // At two rows there is only room for the night, the figure and the actions: dropping the
-        // caption keeps the buttons on the card instead of half off the bottom edge.
-        setViewVisibility(R.id.widget_caption, if (heightDp >= 135) View.VISIBLE else View.GONE)
+        val horizontalPadding = ((if (compact) 8 else 15) * density).roundToInt()
+        val verticalPadding = ((if (compact) 7 else 13) * density).roundToInt()
+        setViewPadding(R.id.widget_root, horizontalPadding, verticalPadding, horizontalPadding, verticalPadding)
+        setViewVisibility(R.id.widget_ring, if (hasRing) View.VISIBLE else View.GONE)
+        setViewVisibility(R.id.widget_track, if (hasTrack) View.VISIBLE else View.GONE)
+        setViewVisibility(R.id.widget_stats, if (hasStats) View.VISIBLE else View.GONE)
+        setViewVisibility(R.id.widget_caption, if (hasCaption) View.VISIBLE else View.GONE)
+        // A 2-cell width cannot fit three readable actions. Keep Fare and Timer and let the
+        // panel itself open the full app; restore Log automatically when resized wider.
+        setViewVisibility(R.id.widget_log, if (widthDp >= 200) View.VISIBLE else View.GONE)
         // The type is handed the sizes worked out above: everything on the card follows the height,
         // so a two-row placement shrinks the figure until the buttons fit and a tall placement grows
         // it until the card is filled.
@@ -184,11 +190,11 @@ internal fun widgetViews(
         ))
         // Three labels in one row: the full words on a wide placement, the short ones where the
         // ring takes the space. A clipped action is worse than an abbreviated one.
-        val compact = widthDp < 260
+        val shortActionLabel = widthDp < 260
         setTextViewText(
             R.id.widget_log,
             context.getString(
-                if (compact) R.string.widget_log_shift_short else R.string.widget_log_shift,
+                if (shortActionLabel) R.string.widget_log_shift_short else R.string.widget_log_shift,
             ),
         )
         setTextViewText(
@@ -370,6 +376,24 @@ private fun blend(from: Int, to: Int, mix: Float): Int {
     return android.graphics.Color.argb(channel(24), channel(16), channel(8), channel(0))
 }
 
+/** On Android 12+ the host supplies the real possible sizes; older hosts provide
+ * orientation-dependent min/max dimensions rather than one trustworthy current size. */
+internal fun widgetSizes(options: Bundle): List<SizeF> {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        @Suppress("DEPRECATION")
+        val reported = options.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)
+            .orEmpty().filter { it.width.isFinite() && it.height.isFinite() && it.width > 0f && it.height > 0f }
+            .distinct()
+        if (reported.isNotEmpty()) return reported.take(12)
+    }
+    fun dp(key: String, fallback: Int) = options.getInt(key, fallback).takeIf { it > 0 } ?: fallback
+    val minWidth = dp(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 280)
+    val minHeight = dp(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 180)
+    val maxWidth = dp(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, minWidth)
+    val maxHeight = dp(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, minHeight)
+    return listOf(SizeF(minWidth.toFloat(), maxHeight.toFloat()), SizeF(maxWidth.toFloat(), minHeight.toFloat())).distinct()
+}
+
 /** Updates placed widgets whenever the saved budget changes or the app opens. */
 object WidgetUpdater {
     fun request(context: Context) {
@@ -407,24 +431,26 @@ class BudgetWidgetReceiver : AppWidgetProvider() {
                 val target = widgetDisplayTarget(state, nowMillis)
                 ids.forEach { id ->
                     val options = manager.getAppWidgetOptions(id)
-                    val width = options
-                        .getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 280).let { if (it > 0) it else 280 }
-                    val height = options
-                        .getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 180).let { if (it > 0) it else 180 }
-                    WidgetLog.attempted(context, ring = width >= 240)
-                    manager.updateAppWidget(
-                        id,
-                        widgetViews(
-                            context,
-                            target,
-                            width,
-                            height,
-                            timerRunning = state.activeShiftStartedAt != null,
-                            earningsSources = target.nextShift?.let { night ->
-                                EarningsSources.forNight(state.shifts, Dates.key(night.date))
-                            }.orEmpty(),
-                        ),
+                    val sizes = widgetSizes(options)
+                    val sources = target.nextShift?.let { night ->
+                        EarningsSources.forNight(state.shifts, Dates.key(night.date))
+                    }.orEmpty()
+                    fun render(size: SizeF) = widgetViews(
+                        context,
+                        target,
+                        size.width.roundToInt(),
+                        size.height.roundToInt(),
+                        timerRunning = state.activeShiftStartedAt != null,
+                        earningsSources = sources,
                     )
+                    WidgetLog.attempted(context, ring = sizes.any { it.width >= 240 && it.height >= 145 })
+                    val views = when {
+                        sizes.size == 1 -> render(sizes.first())
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+                            RemoteViews(sizes.associateWith(::render))
+                        else -> RemoteViews(render(sizes.last()), render(sizes.first()))
+                    }
+                    manager.updateAppWidget(id, views)
                 }
                 WidgetLog.contentSet(context)
             } catch (error: Exception) {

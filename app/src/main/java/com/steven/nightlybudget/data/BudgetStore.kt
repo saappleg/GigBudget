@@ -86,6 +86,9 @@ object BudgetStore {
      * Writes an automatic restore point and prunes the oldest. The document is committed atomically,
      * so a snapshot is always a whole, readable budget rather than a partial write.
      */
+    // Launch-time daily snapshots run on a background thread, so every writer and the prune it
+    // performs go through this object's one lock instead of racing a restore-point write.
+    @Synchronized
     fun snapshot(context: Context, state: AppState, reason: String): String? = runCatching {
         val stamp = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").format(LocalDateTime.now())
         val safeReason = reason.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
@@ -96,6 +99,7 @@ object BudgetStore {
      * One automatic restore point per day. Fourteen copies then means two weeks of history, not
      * fourteen launches: pruning by count alone let a heavy evening push out every older copy.
      */
+    @Synchronized
     fun snapshotDaily(context: Context, state: AppState): String? = runCatching {
         val name = "daily-${Dates.key(LocalDate.now())}.json"
         val existing = File(File(context.filesDir, SNAPSHOT_DIR), name)
@@ -106,6 +110,7 @@ object BudgetStore {
      * Writes, reads back, decodes, then prunes. A restore point that cannot be read back is not a
      * restore point, so it never gets to sit beside the live document as a safety net.
      */
+    @Synchronized
     private fun writeSnapshot(context: Context, state: AppState, name: String): String {
         val dir = File(context.filesDir, SNAPSHOT_DIR).apply { mkdirs() }
         val file = File(dir, name)
@@ -702,6 +707,7 @@ object BudgetStore {
                     put("setAsideCents", item.setAsideCents)
                     put("paidTowardCents", item.paidTowardCents)
                     put("closed", item.closed)
+                    put("closedBySkip", item.closedBySkip)
                     put("lastPaidDate", item.lastPaidDate ?: JSONObject.NULL)
                     put("pinnedNight", item.pinnedNight ?: JSONObject.NULL)
                     put("graceDays", item.graceDays)
@@ -921,6 +927,7 @@ object BudgetStore {
                 paidTowardCents = o.optLong("paidTowardCents", 0L).coerceAtLeast(0L),
                 closed = o.optBoolean("closed", false),
                 lastPaidDate = o.optString("lastPaidDate", "").takeIf { it.isNotBlank() && it != "null" },
+                closedBySkip = o.optBoolean("closedBySkip", false),
                 pinnedNight = o.optString("pinnedNight", "").takeIf { it.isNotBlank() && it != "null" },
                 graceDays = o.optInt("graceDays", 0).coerceIn(0, 30),
                 repeatUntil = o.optString("repeatUntil", "").takeIf { it.isNotBlank() && it != "null" },

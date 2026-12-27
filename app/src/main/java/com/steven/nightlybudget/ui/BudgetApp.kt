@@ -1,6 +1,7 @@
 package com.steven.nightlybudget.ui
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -51,6 +52,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -122,11 +124,21 @@ fun BudgetApp(
     var tab by rememberSaveable { mutableStateOf(initialTab) }
     // Money balance edits are intentionally saved as a group. Keep their drafts above the tab
     // content so changing tabs does not silently discard numbers the driver has not saved yet.
+    // Only accounts the driver actually edited are held here: untouched ones keep following the
+    // saved balance, so logging a spend or a transfer elsewhere no longer wipes typed numbers.
     val balanceAccounts = remember(state.settings.enabledPlatforms) { state.visibleAccounts() }
-    val savedBalanceDrafts = remember(state.balances, balanceAccounts) {
-        balanceAccounts.associateWith { Money.plain(state.balance(it)) }
+    var editedBalances by remember(balanceAccounts) { mutableStateOf<Map<Account, String>>(emptyMap()) }
+    val balanceDrafts = remember(editedBalances, state.balances, balanceAccounts) {
+        balanceAccounts.associateWith { account ->
+            editedBalances[account] ?: Money.plain(state.balance(account))
+        }
     }
-    var balanceDrafts by remember(savedBalanceDrafts) { mutableStateOf(savedBalanceDrafts) }
+    val onBalanceDraftsChange: (Map<Account, String>) -> Unit = { drafts ->
+        editedBalances = balanceAccounts.mapNotNull { account ->
+            val text = drafts[account] ?: return@mapNotNull null
+            if (text == Money.plain(state.balance(account))) null else account to text
+        }.toMap()
+    }
     // Read one instant for the date, deadline checks and visible freshness label. At the cutoff,
     // the screen must not combine yesterday's budget date with today's clock.
     var actualNowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -149,6 +161,10 @@ fun BudgetApp(
     // The mounted screen replaces the whole app surface, and a shift started from it opens the
     // Tonight dialog once it is dismissed.
     var mounted by rememberSaveable { mutableStateOf(false) }
+    /** Set by Tonight's "Review payouts" so Money opens with the pending payouts panel expanded. */
+    var openPendingPayouts by remember { mutableStateOf(false) }
+    /** Set when the driver taps "Not now" on the close-out; cleared once the night is logged. */
+    var closeOutDismissed by rememberSaveable { mutableStateOf(false) }
     var openShiftFromMount by remember { mutableStateOf(false) }
     var closeOutDraftFromMount by remember { mutableStateOf<CloseOutDraft?>(null) }
     /** Held here rather than read from the launch extra, which is cleared as soon as the pad opens. */
@@ -214,6 +230,21 @@ fun BudgetApp(
         if (sharedImage != null) tab = Tab.COACH
     }
 
+    // A notification, widget or shortcut action opens a Tonight dialog, so make sure Tonight is
+    // showing even when the app was left on another tab.
+    LaunchedEffect(openShiftOnLaunch, openStartShiftOnLaunch, openTipOnLaunch) {
+        if (openShiftOnLaunch || openStartShiftOnLaunch || openTipOnLaunch) tab = Tab.TONIGHT
+    }
+    // The close-out stays dismissed across tab switches until logging the night clears the pending
+    // flag. The flag lives here because Tonight leaves composition when another tab opens.
+    LaunchedEffect(state.pendingShiftCloseOut) {
+        if (!state.pendingShiftCloseOut) closeOutDismissed = false
+    }
+    // The payout deep link is good for one visit to Money; leaving the tab ends it.
+    LaunchedEffect(tab) {
+        if (tab != Tab.BALANCES) openPendingPayouts = false
+    }
+
     val calculationMoment = if (todayOverride != null) {
         LocalDateTime.of(todayOverride, nowOverride ?: computedAt)
     } else actualNow
@@ -229,6 +260,10 @@ fun BudgetApp(
     }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    // A Gemini reply or a request in flight must outlive the Coach tab's composition.
+    val geminiCoachState = remember { GeminiCoachState() }
+    // Each tab keeps its scroll position and open fold-outs while another tab is showing.
+    val tabStates = rememberSaveableStateHolder()
     LaunchedEffect(saveError) {
         if (saveError != null) {
             snackbar.showSnackbar(saveError)
@@ -292,6 +327,10 @@ fun BudgetApp(
         return
     }
 
+    // Coach and Settings open from the app bar rather than the dock, so system Back returns to
+    // Tonight instead of closing the app from underneath them.
+    BackHandler(enabled = tab != Tab.TONIGHT) { tab = Tab.TONIGHT }
+
     // Restore the signature expressive title; the actual content viewport still clears both bars.
     val appBar = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val motion = MaterialTheme.motionScheme
@@ -345,29 +384,40 @@ fun BudgetApp(
                     null
                 },
                 actions = {
-                    FilledTonalIconButton(onClick = { tab = Tab.SETTINGS }) {
-                        Icon(
-                            imageVector = Tab.SETTINGS.icon,
-                            contentDescription = "Settings",
-                        )
+                    if (tab == Tab.COACH || tab == Tab.SETTINGS) {
+                        // These two screens are not in the dock, so the bar carries the way back.
+                        FilledTonalIconButton(onClick = { tab = Tab.TONIGHT }) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                contentDescription = "Back to Tonight",
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                    } else {
+                        FilledTonalIconButton(onClick = { tab = Tab.SETTINGS }) {
+                            Icon(
+                                imageVector = Tab.SETTINGS.icon,
+                                contentDescription = "Settings",
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        FilledTonalButton(
+                            onClick = { tab = Tab.COACH },
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                                start = 14.dp,
+                                end = 16.dp,
+                            ),
+                        ) {
+                            Icon(
+                                imageVector = Tab.COACH.icon,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("Coach")
+                        }
+                        Spacer(Modifier.width(12.dp))
                     }
-                    Spacer(Modifier.width(8.dp))
-                    FilledTonalButton(
-                        onClick = { tab = Tab.COACH },
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                            start = 14.dp,
-                            end = 16.dp,
-                        ),
-                    ) {
-                        Icon(
-                            imageVector = Tab.COACH.icon,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text("Coach")
-                    }
-                    Spacer(Modifier.width(12.dp))
                 },
                 windowInsets = appInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -404,6 +454,7 @@ fun BudgetApp(
                                     selected = tab == entry,
                                     onClick = {
                                         if (tab != entry) taps.place()
+                                        if (entry == Tab.BALANCES) openPendingPayouts = false
                                         tab = entry
                                     },
                                     icon = {
@@ -448,91 +499,106 @@ fun BudgetApp(
                 },
                 label = "tab",
             ) { current ->
-                when (current) {
-                    Tab.TONIGHT -> TonightScreen(
-                        state = state,
-                        chromePadding = chromePadding,
-                        target = target,
-                        actions = actions,
-                        onMessage = message,
-                        onUndo = undo,
-                        onOpenBalances = { tab = Tab.BALANCES },
-                        onRefreshNight = refreshNight,
-                        onOpenPlan = { tab = Tab.PLAN },
-                        computedAt = computedAt,
-                        recovery = recovery,
-                        onRecover = onRecoverRecovery,
-                        onDiscardRecovery = onDiscardRecovery,
-                        nowOverride = nowOverride,
-                        targetNowMillis = targetNowMillis,
-                        onOpenMount = { mounted = true },
-                        openShiftOnLaunch = openShiftOnLaunch || openShiftFromMount,
-                        closeOutDraftFromMount = closeOutDraftFromMount,
-                        onShiftLaunchHandled = {
-                            onShiftLaunchHandled()
-                            openShiftFromMount = false
-                            closeOutDraftFromMount = null
-                        },
-                        openStartShiftOnLaunch = openStartShiftOnLaunch,
-                        onStartShiftLaunchHandled = onStartShiftLaunchHandled,
-                        openTipOnLaunch = openTipOnLaunch,
-                        onTipLaunchHandled = onTipLaunchHandled,
-                    )
+                tabStates.SaveableStateProvider(current.name) {
+                    when (current) {
+                        Tab.TONIGHT -> TonightScreen(
+                            state = state,
+                            chromePadding = chromePadding,
+                            target = target,
+                            actions = actions,
+                            onMessage = message,
+                            onUndo = undo,
+                            onOpenBalances = {
+                                openPendingPayouts = false
+                                tab = Tab.BALANCES
+                            },
+                            onReviewPayouts = {
+                                openPendingPayouts = true
+                                tab = Tab.BALANCES
+                            },
+                            onRefreshNight = refreshNight,
+                            onOpenPlan = { tab = Tab.PLAN },
+                            computedAt = computedAt,
+                            recovery = recovery,
+                            onRecover = onRecoverRecovery,
+                            onDiscardRecovery = onDiscardRecovery,
+                            nowOverride = nowOverride,
+                            targetNowMillis = targetNowMillis,
+                            onOpenMount = { mounted = true },
+                            openShiftOnLaunch = openShiftOnLaunch || openShiftFromMount,
+                            closeOutDraftFromMount = closeOutDraftFromMount,
+                            onShiftLaunchHandled = {
+                                onShiftLaunchHandled()
+                                openShiftFromMount = false
+                                closeOutDraftFromMount = null
+                            },
+                            closeOutDismissed = closeOutDismissed,
+                            onCloseOutDismissed = { closeOutDismissed = true },
+                            openStartShiftOnLaunch = openStartShiftOnLaunch,
+                            onStartShiftLaunchHandled = onStartShiftLaunchHandled,
+                            openTipOnLaunch = openTipOnLaunch,
+                            onTipLaunchHandled = onTipLaunchHandled,
+                        )
 
-                    Tab.ITEMS -> ItemsScreen(
-                        state = state,
-                        chromePadding = chromePadding,
-                        target = target,
-                        actions = actions,
-                        onMessage = message,
-                        onUndo = undo,
-                    )
+                        Tab.ITEMS -> ItemsScreen(
+                            state = state,
+                            chromePadding = chromePadding,
+                            target = target,
+                            actions = actions,
+                            onMessage = message,
+                            onUndo = undo,
+                        )
 
-                    Tab.PLAN -> PlanScreen(
-                        state = state,
-                        chromePadding = chromePadding,
-                        target = target,
-                        actions = actions,
-                    )
+                        Tab.PLAN -> PlanScreen(
+                            state = state,
+                            chromePadding = chromePadding,
+                            target = target,
+                            actions = actions,
+                            onUndo = undo,
+                        )
 
-                    Tab.BALANCES -> BalancesScreen(
-                        state = state,
-                        chromePadding = chromePadding,
-                        target = target,
-                        actions = actions,
-                        balanceDrafts = balanceDrafts,
-                        onBalanceDraftsChange = { balanceDrafts = it },
-                        onMessage = message,
-                        onUndo = undo,
-                    )
+                        Tab.BALANCES -> BalancesScreen(
+                            state = state,
+                            chromePadding = chromePadding,
+                            target = target,
+                            actions = actions,
+                            balanceDrafts = balanceDrafts,
+                            onBalanceDraftsChange = onBalanceDraftsChange,
+                            expandPendingPayouts = openPendingPayouts,
+                            onMessage = message,
+                            onUndo = undo,
+                        )
 
-                    Tab.HISTORY -> HistoryScreen(
-                        state = state,
-                        chromePadding = chromePadding,
-                        target = target,
-                        actions = actions,
-                        onMessage = message,
-                        onOpenSettings = { tab = Tab.SETTINGS },
-                        onUndo = undo,
-                    )
+                        Tab.HISTORY -> HistoryScreen(
+                            state = state,
+                            chromePadding = chromePadding,
+                            target = target,
+                            actions = actions,
+                            onMessage = message,
+                            onOpenSettings = { tab = Tab.SETTINGS },
+                            onUndo = undo,
+                        )
 
-                    Tab.SETTINGS -> SettingsScreen(
-                        state = state,
-                        chromePadding = chromePadding,
-                        actions = actions,
-                        onMessage = message,
-                    )
+                        Tab.SETTINGS -> SettingsScreen(
+                            state = state,
+                            chromePadding = chromePadding,
+                            actions = actions,
+                            onMessage = message,
+                        )
 
-                    Tab.COACH -> CoachScreen(
-                        state = state,
-                        chromePadding = chromePadding,
-                        target = target,
-                        actions = actions,
-                        onMessage = message,
-                        onUndo = undo,
-                        sharedImage = sharedImage,
-                        onSharedImageHandled = onSharedImageHandled,
-                    )
+                        Tab.COACH -> CoachScreen(
+                            state = state,
+                            chromePadding = chromePadding,
+                            target = target,
+                            actions = actions,
+                            onMessage = message,
+                            onUndo = undo,
+                            sharedImage = sharedImage,
+                            onSharedImageHandled = onSharedImageHandled,
+                            geminiState = geminiCoachState,
+                            geminiScope = scope,
+                        )
+                    }
                 }
             }
         }

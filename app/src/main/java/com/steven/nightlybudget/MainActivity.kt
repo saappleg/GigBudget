@@ -3,10 +3,13 @@ package com.steven.nightlybudget
 import android.Manifest
 import android.app.Activity
 import android.app.KeyguardManager
+import android.app.UiModeManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -20,14 +23,18 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Button
 import androidx.compose.material3.ComposeMaterial3Flags
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -54,12 +61,15 @@ import com.steven.nightlybudget.data.BackupFolder
 import com.steven.nightlybudget.data.BudgetRepository
 import com.steven.nightlybudget.data.BudgetStore
 import com.steven.nightlybudget.domain.Blank
+import com.steven.nightlybudget.domain.ThemeMode
 import com.steven.nightlybudget.reminders.LiveTonight
 import com.steven.nightlybudget.reminders.Reminders
 import com.steven.nightlybudget.ui.BudgetApp
 import com.steven.nightlybudget.ui.BudgetViewModel
 import com.steven.nightlybudget.ui.theme.NightlyBudgetTheme
 import com.steven.nightlybudget.ui.theme.darkThemeFor
+import com.steven.nightlybudget.ui.theme.resolveDark
+import com.steven.nightlybudget.ui.theme.windowBackgroundColor
 import com.steven.nightlybudget.widget.NightTicker
 import com.steven.nightlybudget.widget.WidgetUpdater
 import java.io.File
@@ -105,16 +115,23 @@ class MainActivity : ComponentActivity() {
         val repository = BudgetRepository.get(this)
         repository.reconcileExpiredShift()
         val startup = runCatching { repository.state.value }.getOrDefault(Blank.state())
+        // The window is painted in the app's own theme from the first frame instead of the phone's.
+        // The saved choice also goes to Android, so the system splash screen uses it next launch.
+        val systemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        val startupDark = resolveDark(startup.settings.themeMode, systemDark)
+        window.setBackgroundDrawable(ColorDrawable(windowBackgroundColor(startupDark)))
+        applyAppNightMode(startup.settings.themeMode)
         // A document that could not be read leaves an empty week; the copy that was kept is offered
         // on the first screen instead of waiting to be found in Settings.
         val recoveryOffer = runCatching { BudgetStore.recoveryCandidate(this) }.getOrNull()
-        // A weekly sealed copy, written on the next open after a week has passed.
+        // A weekly sealed copy, written on the next open after a week has passed, and one restore
+        // point per day rather than per launch. Both write and read back the document, so they stay
+        // off the main thread and the first frame is not held up by disk work.
         Thread {
             runCatching { BackupFolder.writeIfDue(applicationContext, startup) }
+            runCatching { BudgetStore.snapshotDaily(applicationContext, startup) }
         }.start()
-        // One restore point per day, not per launch: fourteen copies should mean two weeks of
-        // history rather than fourteen openings of the same evening.
-        BudgetStore.snapshotDaily(this, startup)
         Reminders.sync(this, startup.settings.remindersEnabled, startup.settings)
         Reminders.syncPace(
             this,
@@ -146,6 +163,7 @@ class MainActivity : ComponentActivity() {
             val state by viewModel.state.collectAsStateWithLifecycle()
             val saveError by viewModel.saveError.collectAsStateWithLifecycle()
             val dark = darkThemeFor(state.settings.themeMode)
+            LaunchedEffect(state.settings.themeMode) { applyAppNightMode(state.settings.themeMode) }
             // The system bar icons follow the app's palette, not the phone's: forcing light on a
             // dark phone would otherwise leave white icons over paper. `enableEdgeToEdge` set the
             // system default once; this keeps it true when the setting changes in-app.
@@ -259,6 +277,29 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
+     * Hands the app's light/dark choice to Android itself. From Android 12 the system keeps this
+     * per app and draws the splash screen and starting window in that palette, so a cold start no
+     * longer flashes the phone's theme first; the activity handles the resulting uiMode change
+     * itself (see configChanges) instead of being recreated. Older versions have no such switch,
+     * and only get the window colour set in onCreate.
+     */
+    private fun applyAppNightMode(mode: ThemeMode) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        val wanted = when (mode) {
+            ThemeMode.SYSTEM -> UiModeManager.MODE_NIGHT_AUTO
+            ThemeMode.LIGHT -> UiModeManager.MODE_NIGHT_NO
+            ThemeMode.DARK -> UiModeManager.MODE_NIGHT_YES
+        }
+        val prefs = getSharedPreferences("app_theme", Context.MODE_PRIVATE)
+        if (prefs.getInt("night_mode", -1) == wanted) return
+        val manager = getSystemService(UiModeManager::class.java) ?: return
+        runCatching {
+            manager.setApplicationNightMode(wanted)
+            prefs.edit().putInt("night_mode", wanted).apply()
+        }
+    }
+
+    /**
      * Coming back to the app puts the shade back. Android 14+ lets an ongoing card be swiped away,
      * and a phone reopened from the switcher does not run onCreate again — which is why the number
      * used to stay gone until the app was force-stopped and started fresh.
@@ -361,30 +402,37 @@ private fun LockScreen(onUnlocked: () -> Unit) {
         ActivityResultContracts.StartActivityForResult(),
     ) { result -> if (result.resultCode == Activity.RESULT_OK) onUnlocked() }
 
-    Column(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text("Gig Budget is locked", style = MaterialTheme.typography.headlineSmall)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "Unlock your phone to see tonight's budget.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(24.dp))
-        Button(onClick = {
-            if (!keyguard.isDeviceSecure) {
-                // No screen lock to check against: showing the budget beats locking the owner out.
-                onUnlocked()
-                return@Button
-            }
-            val prompt = keyguard.createConfirmDeviceCredentialIntent(
-                "Gig Budget",
-                "Unlock to see your budget",
+    // The lock gate paints its own background: without one the text followed the app's theme while
+    // the window behind it followed the phone's, which made the copy unreadable when the two differ.
+    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(24.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text("Gig Budget is locked", style = MaterialTheme.typography.headlineSmall)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Unlock your phone to see tonight's budget.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (prompt != null) launcher.launch(prompt) else onUnlocked()
-        }) { Text("Unlock") }
+            Spacer(Modifier.height(24.dp))
+            Button(onClick = {
+                if (!keyguard.isDeviceSecure) {
+                    // No screen lock to check against: showing the budget beats locking the owner out.
+                    onUnlocked()
+                    return@Button
+                }
+                val prompt = keyguard.createConfirmDeviceCredentialIntent(
+                    "Gig Budget",
+                    "Unlock to see your budget",
+                )
+                if (prompt != null) launcher.launch(prompt) else onUnlocked()
+            }) { Text("Unlock") }
+        }
     }
 }

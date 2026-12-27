@@ -116,9 +116,13 @@ class BudgetRepository internal constructor(private val context: Context) {
     /**
      * Puts the document back the way it was before the last money move. Any other write drops the
      * step first, so this can never quietly roll back a night that was logged afterwards.
+     *
+     * [expected] binds a snackbar's Undo to the move it was shown for: when another money move has
+     * replaced it since, this leaves the newer move alone for the Money card's own Undo.
      */
-    fun undoMoneyMove(): String? {
+    fun undoMoneyMove(expected: String? = null): String? {
         val move = lastMoneyMove ?: return null
+        if (expected != null && move.label != expected) return null
         lastMoneyMove = null
         if (!commit(move.before)) return null
         return move.label
@@ -624,13 +628,24 @@ class BudgetRepository internal constructor(private val context: Context) {
      * No floor: a tank paid from an account that did not hold it is a real overdraft, and clamping it
      * at zero made the difference vanish from the money while the pump log still counted the whole
      * cost — which is the one thing that stops the two sides reconciling.
+     *
+     * The document from just before it is kept as the last money move, so a mistyped fill-up can be
+     * put back with the same one-step Undo as a payment. Returns that move's undo label, or null
+     * when nothing was saved, so a snackbar's Undo can name the exact move it offers to put back.
      */
-    fun logFillUp(fillUp: FillUp) = update("Fill-up logged · ${fillUp.date}") { state ->
-        state.copy(
-            balances = state.balances + (fillUp.account to
-                (state.balance(fillUp.account) - fillUp.costCents)),
-            fillUps = (state.fillUps + fillUp).sortedByDescending { it.date },
-        )
+    fun logFillUp(fillUp: FillUp): String? {
+        val before = _state.value
+        update("Fill-up logged · ${fillUp.date}") { state ->
+            state.copy(
+                balances = state.balances + (fillUp.account to
+                    (state.balance(fillUp.account) - fillUp.costCents)),
+                fillUps = (state.fillUps + fillUp).sortedByDescending { it.date },
+            )
+        }
+        if (_state.value === before) return null
+        val label = "Fill-up · ${Money.format(fillUp.costCents)}"
+        rememberMoneyMove(label, before)
+        return label
     }
 
     fun deleteFillUp(id: String) = update("Fill-up removed") { state ->
@@ -1043,6 +1058,7 @@ class BudgetRepository internal constructor(private val context: Context) {
                             released = item.setAsideCents
                             item.copy(
                                 closed = true,
+                                closedBySkip = true,
                                 paused = false,
                                 onceAmountCents = null,
                                 setAsideCents = 0L,
@@ -1391,6 +1407,7 @@ class BudgetRepository internal constructor(private val context: Context) {
             paidTowardCents = 0L,
             lastPaidDate = Dates.key(paidOn),
             onceAmountCents = null,
+            closedBySkip = false,
         )
         if (item.recurrence == Recurrence.ONE_TIME) return settled.copy(closed = true)
         val due = item.due ?: paidOn
@@ -1566,6 +1583,10 @@ class BudgetRepository internal constructor(private val context: Context) {
      * to type a new balance, which left the money unexplained and, with set-aside on, quietly took it
      * out of a bill's envelope. This writes it onto the night it happened and charges it to the
      * account it came from, so the week's spending, the net and the balances all read it at once.
+     *
+     * The document from just before it is kept as the last money move, so a mistyped spend can be
+     * put back with the same one-step Undo as a payment. Returns that move's undo label, or null
+     * when nothing was saved, so a snackbar's Undo can name the exact move it offers to put back.
      */
     fun logSpend(
         label: String,
@@ -1573,8 +1594,9 @@ class BudgetRepository internal constructor(private val context: Context) {
         account: Account = Account.BANK,
         /** The night the money left. Null means tonight. */
         night: LocalDate? = null,
-    ) {
-        if (cents <= 0L) return
+    ): String? {
+        if (cents <= 0L) return null
+        val before = _state.value
         val what = label.trim().take(40).ifBlank { "Spend" }
         val date = Dates.key(night ?: Dates.nightDateAt(_state.value.settings))
         update("$what · ${Money.format(cents)}") { state ->
@@ -1602,6 +1624,10 @@ class BudgetRepository internal constructor(private val context: Context) {
                 },
             )
         }
+        if (_state.value === before) return null
+        val move = "Spend · $what · ${Money.format(cents)}"
+        rememberMoneyMove(move, before)
+        return move
     }
 
     /**

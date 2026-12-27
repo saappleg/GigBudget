@@ -1,5 +1,6 @@
 package com.steven.nightlybudget.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -35,11 +37,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.steven.nightlybudget.data.BudgetStore
 import com.steven.nightlybudget.domain.Account
 import com.steven.nightlybudget.domain.AppState
 import com.steven.nightlybudget.domain.Money
@@ -63,18 +67,36 @@ fun OnboardingScreen(
 ) {
     var step by rememberSaveable { mutableStateOf(0) }
     var showingWalkthrough by rememberSaveable { mutableStateOf(false) }
-    var days by remember { mutableStateOf(state.settings.drivingDays) }
-    var gasText by remember { mutableStateOf(Money.plain(state.settings.gasAllowanceCents)) }
-    var foodText by remember { mutableStateOf(Money.plain(state.settings.foodAllowanceCents)) }
-    var payoutDay by remember { mutableStateOf(state.settings.payoutDay) }
-    var drafts by remember {
-        mutableStateOf(Account.entries.associateWith { Money.plain(state.balance(it)) })
+    // Inputs are saveable too: process death on step 2 must not restore the step with empty fields.
+    var dayNames by rememberSaveable { mutableStateOf(state.settings.drivingDays.map { it.name }) }
+    val days = remember(dayNames) { dayNames.map { Weekday.valueOf(it) }.toSet() }
+    var gasText by rememberSaveable { mutableStateOf(Money.plain(state.settings.gasAllowanceCents)) }
+    var foodText by rememberSaveable { mutableStateOf(Money.plain(state.settings.foodAllowanceCents)) }
+    var payoutDayName by rememberSaveable { mutableStateOf(state.settings.payoutDay.name) }
+    val payoutDay = Weekday.valueOf(payoutDayName)
+    var draftValues by rememberSaveable {
+        mutableStateOf(Account.entries.map { Money.plain(state.balance(it)) })
     }
+    val drafts = remember(draftValues) {
+        Account.entries.mapIndexed { index, account ->
+            account to draftValues.getOrElse(index) { "" }
+        }.toMap()
+    }
+    // "Clear all data" returns here, so the restore points kept on this phone must be reachable
+    // from the first screen instead of only after setting the app up again.
+    val context = LocalContext.current
+    val restorePoints = remember {
+        runCatching { BudgetStore.snapshots(context).take(5) }.getOrDefault(emptyList())
+    }
+    var showingRestore by remember { mutableStateOf(false) }
+    var restoreError by remember { mutableStateOf<String?>(null) }
 
     val gas = gasText.toCentsOrZero()
     val food = foodText.toCentsOrZero()
     val parsedBalances = Account.entries.associateWith { drafts[it]?.toCentsOrZero() }
     val balancesValid = parsedBalances.values.all { it != null }
+
+    BackHandler(enabled = step > 0) { step -= 1 }
 
     fun finish() {
         actions.setDrivingDays(days)
@@ -111,12 +133,22 @@ fun OnboardingScreen(
             )
 
             when (step) {
-                0 -> WelcomeStep(hero, onWalkthrough = { showingWalkthrough = true })
+                0 -> WelcomeStep(
+                    hero,
+                    onWalkthrough = { showingWalkthrough = true },
+                    restoreCount = restorePoints.size,
+                    onRestore = {
+                        restoreError = null
+                        showingRestore = true
+                    },
+                )
                 1 -> WeekStep(
                     days = days,
-                    onToggleDay = { day -> days = if (day in days) days - day else days + day },
+                    onToggleDay = { day ->
+                        dayNames = if (day.name in dayNames) dayNames - day.name else dayNames + day.name
+                    },
                     payoutDay = payoutDay,
-                    onPayoutDay = { payoutDay = it },
+                    onPayoutDay = { payoutDayName = it.name },
                     gasText = gasText,
                     onGas = { gasText = it },
                     foodText = foodText,
@@ -124,7 +156,11 @@ fun OnboardingScreen(
                 )
                 else -> BalancesStep(
                     drafts = drafts,
-                    onDraft = { account, value -> drafts = drafts + (account to value) },
+                    onDraft = { account, value ->
+                        draftValues = Account.entries.mapIndexed { index, candidate ->
+                            if (candidate == account) value else draftValues.getOrElse(index) { "" }
+                        }
+                    },
                     balancesValid = balancesValid,
                 )
             }
@@ -175,12 +211,67 @@ fun OnboardingScreen(
     if (showingWalkthrough) {
         WalkthroughDialog(onDismiss = { showingWalkthrough = false })
     }
+
+    if (showingRestore) {
+        AlertDialog(
+            onDismissRequest = {
+                showingRestore = false
+                restoreError = null
+            },
+            title = { Text("Restore a backup") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        "Copies kept on this phone, newest first. Restoring one brings its bills, " +
+                            "nights and balances back.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    restorePoints.forEach { file ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = BudgetStore.snapshotLabel(file.name),
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(onClick = {
+                                if (actions.restoreSnapshot(file.name)) {
+                                    showingRestore = false
+                                    restoreError = null
+                                } else {
+                                    restoreError = "That copy could not be restored. Nothing was changed."
+                                }
+                            }) { Text("Restore") }
+                        }
+                    }
+                    restoreError?.let { message ->
+                        Text(
+                            text = message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showingRestore = false
+                    restoreError = null
+                }) { Text("Close") }
+            },
+        )
+    }
 }
 
 @Composable
 private fun WelcomeStep(
     hero: com.steven.nightlybudget.ui.theme.HeroColors,
     onWalkthrough: () -> Unit,
+    restoreCount: Int,
+    onRestore: () -> Unit,
 ) {
     Spacer(Modifier.height(10.dp))
     Text(
@@ -213,12 +304,17 @@ private fun WelcomeStep(
     OnboardingRow("Skip a day, nothing is lost", "Its share moves onto the days that remain.")
     OnboardingRow(
         "Your data stays on this phone",
-        "No account and no sync. The optional Gemini second opinion on Coach is the only thing that " +
-            "ever leaves, and only when you ask it.",
+        "No account and no automatic sync. Optional Gemini on Coach and the Plaid bank link on " +
+            "Money are the only things that leave, and only after you set them up.",
     )
     Spacer(Modifier.height(8.dp))
     TextButton(onClick = onWalkthrough) {
         Text("See the setup walkthrough")
+    }
+    if (restoreCount > 0) {
+        TextButton(onClick = onRestore) {
+            Text("Restore a backup · $restoreCount saved")
+        }
     }
 }
 

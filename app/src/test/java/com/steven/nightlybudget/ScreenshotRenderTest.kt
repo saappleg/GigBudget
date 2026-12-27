@@ -4,11 +4,14 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Looper
 import android.view.View
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
@@ -197,6 +200,20 @@ class ScreenshotRenderTest {
     @Config(qualifiers = "w411dp-h1400dp-xxhdpi")
     fun renderPlanTall() {
         render("plan-tall", Tab.PLAN, dark = false, statusBarDp = 24, navBarDp = 24)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1100dp-xxhdpi")
+    fun renderNightsOffCard() {
+        captureScreen("plan-nights-off") {
+            Box(Modifier.fillMaxSize().padding(16.dp)) {
+                com.steven.nightlybudget.ui.NightsOffCard(
+                    state = sampleState(),
+                    today = today,
+                    actions = NoopActions,
+                )
+            }
+        }
     }
 
     @Test

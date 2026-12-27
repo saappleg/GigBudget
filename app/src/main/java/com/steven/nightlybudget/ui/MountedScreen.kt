@@ -179,6 +179,8 @@ fun MountedScreen(
                     }
                 }
             }
+            // safeDrawing on the Surface already includes the keyboard inset, so the scroll
+            // column can reach the offer fields with the keyboard open.
             val body = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 20.dp, vertical = 12.dp)
@@ -367,12 +369,16 @@ private fun OfferBlock(
     val cents = QuickLog.parseCents(payout)
     val miles = Coach.parseMilesToTenths(milesText)
     val minutes = minutesText.trim().toIntOrNull()?.takeIf { it in 1..600 }
+    val minutesInvalid = minutesText.isNotBlank() && minutes == null
     // The pickup leg sits inside the offer's minutes and is the one figure the coach's cap is about,
     // so it is asked for here rather than assumed to be nothing.
-    val pickup = pickupText.trim().toIntOrNull()?.takeIf { it in 1..600 } ?: 0
+    // Zero is a real answer (curbside pickup), so the pickup range starts at zero.
+    val pickupParsed = pickupText.trim().toIntOrNull()?.takeIf { it in 0..600 }
+    val pickupInvalid = pickupText.isNotBlank() && pickupParsed == null
+    val pickup = pickupParsed ?: 0
     val pickupTooLong = minutes != null && pickup > minutes
-    val valid = cents != null && miles != null && minutes != null && !pickupTooLong
-    val preview = if (cents != null && miles != null && minutes != null && !pickupTooLong) {
+    val valid = cents != null && miles != null && minutes != null && !pickupInvalid && !pickupTooLong
+    val preview = if (cents != null && miles != null && minutes != null && !pickupInvalid && !pickupTooLong) {
         Offer(
             id = "preview",
             date = Dates.key(today),
@@ -458,6 +464,7 @@ private fun OfferBlock(
                 label = { Text("Min") },
                 placeholder = { Text("18") },
                 singleLine = true,
+                isError = minutesInvalid,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 shape = MaterialTheme.shapes.small,
                 modifier = Modifier.weight(1f),
@@ -468,22 +475,24 @@ private fun OfferBlock(
                 label = { Text("Pickup min") },
                 placeholder = { Text("5") },
                 singleLine = true,
-                isError = pickupTooLong,
+                isError = pickupInvalid || pickupTooLong,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 shape = MaterialTheme.shapes.small,
                 modifier = Modifier.weight(1f),
             )
         }
         Spacer(Modifier.height(6.dp))
+        val offerTimeInvalid = minutesInvalid || pickupInvalid || pickupTooLong
         Text(
-            if (pickupTooLong) {
-                "Pickup cannot be longer than the whole offer."
-            } else {
-                "Pickup is the minutes-away figure on the card. The coach caps it at " +
+            when {
+                minutesInvalid -> "Offer minutes must be between 1 and 600."
+                pickupInvalid -> "Pickup must be between 0 and 600 minutes."
+                pickupTooLong -> "Pickup cannot be longer than the whole offer."
+                else -> "Pickup is the minutes-away figure on the card. The coach caps it at " +
                     "${policy.maxPickupMinutes} min."
             },
             style = MaterialTheme.typography.bodySmall,
-            color = if (pickupTooLong) MaterialTheme.colorScheme.error
+            color = if (offerTimeInvalid) MaterialTheme.colorScheme.error
             else MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (preview != null && clears != null) {
@@ -667,7 +676,8 @@ private fun FareBlock(
     }
     // A fare is not always earned right now: a night typed up in the morning, or a late tip, still
     // needs its own date and clock time. The time is what lets the app read the night by the hour.
-    var fareDate by remember { mutableStateOf(today) }
+    // Follow the budget night when the cutoff moves it: mounted mode stays open across midnight.
+    var fareDate by remember(today) { mutableStateOf(today) }
     var fareTime by remember { mutableStateOf(LocalTime.now()) }
     var pickingTime by remember { mutableStateOf(false) }
     var pickingDate by remember { mutableStateOf(false) }

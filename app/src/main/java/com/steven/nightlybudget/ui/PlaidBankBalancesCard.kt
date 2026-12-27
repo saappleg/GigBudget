@@ -298,14 +298,15 @@ fun PlaidBankBalancesCard(
         PlaidConnectionDialog(
             linked = linked,
             onDismiss = { editingConnection = false },
+            // The error is returned to the dialog and shown inside it: a snackbar behind the
+            // modal window is invisible, so the dialog used to just sit there doing nothing.
             onSave = { url, key ->
                 val error = controller.configure(url, key)
                 if (error == null) {
                     editingConnection = false
                     onMessage("Private Plaid Worker saved on this device.")
-                } else {
-                    onMessage(error)
                 }
+                error
             },
         )
     }
@@ -447,9 +448,10 @@ private fun PlaidAccountRow(
 private fun PlaidConnectionDialog(
     linked: PlaidBalanceState,
     onDismiss: () -> Unit,
-    onSave: (String, String) -> Unit,
+    onSave: (String, String) -> String?,
 ) {
     var url by remember(linked.workerUrl) { mutableStateOf(linked.workerUrl) }
+    var error by remember { mutableStateOf<String?>(null) }
     val gateKey = rememberTextFieldState()
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -477,9 +479,20 @@ private fun PlaidConnectionDialog(
                         Text(if (linked.hasGateToken) "Leave blank to keep the saved key." else "Paste the private key.")
                     },
                 )
+                error?.let { message ->
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(url, gateKey.text.toString()) }) { Text("Save securely") } },
+        confirmButton = {
+            TextButton(onClick = { error = onSave(url, gateKey.text.toString()) }) {
+                Text("Save securely")
+            }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

@@ -51,13 +51,32 @@ object NightOff {
         date: LocalDate,
         now: LocalTime = LocalTime.NOON,
         actualNow: LocalDateTime = LocalDateTime.of(today, now),
+    ): NightOffReading = readRange(state, today, date, date, now, actualNow)
+
+    /**
+     * The same reading for a range of nights, both ends included, taken as one decision. Dates are
+     * capped at 400, the same limit the saved time-off range uses, so a mistyped year stays cheap.
+     */
+    fun readRange(
+        state: AppState,
+        today: LocalDate,
+        from: LocalDate,
+        to: LocalDate,
+        now: LocalTime = LocalTime.NOON,
+        actualNow: LocalDateTime = LocalDateTime.of(today, now),
     ): NightOffReading {
+        val start = if (to.isBefore(from)) to else from
+        val end = if (to.isBefore(from)) from else to
+        val dates = generateSequence(start) { it.plusDays(1) }
+            .take(400)
+            .takeWhile { !it.isAfter(end) }
+            .toList()
         val base = TargetEngine.compute(state, today, now, actualNow)
-        val off = state.copy(timeOff = state.timeOff + Dates.key(date))
+        val off = state.copy(timeOff = state.timeOff + dates.map { Dates.key(it) })
         val without = TargetEngine.compute(off, today, now, actualNow)
         return NightOffReading(
-            date = date,
-            isNight = Schedule.isNight(state, date),
+            date = start,
+            isNight = dates.any { Schedule.isNight(state, it) },
             baselineTonightCents = base.totalCents,
             withoutTonightCents = without.totalCents,
             baselineWeekCents = base.weekSummary.targetCents,

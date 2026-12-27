@@ -17,6 +17,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,6 +29,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.steven.nightlybudget.data.SelfCheck
 import com.steven.nightlybudget.data.SelfCheckItem
 import com.steven.nightlybudget.domain.AppState
@@ -49,6 +53,16 @@ fun SelfCheckCard(
     val clipboard = LocalClipboard.current
     val clipboardScope = rememberCoroutineScope()
     var refresh by remember { mutableStateOf(0) }
+    // "Fix" opens an Android settings page; coming back has to re-read the phone, or the card
+    // keeps reporting the problem that was just fixed.
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) refresh++
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
     val items = remember(refresh, state) { SelfCheck.run(context, state) }
     val problems = items.count { it.state == SelfCheckItem.State.ATTENTION }
 

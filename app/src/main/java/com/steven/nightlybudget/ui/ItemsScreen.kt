@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.steven.nightlybudget.domain.AppState
 import com.steven.nightlybudget.domain.BillDrift
@@ -164,8 +165,12 @@ fun ItemsScreen(
             val pressure = target.items.firstOrNull { it.item.id == item.id }
             // Payments are recorded with their bill's id, so the card can say what this bill has
             // actually cost instead of only what it still wants.
+            // Only money-out events count as payments: trimming an envelope also logs an activity
+            // row against the bill, and that is not a payment.
             val payments = remember(state.activity, item.id) {
-                state.activity.filter { it.itemId == item.id }
+                state.activity.filter { event ->
+                    event.itemId == item.id && event.changes.values.any { it < 0L }
+                }
             }
             ItemCard(
                 item = item,
@@ -202,7 +207,7 @@ fun ItemsScreen(
                 },
                 onSkip = {
                     actions.skipOccurrence(item.id)
-                    onMessage("Skipped this ${item.name} payment")
+                    onUndo("Skipped this ${item.name} payment") { actions.updateItem(item) }
                 },
                 onEdit = { editing = item },
                 onDelete = {
@@ -216,7 +221,7 @@ fun ItemsScreen(
             item(key = "settled-items") {
                 ExpandablePanel(
                     title = "Settled items",
-                    summary = "${closed.size} paid or closed · excluded from what is left to earn",
+                    summary = "${closed.size} paid, skipped or closed · excluded from what is left to earn",
                 ) {
                     closed.forEachIndexed { index, item ->
                         if (index > 0) Spacer(Modifier.height(4.dp))
@@ -231,15 +236,19 @@ fun ItemsScreen(
                                 modifier = Modifier.weight(1f),
                             )
                             Text(
-                                text = "paid",
+                                text = if (item.closedBySkip) "skipped" else "paid",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
+                                color = if (item.closedBySkip) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                },
                             )
                             IconButton(onClick = {
                                 actions.deleteItem(item.id)
                                 onUndo("Deleted ${item.name}", { actions.addItem(item) })
                             }) {
-                                Icon(Icons.Filled.Delete, contentDescription = "Delete paid item")
+                                Icon(Icons.Filled.Delete, contentDescription = "Delete ${item.name}")
                             }
                         }
                     }
@@ -319,7 +328,9 @@ fun ItemsScreen(
             onSubmit = { allocations ->
                 val paid = allocations.values.sum()
                 val left = (item.amountDueCents - paid).coerceAtLeast(0L)
-                val ok = actions.markPaid(item.id, allocations, java.time.LocalDate.now())
+                // The budget night, not the calendar day: between midnight and the cutoff the
+                // pay button and the recorded date have to agree.
+                val ok = actions.markPaid(item.id, allocations, target.today)
                 paying = null
                 onMessage(
                     when {
@@ -587,12 +598,15 @@ private fun ItemCard(
                     OutlinedButton(
                         onClick = onReserve,
                         interactionSource = reservePress,
+                        // Compact padding keeps the label inside a 360dp row; the held amount is
+                        // already printed on the line above.
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                         modifier = Modifier.weight(1f).pressScale(reservePress),
                     ) {
                         Text(
-                            if (item.setAsideCents > 0L) "Held ${Money.format(item.setAsideCents)}"
-                            else "Reserve",
+                            if (item.setAsideCents > 0L) "Held" else "Reserve",
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -603,8 +617,9 @@ private fun ItemCard(
                     enabled = !setAsideEnabled || item.funded ||
                         item.due?.let { !it.isAfter(today) } == true,
                     interactionSource = payPress,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     modifier = Modifier.weight(1f).pressScale(payPress),
-                ) { Text("Pay", maxLines = 1) }
+                ) { Text("Pay", maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 IconButton(onClick = onEdit) { Icon(Icons.Filled.Edit, contentDescription = "Edit ${item.name}") }
                 IconButton(onClick = onDelete) { Icon(Icons.Filled.Delete, contentDescription = "Delete ${item.name}") }
             }

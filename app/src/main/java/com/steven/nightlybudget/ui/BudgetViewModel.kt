@@ -164,7 +164,7 @@ class BudgetViewModel(private val repository: BudgetRepository) : ViewModel(), A
 
     override fun moneyUndoLabel(): String? = repository.moneyUndoLabel()
 
-    override fun undoMoneyMove(): String? = repository.undoMoneyMove()
+    override fun undoMoneyMove(expected: String?): String? = repository.undoMoneyMove(expected)
 
     override fun setVehicle(
         electric: Boolean,

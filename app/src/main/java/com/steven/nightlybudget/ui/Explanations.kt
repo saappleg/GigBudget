@@ -197,7 +197,7 @@ fun ShowTheMath(
                 note = "What you set aside to spend on a shift, in Money.",
             )
             MathRow(
-                label = "Bills due by ${Dates.short(night.targetDate.plusDays(6))}",
+                label = "Bills due by ${Dates.short(night.windowEnd ?: target.windowEnd)}",
                 value = Money.format(dueCents),
                 note = if (carriedCents > 0L) {
                     "Includes ${Money.format(carriedCents)} carried from earlier nights; it is already part of this amount."

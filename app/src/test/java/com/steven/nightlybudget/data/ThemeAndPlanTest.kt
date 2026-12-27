@@ -5,6 +5,7 @@ import com.steven.nightlybudget.domain.ProFeature
 import com.steven.nightlybudget.domain.Settings
 import com.steven.nightlybudget.domain.ThemeMode
 import com.steven.nightlybudget.domain.Tier
+import com.steven.nightlybudget.ui.theme.windowBackgroundColor
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -25,6 +26,12 @@ class ThemeAndPlanTest {
             )
             assertEquals(mode, reloaded.settings.themeMode)
         }
+    }
+
+    @Test
+    fun `the window behind the first frame follows the app palette`() {
+        assertEquals(0xFFF5F7F1.toInt(), windowBackgroundColor(dark = false))
+        assertEquals(0xFF0A0A14.toInt(), windowBackgroundColor(dark = true))
     }
 
     @Test

@@ -8,7 +8,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
@@ -240,7 +243,10 @@ private fun BackupAdvanceDialog(
         onDismissRequest = onDismiss,
         title = { Text("Record ${platform.label} advance") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Text("Does the Money balance already include this advance?")
                 Column(Modifier.selectableGroup()) {
                     listOf(
@@ -309,7 +315,10 @@ private fun BackupRepaymentDialog(
         onDismissRequest = onDismiss,
         title = { Text("Record ${platform.label} repayment") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Text("Record the amount the provider actually withheld. This does not change earnings history.")
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(

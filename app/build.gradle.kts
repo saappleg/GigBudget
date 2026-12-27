@@ -21,8 +21,8 @@ android {
         // The on-device smoke suite: the only check that proves the real store, the real clock and a
         // real Compose tree work on the phone rather than only under Robolectric.
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 135
-        versionName = "11.66"
+        versionCode = 136
+        versionName = "11.67"
 
         ndk {
             // The bundled text recogniser ships native libraries; package only phone ABIs so the

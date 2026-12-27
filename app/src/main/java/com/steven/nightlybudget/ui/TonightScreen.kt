@@ -2,16 +2,13 @@ package com.steven.nightlybudget.ui
 
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.compose.BackHandler
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -24,7 +21,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -32,10 +28,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import com.steven.nightlybudget.ui.icons.AppIcons as Icons
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -116,6 +112,8 @@ fun TonightScreen(
     onUndo: (String, () -> Unit) -> Unit = { text, _ -> onMessage(text) },
     /** Opens the Money tab, where a balance can be checked against reality. */
     onOpenBalances: () -> Unit = {},
+    /** Opens Money with the pending payouts panel expanded, where a payout is recorded. */
+    onReviewPayouts: () -> Unit = onOpenBalances,
     /** Re-reads the clock and works tonight out again, for a figure left over from the night before. */
     onRefreshNight: () -> Unit = {},
     /** The time the target was worked out, printed so an old figure cannot look current. */
@@ -132,6 +130,9 @@ fun TonightScreen(
     onStartShiftLaunchHandled: () -> Unit = {},
     closeOutDraftFromMount: CloseOutDraft? = null,
     onShiftLaunchHandled: () -> Unit = {},
+    /** Owned by BudgetApp so "Not now" survives leaving and re-entering this tab. */
+    closeOutDismissed: Boolean = false,
+    onCloseOutDismissed: () -> Unit = {},
     /** Set when the app was opened from the notification's Tip action. */
     openTipOnLaunch: Boolean = false,
     onTipLaunchHandled: () -> Unit = {},
@@ -195,8 +196,11 @@ fun TonightScreen(
         if (openStartShiftOnLaunch) onStartShiftLaunchHandled()
     }
 
-    LaunchedEffect(state.pendingShiftCloseOut) {
-        if (state.pendingShiftCloseOut) closingOut = true
+    // "Not now" dismisses the close-out until the night is logged. The flag lives in BudgetApp
+    // because this screen leaves composition on a tab switch, and the pending flag in the saved
+    // document used to reopen the dialog every time the driver came back.
+    LaunchedEffect(state.pendingShiftCloseOut, closeOutDismissed) {
+        if (state.pendingShiftCloseOut && !closeOutDismissed) closingOut = true
     }
 
     LaunchedEffect(openTipOnLaunch) {
@@ -228,15 +232,19 @@ fun TonightScreen(
         if (uri != null) scope.launch { scanEarnings(uri) }
     }
 
+    // Paused bills take no part in the target, so they must not show up here as upcoming either.
     val upcoming = remember(state.items) {
-        state.items.filter { !it.closed && it.due != null }.sortedBy { it.dueDate }
+        state.items.filter { !it.closed && !it.paused && it.due != null }.sortedBy { it.dueDate }
     }
     // Summarize the actual next payment moment, including its exact time when set. The visible list
     // keeps its existing order and content; this is only the folded header's short preview.
     val nextDue = remember(upcoming) {
         upcoming.minByOrNull { it.dueAt ?: LocalDateTime.MAX }
     }
-    val recentShifts = remember(state.shifts) { state.shifts.take(4) }
+    // A night with only costs logged is not a shift: counting it as one showed "$0.00 earned" and a
+    // fake Uber row. Money and Weeks still hold the costs themselves.
+    val loggedShifts = remember(state.shifts) { state.shifts.filterNot { it.costOnly } }
+    val recentShifts = remember(loggedShifts) { loggedShifts.take(4) }
     val skipsToUndo = remember(state.skipped, today) {
         state.skipped.mapNotNull { Dates.parse(it) }.filter { !it.isBefore(today) }.sorted()
     }
@@ -279,7 +287,9 @@ fun TonightScreen(
             // rather than a band the list cannot reach: items scroll beneath the blur instead of
             // stopping short of it.
             top = 4.dp + chromePadding.calculateTopPadding(),
-            bottom = 28.dp + chromePadding.calculateBottomPadding(),
+            // Clear the Quick log button at the end of the list so it never covers the last
+            // card's Edit and Delete actions.
+            bottom = 80.dp + chromePadding.calculateBottomPadding(),
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -357,7 +367,7 @@ fun TonightScreen(
                 BalanceNudgeCard(
                     nudge = balanceNudge,
                     onCheck = onOpenBalances,
-                    onManagePayouts = onOpenBalances,
+                    onManagePayouts = onReviewPayouts,
                 )
             }
         }
@@ -414,8 +424,8 @@ fun TonightScreen(
                     modifier = Modifier.fillMaxWidth().pressScale(skipPress),
                 ) { Text("Skip night") }
                 Text(
-                    "Use Log for food, spends, cash rides or a shift without starting the timer. " +
-                        "Gas is logged on Balances.",
+                    "Use the + button (Quick log) for food, spends, cash rides or a shift without " +
+                        "starting the timer. Gas is logged on Money.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -675,7 +685,7 @@ fun TonightScreen(
                         Text("No dated bills yet", style = MaterialTheme.typography.titleSmall)
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            "Add a due date to a bill or goal on the Items tab and it will be spread across your driving nights.",
+                            "Add a due date to a bill or goal on the Bills tab and it will be spread across your driving nights.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -701,7 +711,7 @@ fun TonightScreen(
             Column {
                 SectionHeader(
                     text = "Recent nights",
-                    trailing = if (state.shifts.isEmpty()) "none" else "${state.shifts.size} logged",
+                    trailing = if (loggedShifts.isEmpty()) "none" else "${loggedShifts.size} logged",
                 )
                 recentShifts.firstOrNull()?.let { latest ->
                     val latestDate = Dates.parse(latest.date)?.let(Dates::short) ?: latest.date
@@ -735,11 +745,14 @@ fun TonightScreen(
 
         if (recentShifts.isEmpty()) {
             item(key = "recent-empty") {
-                Text(
-                    "No shifts logged yet.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Column {
+                    Text(
+                        "No shifts logged yet.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    TextButton(onClick = { loggingShift = true }) { Text("Log your first shift") }
+                }
             }
         }
 
@@ -757,54 +770,47 @@ fun TonightScreen(
         }
     }
 
-    if (quickActionsOpen) {
-        BackHandler { quickActionsOpen = false }
-        Box(
-            Modifier
-                .fillMaxSize()
-                .clickable(role = Role.Button, onClick = { quickActionsOpen = false })
-                .semantics { contentDescription = "Dismiss quick log menu" },
-        )
-        Surface(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 16.dp, bottom = chromePadding.calculateBottomPadding() + 16.dp),
-            shape = MaterialTheme.shapes.large,
-            tonalElevation = 4.dp,
-        ) {
-            Column(
-                Modifier
-                    .heightIn(max = 420.dp)
-                    .verticalScroll(rememberScrollState())
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text("Quick log", style = MaterialTheme.typography.titleSmall)
-                if (state.activeShiftStartedAt == null) {
-                    TextButton(onClick = { quickActionsOpen = false; loggingShift = true }) {
-                        Text("Log shift")
-                    }
-                }
-                TextButton(onClick = { quickActionsOpen = false; loggingFood = true }) {
-                    Text("Log food")
-                }
-                TextButton(onClick = { quickActionsOpen = false; loggingSpend = true }) {
-                    Text("Log a spend")
-                }
-                TextButton(onClick = { quickActionsOpen = false; loggingCashRide = true }) {
-                    Text("Log cash ride")
-                }
-                OutlinedButton(onClick = { quickActionsOpen = false }) { Text("Close") }
-            }
-        }
-    } else {
-        SmallFloatingActionButton(
-            onClick = { quickActionsOpen = true },
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 16.dp, bottom = chromePadding.calculateBottomPadding() + 16.dp),
-        ) {
+    // A Material menu, not a hand-drawn overlay: it opens in its own focus window, so a screen
+    // reader reads only the items, Back closes it, and a tap outside dismisses it.
+    Box(
+        modifier = Modifier
+            .align(Alignment.BottomEnd)
+            .padding(end = 16.dp, bottom = chromePadding.calculateBottomPadding() + 16.dp),
+    ) {
+        SmallFloatingActionButton(onClick = { quickActionsOpen = true }) {
             Icon(Icons.Filled.Add, contentDescription = "Quick log")
+        }
+        DropdownMenu(
+            expanded = quickActionsOpen,
+            onDismissRequest = { quickActionsOpen = false },
+        ) {
+            Text(
+                "Quick log",
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            )
+            if (state.activeShiftStartedAt == null) {
+                DropdownMenuItem(
+                    text = { Text("Log shift") },
+                    onClick = { quickActionsOpen = false; loggingShift = true },
+                )
+            }
+            DropdownMenuItem(
+                text = { Text("Log food") },
+                onClick = { quickActionsOpen = false; loggingFood = true },
+            )
+            DropdownMenuItem(
+                text = { Text("Log a spend") },
+                onClick = { quickActionsOpen = false; loggingSpend = true },
+            )
+            DropdownMenuItem(
+                text = { Text("Log cash ride") },
+                onClick = { quickActionsOpen = false; loggingCashRide = true },
+            )
+            DropdownMenuItem(
+                text = { Text("Add a tip") },
+                onClick = { quickActionsOpen = false; tipping = true },
+            )
         }
     }
     }
@@ -875,8 +881,12 @@ fun TonightScreen(
             state = state,
             onDismiss = { loggingSpend = false },
             onSubmit = { what, cents, account ->
-                actions.logSpend(what, cents, account)
-                onMessage("${Money.format(cents)} · $what · ${account.label}")
+                val move = actions.logSpend(what, cents, account)
+                if (move != null) {
+                    onUndo("${Money.format(cents)} · $what · ${account.label}") {
+                        actions.undoMoneyMove(move)
+                    }
+                }
             },
         )
     }
@@ -942,7 +952,10 @@ fun TonightScreen(
     if (closingOut) {
         CloseOutDialog(
             state = state,
-            onDismiss = { closingOut = false },
+            onDismiss = {
+                closingOut = false
+                onCloseOutDismissed()
+            },
             onSubmit = { shifts ->
                 actions.logShifts(shifts)
                 closingOut = false
@@ -952,6 +965,7 @@ fun TonightScreen(
             onOpenFull = { draft ->
                 mountedShiftDraft = draft
                 closingOut = false
+                onCloseOutDismissed()
                 loggingShift = true
             },
         )
@@ -1260,7 +1274,7 @@ private fun BalanceNudgeCard(
                 OutlinedButton(onClick = onCheck, modifier = Modifier.weight(1f)) { Text("Check now") }
                 if (nudge.pendingCents > 0L) {
                     Button(onClick = onManagePayouts, modifier = Modifier.weight(1f)) {
-                        Text("Review payouts", maxLines = 1)
+                        Text("Review payouts", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -1533,7 +1547,7 @@ private fun ShiftCard(shift: Shift, onEdit: () -> Unit, onDelete: () -> Unit) {
                             if (shift.gasCents > 0) append(" · gas ${Money.format(shift.gasCents)}")
                             if (shift.foodCents > 0) append(" · food ${Money.format(shift.foodCents)}")
                             if (shift.otherCents > 0) {
-                                append(" · tolls ${Money.format(shift.otherCents)}")
+                                append(" · other costs ${Money.format(shift.otherCents)}")
                             }
                             if (shift.milesTenths > 0) append(" · ${Coach.tenthsToMiles(shift.milesTenths)} mi")
                         },

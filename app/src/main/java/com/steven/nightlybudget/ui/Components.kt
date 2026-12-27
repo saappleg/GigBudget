@@ -847,9 +847,15 @@ fun ExpandablePanel(
     modifier: Modifier = Modifier,
     summary: String? = null,
     initiallyExpanded: Boolean = false,
+    /**
+     * When true, unfolds the panel. A deep link into a tab keeps its saved scroll and fold-out
+     * state, so a one-shot request has to open the panel even when an earlier visit left it shut.
+     */
+    expandRequest: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     var expanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
+    LaunchedEffect(expandRequest) { if (expandRequest) expanded = true }
     val chevron by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
         label = "panelChevron",

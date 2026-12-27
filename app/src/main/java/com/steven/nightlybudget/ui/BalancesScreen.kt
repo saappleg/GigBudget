@@ -14,10 +14,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import com.steven.nightlybudget.ui.icons.AppIcons as Icons
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -87,6 +90,8 @@ fun BalancesScreen(
     chromePadding: PaddingValues = PaddingValues(),
     /** Reports a delete with an Undo action instead of stopping to confirm it. */
     onUndo: (String, () -> Unit) -> Unit = { text, _ -> onMessage(text) },
+    /** Open with the pending payouts panel expanded, when Tonight sent the driver here. */
+    expandPendingPayouts: Boolean = false,
 ) {
     val accounts = state.visibleAccounts()
     val saved = remember(state.balances, accounts) {
@@ -358,16 +363,22 @@ fun BalancesScreen(
                                     state,
                                     parsed.values.filterNotNull().sum(),
                                 )
-                                actions.setBalances(parsed.mapValues { (_, cents) -> cents ?: 0L })
-                                onMessage(
-                                    if (freed > 0L) {
-                                        "Balances saved — ${Money.format(freed)} of what was set " +
-                                            "aside came out with it, so it is back in what you need " +
-                                            "to earn"
-                                    } else {
-                                        "Balances saved — targets and widget updated"
-                                    },
-                                )
+                                val ok = actions.setBalances(parsed.mapValues { (_, cents) -> cents ?: 0L })
+                                if (ok) {
+                                    // Saved values are now the drafts, so later edits start clean.
+                                    onBalanceDraftsChange(emptyMap())
+                                    onMessage(
+                                        if (freed > 0L) {
+                                            "Balances saved — ${Money.format(freed)} of what was set " +
+                                                "aside came out with it, so it is back in what you need " +
+                                                "to earn"
+                                        } else {
+                                            "Balances saved — targets and widget updated"
+                                        },
+                                    )
+                                } else {
+                                    onMessage("Could not save balances. Your previous amounts are kept.")
+                                }
                             },
                             enabled = changed,
                             modifier = Modifier.weight(1f),
@@ -415,7 +426,12 @@ fun BalancesScreen(
             }
         ) {
             item(key = "pending") {
-                PendingCard(state = state, actions = actions, onMessage = onMessage)
+                PendingCard(
+                    state = state,
+                    actions = actions,
+                    onMessage = onMessage,
+                    initiallyExpanded = expandPendingPayouts,
+                )
             }
         }
 
@@ -659,7 +675,9 @@ fun BalancesScreen(
 
     if (loggingFillUp) {
         FillUpDialog(
-            defaultDate = LocalDate.now(),
+            // The budget night, not the calendar day: a 1 a.m. fill-up belongs to the night it
+            // was bought on, like every other spend.
+            defaultDate = Dates.nightDateAt(state.settings),
             state = state,
             draft = fillDraft,
             onDismiss = {
@@ -667,10 +685,14 @@ fun BalancesScreen(
                 fillDraft = null
             },
             onSubmit = { fillUp ->
-                actions.logFillUp(fillUp)
                 loggingFillUp = false
                 fillDraft = null
-                onMessage("Fill-up saved — ${Money.format(fillUp.costCents)} of gas")
+                val move = actions.logFillUp(fillUp)
+                if (move != null) {
+                    onUndo("Fill-up saved — ${Money.format(fillUp.costCents)} of gas") {
+                        actions.undoMoneyMove(move)
+                    }
+                }
             },
         )
     }
@@ -680,8 +702,12 @@ fun BalancesScreen(
             state = state,
             onDismiss = { loggingSpend = false },
             onSubmit = { what, cents, account ->
-                actions.logSpend(what, cents, account)
-                onMessage("${Money.format(cents)} · $what · ${account.label}")
+                val move = actions.logSpend(what, cents, account)
+                if (move != null) {
+                    onUndo("${Money.format(cents)} · $what · ${account.label}") {
+                        actions.undoMoneyMove(move)
+                    }
+                }
             },
         )
     }
@@ -979,7 +1005,14 @@ private fun TransferDialog(
                     accounts.forEach { account ->
                         FilterChip(
                             selected = from == account,
-                            onClick = { from = account },
+                            onClick = {
+                                from = account
+                                // The destination row hides the source account, so move the
+                                // destination instead of leaving nothing selected.
+                                if (to == account) {
+                                    to = accounts.firstOrNull { it != account } ?: to
+                                }
+                            },
                             label = {
                                 Text("${account.label} · ${Money.format(state.balance(account))}")
                             },
@@ -1056,7 +1089,12 @@ private fun ActivityRow(event: MoneyActivity) {
  * landed — otherwise the app would happily spend money that is still on its way.
  */
 @Composable
-private fun PendingCard(state: AppState, actions: AppActions, onMessage: (String) -> Unit) {
+private fun PendingCard(
+    state: AppState,
+    actions: AppActions,
+    onMessage: (String) -> Unit,
+    initiallyExpanded: Boolean = false,
+) {
     val waiting = Account.GIGS.filter {
         state.payoutTiming(it) == PayoutTiming.WEEKLY && state.pendingBalance(it) > 0L
     }
@@ -1066,6 +1104,8 @@ private fun PendingCard(state: AppState, actions: AppActions, onMessage: (String
     ExpandablePanel(
         title = "Weekly payouts still to arrive",
         summary = "${Money.format(waitingCents)} pending · record a full or partial transfer",
+        initiallyExpanded = initiallyExpanded,
+        expandRequest = initiallyExpanded,
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
@@ -1225,7 +1265,10 @@ private fun ReconcileDialog(
         onDismissRequest = onDismiss,
         title = { Text("Compare balances") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Text(
                     "Enter what each account actually holds. Anything different is shown as a " +
                         "difference and saved as one logged adjustment.",

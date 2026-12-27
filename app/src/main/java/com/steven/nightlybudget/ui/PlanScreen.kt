@@ -77,6 +77,8 @@ fun PlanScreen(
     modifier: Modifier = Modifier,
     /** What the chrome (app bar above, nav capsule below) covers, so the list can run under it. */
     chromePadding: PaddingValues = PaddingValues(),
+    /** Reports a delete with an Undo action instead of removing it for good. */
+    onUndo: (String, () -> Unit) -> Unit = { _, _ -> },
 ) {
     val today = target.today
     val weekPlan = remember(state, target) { Coach.weekPlan(state, target) }
@@ -232,7 +234,7 @@ fun PlanScreen(
                         }
                         if (upcomingBills.size > 8) {
                             Text(
-                                "Showing the next 8 of ${upcomingBills.size} unpaid bills. See Items for the full list.",
+                                "Showing the next 8 of ${upcomingBills.size} unpaid bills. See Bills for the full list.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -253,7 +255,7 @@ fun PlanScreen(
                 initiallyExpanded = false,
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    GoalsCard(state = state, target = target, actions = actions)
+                    GoalsCard(state = state, target = target, actions = actions, onUndo = onUndo)
                     HorizonCard(reading = horizon)
                 }
             }
@@ -262,14 +264,14 @@ fun PlanScreen(
         item(key = "planning-tools") {
             ExpandablePanel(
                 title = "Planning tools",
-                summary = "What-if plans, time off, taxes and quests",
+                summary = "What-if bill, nights off, taxes and quests",
                 initiallyExpanded = false,
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     WhatIfCard(state = state, target = target)
-                    NightOffCard(state = state, today = target.today, actions = actions)
+                    NightsOffCard(state = state, today = target.today, actions = actions)
                     TaxCard(state = state, today = target.today, actions = actions)
-                    QuestCard(state = state, actions = actions)
+                    QuestCard(state = state, actions = actions, onUndo = onUndo)
                 }
             }
         }
@@ -344,7 +346,6 @@ fun PlanScreen(
                             }
                         }
                     }
-                    TimeOffCard(state = state, actions = actions, today = today)
                     PanelCard(modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.fillMaxWidth().padding(16.dp)) {
                             Text("Pay-week starts", style = MaterialTheme.typography.titleMedium)
@@ -631,74 +632,14 @@ private fun nightWindowLabel(state: AppState, date: LocalDate): String {
 }
 
 /**
- * A range the driver has already decided to take off. It is kept apart from a skip because the two
- * mean different things: a skip is a night missed, a planned week off is a decision, and only the
- * first should carry into the week after it.
- */
-@Composable
-private fun TimeOffCard(state: AppState, actions: AppActions, today: LocalDate) {
-    var from by remember { mutableStateOf(today) }
-    var to by remember { mutableStateOf(today.plusDays(2)) }
-    val days = remember(state.timeOff) {
-        state.timeOff.mapNotNull { Dates.parse(it) }.sorted()
-    }
-    PanelCard(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("Time off", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "A range you have decided not to drive. A whole week planned off carries nothing " +
-                    "into the week you come back, so a holiday stays a holiday.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(10.dp))
-            DatePickerRow(label = "From", date = from, onDateSelected = { from = it })
-            Spacer(Modifier.height(6.dp))
-            DatePickerRow(label = "To", date = to, onDateSelected = { to = it })
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = { actions.setTimeOff(from, to, true) },
-                    modifier = Modifier.weight(1f),
-                ) { Text("Mark off") }
-                if (days.isNotEmpty()) {
-                    OutlinedButton(
-                        onClick = { actions.setTimeOff(days.first(), days.last(), false) },
-                        modifier = Modifier.weight(1f),
-                    ) { Text("Clear") }
-                }
-            }
-            if (days.isNotEmpty()) {
-                Spacer(Modifier.height(8.dp))
-                // A range is only honest when every date between the ends is off; separate days are
-                // counted rather than implied into one span.
-                val contiguous = ChronoUnit.DAYS.between(days.first(), days.last()) == days.size - 1L
-                Text(
-                    "${days.size} day${if (days.size == 1) "" else "s"} off" +
-                        if (contiguous) " · ${Dates.short(days.first())} – ${Dates.short(days.last())}" else "",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
-        }
-    }
-}
-
-/**
- * A dry run: change one thing and read the consequence without touching the budget. Nothing here is
- * committed — the day rows above still own skipping.
+ * A dry run: add one bill and read the consequence without touching the budget. Nothing here is
+ * saved. Pricing a night off lives in the Nights off card, so there is one such tool, not two.
  */
 @Composable
 private fun WhatIfCard(state: AppState, target: TargetResult) {
     val today = target.today
     val actualNow = java.time.LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MINUTES)
-    var skip by remember { mutableStateOf(false) }
     var billText by remember { mutableStateOf("") }
-
-    val skippedState = if (skip) state.copy(skipped = state.skipped + Dates.key(today)) else state
-    val alt = remember(skippedState, today, actualNow) {
-        TargetEngine.compute(skippedState, today, actualNow.toLocalTime(), actualNow)
-    }
 
     val billCents = Money.parseToCents(billText)
     val billState = if (billCents != null && billCents > 0L) {
@@ -719,28 +660,15 @@ private fun WhatIfCard(state: AppState, target: TargetResult) {
 
     PanelCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("What if…", style = MaterialTheme.typography.titleMedium)
+            Text("What if I add a bill?", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Preview a change before you commit to it. Nothing here is saved.",
+                "Preview a one-time bill before you commit to it. Nothing here is saved.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(10.dp))
-            FilterChip(
-                selected = skip,
-                onClick = { skip = !skip },
-                label = { Text(if (skip) "Tonight skipped" else "Skip tonight") },
-            )
-            Spacer(Modifier.height(8.dp))
-            KeyValueRow("Tonight", "${Money.format(alt.totalCents)} (${Money.signed(alt.totalCents - target.totalCents)})")
-            KeyValueRow(
-                "This week",
-                "${Money.format(alt.weekSummary.targetCents)} " +
-                    "(${Money.signed(alt.weekSummary.targetCents - target.weekSummary.targetCents)})",
-            )
-            Spacer(Modifier.height(10.dp))
             DraftMoneyField(
-                label = "Add a one-time bill due in 3 days",
+                label = "One-time bill due in 3 days",
                 value = billText,
                 onValueChange = { billText = it },
             )
@@ -752,6 +680,11 @@ private fun WhatIfCard(state: AppState, target: TargetResult) {
                         "(${Money.signed(billTarget.totalCents - target.totalCents)})",
                     valueColor = MaterialTheme.colorScheme.primary,
                 )
+                KeyValueRow(
+                    "This week",
+                    "${Money.format(billTarget.weekSummary.targetCents)} " +
+                        "(${Money.signed(billTarget.weekSummary.targetCents - target.weekSummary.targetCents)})",
+                )
             }
         }
     }
@@ -759,7 +692,11 @@ private fun WhatIfCard(state: AppState, target: TargetResult) {
 
 /** Platform quests: the bonus per remaining ride is what makes a thin offer worth taking. */
 @Composable
-private fun QuestCard(state: AppState, actions: AppActions) {
+private fun QuestCard(
+    state: AppState,
+    actions: AppActions,
+    onUndo: (String, () -> Unit) -> Unit = { _, _ -> },
+) {
     var adding by remember { mutableStateOf(false) }
 
     PanelCard(Modifier.fillMaxWidth()) {
@@ -799,11 +736,19 @@ private fun QuestCard(state: AppState, actions: AppActions) {
                         )
                     }
                     if (!quest.done) {
+                        if (quest.ridesDone > 0) {
+                            TextButton(onClick = {
+                                actions.updateQuest(quest.copy(ridesDone = quest.ridesDone - 1))
+                            }) { Text("−1") }
+                        }
                         TextButton(onClick = {
                             actions.updateQuest(quest.copy(ridesDone = quest.ridesDone + 1))
                         }) { Text("+1") }
                     }
-                    TextButton(onClick = { actions.deleteQuest(quest.id) }) { Text("Remove") }
+                    TextButton(onClick = {
+                        actions.deleteQuest(quest.id)
+                        onUndo("Deleted ${quest.title}", { actions.addQuest(quest) })
+                    }) { Text("Remove") }
                 }
             }
             Spacer(Modifier.height(6.dp))
@@ -841,7 +786,7 @@ private fun QuestDialog(
     val rides = ridesText.trim().toIntOrNull()
     val bonus = Money.parseToCents(bonusText)
     val valid = platforms.isNotEmpty() && title.isNotBlank() && rides != null &&
-        rides in 1..200 && bonus != null
+        rides in 1..200 && bonus != null && bonus > 0L
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1079,7 +1024,12 @@ private fun HorizonCard(reading: HorizonReading) {
  * the nightly target.
  */
 @Composable
-private fun GoalsCard(state: AppState, target: TargetResult, actions: AppActions) {
+private fun GoalsCard(
+    state: AppState,
+    target: TargetResult,
+    actions: AppActions,
+    onUndo: (String, () -> Unit) -> Unit = { _, _ -> },
+) {
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Goal?>(null) }
     // One reading of the goals, split into the ones still being built and the finished ones.
@@ -1125,7 +1075,10 @@ private fun GoalsCard(state: AppState, target: TargetResult, actions: AppActions
                         }
                     }
                     TextButton(onClick = { editing = progress.goal }) { Text("Edit") }
-                    TextButton(onClick = { actions.deleteGoal(progress.goal.id) }) {
+                    TextButton(onClick = {
+                        actions.deleteGoal(progress.goal.id)
+                        onUndo("Deleted ${progress.goal.name}") { actions.addGoal(progress.goal) }
+                    }) {
                         Text("Remove")
                     }
                 }

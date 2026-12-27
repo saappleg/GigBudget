@@ -15,6 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,24 +30,45 @@ import com.steven.nightlybudget.data.GeminiModels
 import com.steven.nightlybudget.domain.AppState
 import com.steven.nightlybudget.domain.CoachPrompt
 import com.steven.nightlybudget.domain.TargetResult
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.text.input.rememberTextFieldState
+
+/**
+ * The second opinion's answer and request state. Held above the tab content so switching tabs does
+ * not drop a reply or cancel a request that is still running.
+ */
+@Stable
+class GeminiCoachState {
+    var asking by mutableStateOf(false)
+    var reply by mutableStateOf<String?>(null)
+    var answeredBy by mutableStateOf<String?>(null)
+    var error by mutableStateOf<String?>(null)
+}
 
 /**
  * A second opinion on tonight, from Gemini, with the driver's own key. Opt-in by construction: with
  * no key stored, nothing leaves the phone and the panel only explains how to turn it on.
  */
 @Composable
-fun GeminiCoachCard(state: AppState, target: TargetResult, modifier: Modifier = Modifier) {
+fun GeminiCoachCard(
+    state: AppState,
+    target: TargetResult,
+    modifier: Modifier = Modifier,
+    coachState: GeminiCoachState = remember { GeminiCoachState() },
+    /** The scope the request runs in; BudgetApp's outlives this card so a tab change cannot drop it. */
+    requestScope: CoroutineScope? = null,
+) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val localScope = rememberCoroutineScope()
+    val scope = requestScope ?: localScope
     var key by remember { mutableStateOf(GeminiKey.read(context)) }
     var editingKey by remember { mutableStateOf(false) }
-    var asking by remember { mutableStateOf(false) }
-    var reply by remember { mutableStateOf<String?>(null) }
-    var answeredBy by remember { mutableStateOf<String?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
+    val asking = coachState.asking
+    val reply = coachState.reply
+    val answeredBy = coachState.answeredBy
+    val error = coachState.error
     var slow by remember { mutableStateOf(false) }
 
     // Google can queue a free-tier request for over half a minute; say so instead of looking frozen.
@@ -92,25 +114,25 @@ fun GeminiCoachCard(state: AppState, target: TargetResult, modifier: Modifier = 
                             val savedKey = key
                             if (savedKey == null) return@Button
                             scope.launch {
-                                asking = true
-                                error = null
-                                reply = null
-                                answeredBy = null
+                                coachState.asking = true
+                                coachState.error = null
+                                coachState.reply = null
+                                coachState.answeredBy = null
                                 GeminiClient
                                     .ask(savedKey, CoachPrompt.build(target, state.settings)) { delta ->
                                         // The callback runs while the request is still open, so the
                                         // card fills in instead of sitting blank.
-                                        reply = (reply ?: "") + delta
+                                        coachState.reply = (coachState.reply ?: "") + delta
                                     }
                                     .onSuccess { answer ->
-                                        reply = answer.text
-                                        answeredBy = GeminiModels.displayName(answer.model)
+                                        coachState.reply = answer.text
+                                        coachState.answeredBy = GeminiModels.displayName(answer.model)
                                     }
                                     .onFailure { failure ->
-                                        if (reply.isNullOrBlank()) reply = null
-                                        error = failure.message ?: "Gemini did not answer"
+                                        if (coachState.reply.isNullOrBlank()) coachState.reply = null
+                                        coachState.error = failure.message ?: "Gemini did not answer"
                                     }
-                                asking = false
+                                coachState.asking = false
                             }
                         },
                         enabled = !asking,
@@ -145,8 +167,8 @@ fun GeminiCoachCard(state: AppState, target: TargetResult, modifier: Modifier = 
                 }
                 TextButton(
                     onClick = {
-                        reply = null
-                        answeredBy = null
+                        coachState.reply = null
+                        coachState.answeredBy = null
                     },
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(
                         horizontal = 0.dp,
@@ -171,15 +193,15 @@ fun GeminiCoachCard(state: AppState, target: TargetResult, modifier: Modifier = 
             onSave = { entered ->
                 GeminiKey.save(context, entered)
                 key = GeminiKey.read(context)
-                reply = null
-                error = null
+                coachState.reply = null
+                coachState.error = null
                 editingKey = false
             },
             onClear = {
                 GeminiKey.clear(context)
                 key = null
-                reply = null
-                error = null
+                coachState.reply = null
+                coachState.error = null
                 editingKey = false
             },
             onDismiss = { editingKey = false },

@@ -147,55 +147,112 @@ fun TaxCard(state: AppState, today: LocalDate, actions: AppActions) {
 }
 
 /**
- * A night off, priced before it is taken. It asks the same engine that builds the nightly number to
- * build it again with that date off, so the answer cannot disagree with the plan.
+ * The one place to plan nights off, single night or a range, priced before they are taken. It asks
+ * the same engine that builds the nightly number to build it again with those dates planned off, so
+ * the answer cannot disagree with the plan.
+ *
+ * A planned night off is not a missed night: the bills spread over the nights left, and a whole week
+ * off carries nothing into the next. A night already missed is a skip — the week strip above keeps
+ * its own Skip and Restore for that.
  */
 @Composable
-fun NightOffCard(state: AppState, today: LocalDate, actions: AppActions) {
+fun NightsOffCard(state: AppState, today: LocalDate, actions: AppActions) {
     val suggested = remember(state.timeOff, today) {
         Schedule.nextNight(state, today.plusDays(1)) ?: today.plusDays(1)
     }
-    var date by remember { mutableStateOf(suggested) }
+    var from by remember { mutableStateOf(suggested) }
+    var to by remember { mutableStateOf(suggested) }
     val actualNow = java.time.LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MINUTES)
-    val reading = remember(state, date, today, actualNow) {
-        NightOff.read(state, today, date, actualNow.toLocalTime(), actualNow)
+    val reading = remember(state, from, to, today, actualNow) {
+        NightOff.readRange(state, today, from, to, actualNow.toLocalTime(), actualNow)
     }
+    val range = from != to
+    val days = remember(state.timeOff) {
+        state.timeOff.mapNotNull { Dates.parse(it) }.sorted()
+    }
+    val fromKey = Dates.key(from)
 
     PanelCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("What if I take a night off", style = MaterialTheme.typography.titleMedium)
+            Text("Nights off", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Nothing is lost — the week just has one fewer night under it. Pick the date and see " +
-                    "what the other nights pick up.",
+                "Price a night or a range before you take it off. A planned night off is not a missed " +
+                    "night: the week's bills spread over the nights left, and a whole week off carries " +
+                    "nothing into the next. A night you missed is a skip — use Skip on that day above.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(10.dp))
-            DatePickerRow(label = "Night off", date = date, onDateSelected = { date = it })
+            DatePickerRow(
+                label = "From",
+                date = from,
+                onDateSelected = {
+                    from = it
+                    if (to.isBefore(it)) to = it
+                },
+            )
+            Spacer(Modifier.height(6.dp))
+            DatePickerRow(
+                label = "To",
+                date = to,
+                supporting = if (range) null else "Same as From for one night.",
+                onDateSelected = {
+                    if (it.isBefore(from)) from = it
+                    to = it
+                },
+            )
             Spacer(Modifier.height(10.dp))
-            NightOffLines(reading)
+            NightOffLines(reading, from, to)
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
-                    onClick = { actions.setTimeOff(date, date, true) },
+                    onClick = { actions.setTimeOff(from, to, true) },
                     enabled = reading.isNight,
                     modifier = Modifier.weight(1f),
-                ) { Text("Take it off") }
-                OutlinedButton(
-                    onClick = { actions.setTimeOff(date, date, false) },
-                    enabled = !reading.isNight,
-                    modifier = Modifier.weight(1f),
-                ) { Text("Drive it") }
+                ) { Text(if (range) "Take them off" else "Take it off") }
+                when {
+                    !range && fromKey in state.skipped -> OutlinedButton(
+                        onClick = { actions.setSkipped(from, false) },
+                        modifier = Modifier.weight(1f),
+                    ) { Text("Restore") }
+                    !range && fromKey in state.timeOff -> OutlinedButton(
+                        onClick = { actions.setTimeOff(from, from, false) },
+                        modifier = Modifier.weight(1f),
+                    ) { Text("Drive it") }
+                    days.isNotEmpty() -> OutlinedButton(
+                        onClick = { actions.setTimeOff(days.first(), days.last(), false) },
+                        modifier = Modifier.weight(1f),
+                    ) { Text("Clear") }
+                }
+            }
+            if (days.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                // A range is only honest when every date between the ends is off; separate days are
+                // counted rather than implied into one span.
+                val contiguous = java.time.temporal.ChronoUnit.DAYS.between(days.first(), days.last()) ==
+                    days.size - 1L
+                Text(
+                    "${days.size} day${if (days.size == 1) "" else "s"} off" +
+                        if (contiguous) " · ${Dates.short(days.first())} – ${Dates.short(days.last())}" else "",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun NightOffLines(reading: NightOffReading) {
+private fun NightOffLines(reading: NightOffReading, from: LocalDate, to: LocalDate) {
+    val range = from != to
     if (reading.alreadyOff) {
         Text(
-            "${Dates.short(reading.date)} is already not a night, so the plan reads the same either way.",
+            if (range) {
+                "${Dates.short(from)} – ${Dates.short(to)} are already not nights, so the plan " +
+                    "reads the same either way."
+            } else {
+                "${Dates.short(reading.date)} is already not a night, so the plan reads the same either way."
+            },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -203,7 +260,7 @@ private fun NightOffLines(reading: NightOffReading) {
     }
     KeyValueRow("Tonight", Money.format(reading.baselineTonightCents))
     KeyValueRow(
-        "Tonight without it",
+        if (range) "Tonight with them off" else "Tonight without it",
         Money.format(reading.withoutTonightCents),
         MaterialTheme.colorScheme.primary,
     )
@@ -212,7 +269,7 @@ private fun NightOffLines(reading: NightOffReading) {
         "${Money.format(reading.baselineWeekCents)} → ${Money.format(reading.withoutWeekCents)}",
     )
     KeyValueRow(
-        "A night",
+        if (range) "A night after" else "A night",
         "${Money.format(reading.baselinePerNightCents)} → " +
             "${Money.format(reading.withoutPerNightCents)} " +
             "(${Money.signed(reading.withoutPerNightCents - reading.baselinePerNightCents)})",
@@ -221,7 +278,11 @@ private fun NightOffLines(reading: NightOffReading) {
     Text(
         text = when {
             reading.costsNothing ->
-                "The week already had enough nights: taking it off costs the plan nothing."
+                if (range) {
+                    "The week already had enough nights: taking them off costs the plan nothing."
+                } else {
+                    "The week already had enough nights: taking it off costs the plan nothing."
+                }
             reading.extraPerNightCents > 0L ->
                 "The ${reading.withoutNightsLeft} nights left would each carry " +
                     "${Money.format(reading.extraPerNightCents)} more."

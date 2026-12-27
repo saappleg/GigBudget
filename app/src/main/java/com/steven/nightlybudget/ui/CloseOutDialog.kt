@@ -423,7 +423,7 @@ fun CloseOutDialog(
                             Modifier.fillMaxWidth().padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Text("If I stop now", style = MaterialTheme.typography.titleSmall)
+                            Text("What logging this leaves", style = MaterialTheme.typography.titleSmall)
                             reading.nights.forEach { night ->
                                 Text(
                                     "${Dates.short(night.date)} · ${Money.format(night.remainingCents)} left",

@@ -248,6 +248,14 @@ fun resolveDark(mode: ThemeMode, systemDark: Boolean): Boolean = when (mode) {
 @Composable
 fun darkThemeFor(mode: ThemeMode): Boolean = resolveDark(mode, isSystemInDarkTheme())
 
+/**
+ * The colour behind the first Compose frame. The window and the splash screen otherwise follow the
+ * phone's theme until Compose starts, which flashes paper on a night driver's phone and ink on a
+ * light one when the app's own choice differs.
+ */
+fun windowBackgroundColor(dark: Boolean): Int =
+    (if (dark) DarkScheme else LightScheme).background.toArgb()
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun NightlyBudgetTheme(

@@ -2,11 +2,13 @@ package com.steven.nightlybudget.data
 
 import com.steven.nightlybudget.domain.Account
 import com.steven.nightlybudget.domain.BudgetItem
+import com.steven.nightlybudget.domain.FillUp
 import com.steven.nightlybudget.domain.Payout
 import com.steven.nightlybudget.domain.PayoutTiming
 import com.steven.nightlybudget.domain.Shift
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -176,6 +178,70 @@ class MoneyUndoTest {
         assertEquals("Payment · Phone", repo.undoMoneyMove())
         assertEquals(5_000L, repo.state.value.balance(Account.BANK))
         assertFalse(repo.state.value.items.single().closed)
+    }
+
+    @Test
+    fun `a logged spend goes back with its place on the night`() {
+        val repo = repository()
+        repo.setBalances(mapOf(Account.BANK to 10_000L))
+        repo.logSpend("Toll", 500L, Account.BANK, LocalDate.of(2026, 11, 24))
+        assertEquals(9_500L, repo.state.value.balance(Account.BANK))
+        assertEquals("Spend · Toll · $5.00", repo.moneyUndoLabel())
+
+        assertEquals("Spend · Toll · $5.00", repo.undoMoneyMove())
+        assertEquals(10_000L, repo.state.value.balance(Account.BANK))
+        assertTrue(repo.state.value.shifts.isEmpty())
+    }
+
+    @Test
+    fun `a fill-up goes back out of the pump log and the account`() {
+        val repo = repository()
+        repo.setBalances(mapOf(Account.BANK to 10_000L))
+        repo.logFillUp(
+            FillUp(
+                id = "f1",
+                date = "2026-11-24",
+                gallonsThousandths = 10_000,
+                costCents = 4_000L,
+                account = Account.BANK,
+            ),
+        )
+        assertEquals(6_000L, repo.state.value.balance(Account.BANK))
+        assertEquals(1, repo.state.value.fillUps.size)
+        assertEquals("Fill-up · $40.00", repo.moneyUndoLabel())
+
+        assertEquals("Fill-up · $40.00", repo.undoMoneyMove())
+        assertEquals(10_000L, repo.state.value.balance(Account.BANK))
+        assertTrue(repo.state.value.fillUps.isEmpty())
+    }
+
+    @Test
+    fun `a snackbar undo does not reverse a later money move`() {
+        val repo = repository()
+        repo.setBalances(mapOf(Account.BANK to 10_000L))
+        val spend = repo.logSpend("Toll", 500L, Account.BANK, LocalDate.of(2026, 11, 24))
+        val fillUp = repo.logFillUp(
+            FillUp(
+                id = "f1",
+                date = "2026-11-24",
+                gallonsThousandths = 10_000,
+                costCents = 4_000L,
+                account = Account.BANK,
+            ),
+        )
+        assertNotNull(spend)
+        assertNotNull(fillUp)
+
+        // The spend's snackbar Undo must not put back the fill-up instead.
+        assertNull(repo.undoMoneyMove(spend))
+        assertEquals(5_500L, repo.state.value.balance(Account.BANK))
+        assertEquals(1, repo.state.value.fillUps.size)
+
+        // The fill-up's own Undo still works.
+        assertEquals(fillUp, repo.undoMoneyMove(fillUp))
+        assertEquals(9_500L, repo.state.value.balance(Account.BANK))
+        assertEquals(1, repo.state.value.shifts.size)
+        assertTrue(repo.state.value.fillUps.isEmpty())
     }
 
     @Test

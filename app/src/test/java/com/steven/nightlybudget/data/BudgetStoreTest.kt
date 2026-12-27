@@ -407,6 +407,23 @@ class BudgetStoreTest {
     }
 
     @Test
+    fun `a bill closed by skipping its last payment remembers how it closed`() {
+        val repository = fundedRepository()
+        repository.addItem(
+            BudgetItem("ins", "Insurance", 2_000L, "2026-03-05", Recurrence.WEEKLY, repeatCount = 1),
+        )
+
+        repository.skipOccurrence("ins")
+
+        val stored = repository.state.value.items.first { it.id == "ins" }
+        assertTrue(stored.closed)
+        assertTrue(stored.closedBySkip)
+        val reloaded = BudgetStore.decode(BudgetStore.encode(repository.state.value))
+            .items.first { it.id == "ins" }
+        assertTrue(reloaded.closedBySkip)
+    }
+
+    @Test
     fun `a paused bill stops asking for money and resumes on demand`() {
         val repository = fundedRepository()
         repository.addItem(BudgetItem("ins", "Insurance", 2_000L, "2026-03-05", Recurrence.MONTHLY))

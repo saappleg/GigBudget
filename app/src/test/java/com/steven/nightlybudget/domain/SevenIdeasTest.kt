@@ -157,6 +157,27 @@ class SevenIdeasTest {
         assertTrue(reading.alreadyOff)
     }
 
+    @Test
+    fun `a range of nights off is priced as one decision`() {
+        val state = AppState(
+            items = listOf(
+                BudgetItem("rent", "Rent", 30_000L, "2026-11-30", Recurrence.ONE_TIME),
+            ),
+        )
+        val single = NightOff.read(state, today, LocalDate.of(2026, 11, 26))
+        val two = NightOff.readRange(state, today, LocalDate.of(2026, 11, 26), LocalDate.of(2026, 11, 27))
+
+        assertTrue(two.isNight)
+        assertEquals(single.withoutNightsLeft - 1, two.withoutNightsLeft)
+        assertTrue(two.withoutPerNightCents >= single.withoutPerNightCents)
+        val reversed = NightOff.readRange(state, today, LocalDate.of(2026, 11, 27), LocalDate.of(2026, 11, 26))
+        assertEquals(two.withoutNightsLeft, reversed.withoutNightsLeft)
+        assertEquals(two.withoutPerNightCents, reversed.withoutPerNightCents)
+        val sameDay = NightOff.readRange(state, today, LocalDate.of(2026, 11, 26), LocalDate.of(2026, 11, 26))
+        assertEquals(single.withoutNightsLeft, sameDay.withoutNightsLeft)
+        assertEquals(single.withoutPerNightCents, sameDay.withoutPerNightCents)
+    }
+
     // ---- Payouts -----------------------------------------------------------------------------
 
     @Test

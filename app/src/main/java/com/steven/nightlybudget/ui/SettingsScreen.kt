@@ -171,10 +171,13 @@ fun SettingsScreen(
     val notificationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
-        notificationsAllowed = granted
+        // The prompt can return "granted" while Android still blocks this app's notifications in
+        // system settings. Check the real state before turning a switch on.
+        val allowed = granted && hasNotificationPermission()
+        notificationsAllowed = allowed
         val setting = settingAfterPermission
         settingAfterPermission = null
-        if (granted) {
+        if (allowed) {
             when (setting) {
                 NotificationSetting.REMINDER -> actions.setRemindersEnabled(true)
                 NotificationSetting.PACE -> actions.setPaceAlertEnabled(true)
@@ -182,7 +185,9 @@ fun SettingsScreen(
                 null -> Unit
             }
         } else if (setting != null) {
-            onMessage("Notification permission was denied. This setting stayed off.")
+            onMessage(
+                "Notifications are off for Gig Budget. Allow them in Android settings to turn this on.",
+            )
         }
     }
     val notificationSettings = rememberLauncherForActivityResult(
@@ -618,7 +623,7 @@ fun SettingsScreen(
                     Spacer(Modifier.width(12.dp))
                     Switch(
                         checked = state.settings.remindersEnabled,
-                        modifier = Modifier.semantics { contentDescription = "Evening reminder" },
+                        modifier = Modifier.semantics { contentDescription = "Shift reminder" },
                         onCheckedChange = { enabled ->
                             if (enabled) enableNotification(NotificationSetting.REMINDER)
                             else actions.setRemindersEnabled(false)
@@ -746,6 +751,10 @@ fun SettingsScreen(
             }
         }
 
+        // The Pro storefront stays out of shipping builds until its gated features and billing
+        // exist; the Entitlements and ProGate seam below stays in the code, and debug builds keep
+        // the preview switch for testing.
+        if (BuildConfig.DEBUG) {
         item(key = "options-header") {
             CollapsibleHeader(
                 title = "Plan & options",
@@ -827,6 +836,7 @@ fun SettingsScreen(
                     }
                 }
             }
+        }
         }
 
         item(key = "gigs-header") {
@@ -953,7 +963,7 @@ fun SettingsScreen(
                         "Instant earnings are available in that app's balance as soon as you log " +
                             "them. Weekly earnings stay pending until you record each payout. " +
                             "Changing timing applies to new earnings; weekly apps use the pay-week " +
-                            "start day selected above.",
+                            "start day set on Plan.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -963,6 +973,9 @@ fun SettingsScreen(
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 FilterChip(
                                     selected = state.payoutTiming(platform) == PayoutTiming.INSTANT,
+                                    // A weekly app with money still pending cannot switch: record the
+                                    // payout first, so the chip says so instead of doing nothing.
+                                    enabled = state.pendingBalance(platform) <= 0L,
                                     onClick = { actions.setPayoutTiming(platform, PayoutTiming.INSTANT) },
                                     label = { Text("Instant") },
                                 )
@@ -1086,6 +1099,7 @@ fun SettingsScreen(
                         "Budgets, bills, shifts and balances stay in this app's private storage.",
                         "Android backup is turned off, so the budget file is not copied to Google.",
                         "With a Gemini key, only the derived figures in the coach card are sent.",
+                        "With Plaid set up on Money, account balances are fetched through your own Worker until you disconnect the bank link.",
                         "The CSV and backup files you export go wherever you save them.",
                     ).forEach { line ->
                         Text(
@@ -1719,7 +1733,8 @@ fun SettingsScreen(
             text = {
                 Text(
                     "Bills, shifts, fuel and balances are removed and the app returns to setup. " +
-                        "A restore point is kept, so this can be undone from Restore points. " +
+                        "A restore point is kept: choose Restore a backup on the setup screen, or " +
+                        "Restore points in Settings, to bring it back. " +
                         "Plaid bank links are stored separately; disconnect them from Money first " +
                         "or they will remain connected.",
                 )
@@ -1817,7 +1832,11 @@ fun SettingsScreen(
                         }
                         pickingShiftStart = false
                         pickingShiftEnd = false
-                        if (day == null && pendingShiftEndMinute != null && !confirmingPassedShiftEnd) {
+                        // Keep the pending end when it was just routed to the running-shift
+                        // confirmation; clearing it here is what made that dialog never show.
+                        if (day == null && !confirmingShiftEndChange &&
+                            pendingShiftEndMinute != null && !confirmingPassedShiftEnd
+                        ) {
                             pendingShiftEndMinute = null
                         }
                     },
@@ -1829,6 +1848,7 @@ fun SettingsScreen(
                         pickingShiftStart = false
                         pickingShiftEnd = false
                         editingNightDay = null
+                        pendingShiftEndMinute = null
                     },
                 ) { Text("Cancel") }
             },

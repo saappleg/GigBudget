@@ -83,7 +83,8 @@ interface AppActions {
     fun updateBlock(block: com.steven.nightlybudget.domain.GigBlock)
     fun deleteBlock(id: String)
 
-    fun logFillUp(fillUp: FillUp)
+    /** Records a tank of gas; returns the undo label kept for it, or null when nothing was saved. */
+    fun logFillUp(fillUp: FillUp): String?
     fun deleteFillUp(id: String)
 
     /** Saves a recommended offer floor: minimum $/mile, minimum $/hour and pickup cap. */
@@ -126,8 +127,11 @@ interface AppActions {
     /** What the one-step money undo would put back, or null when there is nothing to undo. */
     fun moneyUndoLabel(): String?
 
-    /** Puts the accounts back the way they were before the last money move. */
-    fun undoMoneyMove(): String?
+    /**
+     * Puts the accounts back the way they were before the last money move. Pass the label kept for
+     * one move to put back only that move; null puts back whatever money move is still the last.
+     */
+    fun undoMoneyMove(expected: String? = null): String?
 
     /** The car's own numbers: charger rate and efficiency, or a rental week's included miles. */
     fun setVehicle(
@@ -184,9 +188,10 @@ interface AppActions {
 
     /**
      * Anything spent that is neither fuel nor food, charged to the account it came from. It is what
-     * keeps the week's spending complete instead of a hand-edited balance hiding the money.
+     * keeps the week's spending complete instead of a hand-edited balance hiding the money. Returns
+     * the undo label kept for it, or null when nothing was saved.
      */
-    fun logSpend(label: String, cents: Long, account: Account, night: LocalDate? = null)
+    fun logSpend(label: String, cents: Long, account: Account, night: LocalDate? = null): String?
 
     /**
      * A ride the passenger paid in cash. [cashCents] is the money in the hand; [fareCents] and
@@ -295,7 +300,7 @@ object NoopActions : AppActions {
     override fun logBlock(block: com.steven.nightlybudget.domain.GigBlock) = Unit
     override fun updateBlock(block: com.steven.nightlybudget.domain.GigBlock) = Unit
     override fun deleteBlock(id: String) = Unit
-    override fun logFillUp(fillUp: FillUp) = Unit
+    override fun logFillUp(fillUp: FillUp): String? = null
     override fun deleteFillUp(id: String) = Unit
     override fun applyOfferPolicy(policy: Policy) = Unit
     override fun setAutoAcceptEnabled(enabled: Boolean) = Unit
@@ -315,7 +320,7 @@ object NoopActions : AppActions {
     override fun setOnceAmount(itemId: String, cents: Long?) = Unit
     override fun reconcile(actual: Map<Account, Long>) = Unit
     override fun moneyUndoLabel(): String? = null
-    override fun undoMoneyMove(): String? = null
+    override fun undoMoneyMove(expected: String?): String? = null
     override fun setVehicle(
         electric: Boolean,
         kwhRateCents: Long,
@@ -342,7 +347,7 @@ object NoopActions : AppActions {
     override fun endBreak() = Unit
     override fun addTip(platform: Account, cents: Long) = Unit
     override fun logFood(cents: Long, account: Account, night: LocalDate?) = Unit
-    override fun logSpend(label: String, cents: Long, account: Account, night: LocalDate?) = Unit
+    override fun logSpend(label: String, cents: Long, account: Account, night: LocalDate?): String? = null
     override fun logCashRide(cashCents: Long, fareCents: Long, uberCents: Long, night: LocalDate?) = Unit
     override fun addExpense(name: String, cents: Long, dueDate: LocalDate, paidFrom: Account?) = Unit
     override fun quickLog(

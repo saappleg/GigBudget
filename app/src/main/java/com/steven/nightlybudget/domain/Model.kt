@@ -128,6 +128,11 @@ data class BudgetItem(
      * total across all four accounts cannot see.
      */
     val payingAccount: Account? = null,
+    /**
+     * True when the bill settled by skipping its last payment instead of paying it. A skipped final
+     * payment closes the bill without money leaving, so the settled list must not call it paid.
+     */
+    val closedBySkip: Boolean = false,
 ) {
     /** The amount this particular payment asks for: the one-off amount, or the bill's own. */
     val currentAmountCents: Long get() = onceAmountCents?.coerceAtLeast(0L) ?: amountCents

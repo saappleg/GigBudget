@@ -39,6 +39,7 @@ import com.steven.nightlybudget.domain.FarePicks
 import com.steven.nightlybudget.domain.Money
 import com.steven.nightlybudget.domain.QuickLog
 import com.steven.nightlybudget.ui.theme.NightlyBudgetTheme
+import com.steven.nightlybudget.ui.theme.darkThemeFor
 
 /**
  * The card's own pad, floating over whatever app is already on screen.
@@ -67,7 +68,9 @@ class QuickEntryActivity : ComponentActivity() {
             ?: platforms.firstOrNull()
             ?: Account.UBER
         setContent {
-            NightlyBudgetTheme {
+            // Follow the theme saved in the app, not the phone's, so this pad matches the card
+            // and the dashboard it floats over.
+            NightlyBudgetTheme(darkTheme = darkThemeFor(state.settings.themeMode)) {
                 QuickEntryDialog(
                     state = state,
                     platforms = platforms,

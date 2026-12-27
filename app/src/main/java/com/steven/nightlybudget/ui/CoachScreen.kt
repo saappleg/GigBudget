@@ -71,6 +71,7 @@ import java.time.DayOfWeek
 import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /**
@@ -91,6 +92,10 @@ fun CoachScreen(
     /** An image shared into the app from Uber or Lyft's share sheet. */
     sharedImage: Uri? = null,
     onSharedImageHandled: () -> Unit = {},
+    /** The second opinion's state, held above the tab so it survives a tab change. */
+    geminiState: GeminiCoachState = remember { GeminiCoachState() },
+    /** The scope a Gemini request runs in; null falls back to this screen's own scope. */
+    geminiScope: CoroutineScope? = null,
 ) {
     val forecast = remember(state.shifts, state.settings.drivingDays, state.settings.payoutDay, target) {
         Coach.forecast(state, target)
@@ -187,7 +192,12 @@ fun CoachScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(key = "gemini") {
-            GeminiCoachCard(state = state, target = target)
+            GeminiCoachCard(
+                state = state,
+                target = target,
+                coachState = geminiState,
+                requestScope = geminiScope,
+            )
         }
 
         item(key = "hero") { ForecastHero(forecast, target, rateGap) }

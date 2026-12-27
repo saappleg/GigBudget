@@ -102,6 +102,8 @@ fun HistoryScreen(
     var showAllNights by rememberSaveable { mutableStateOf(false) }
     var receipt by remember { mutableStateOf<Shift?>(null) }
     var editing by remember { mutableStateOf<Shift?>(null) }
+    // A date chosen from the week overview, to log a missing or planned night where the gap shows.
+    var loggingDate by remember { mutableStateOf<java.time.LocalDate?>(null) }
     // A filter for an app that has just been switched off falls back to "any app" rather than
     // leaving the list filtered by something the driver can no longer see or change.
     val activePlatform = platform.takeIf { option ->
@@ -235,8 +237,13 @@ fun HistoryScreen(
 
         if (nights.isEmpty()) {
             item(key = "nights-empty") {
+                val filtered = range != NightRange.ALL || activePlatform != NightPlatform.ANY
                 Text(
-                    "No nights match this filter. Widen it, or log a shift on Tonight.",
+                    if (filtered) {
+                        "No nights match this filter. Widen it, or log a shift on Tonight."
+                    } else {
+                        "No nights logged yet. Log a shift on Tonight."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -267,7 +274,7 @@ fun HistoryScreen(
                     "${Money.format(it.earnedCents)} earned this pay week · ${it.nights} nights"
                 } ?: "Weekly timeline, settle-up and statement exports",
             ) {
-                WeekTimeline(state, target.today)
+                WeekTimeline(state, target.today) { loggingDate = it }
                 Spacer(Modifier.height(10.dp))
                 SettleUpCard(
                     close = SettleUp.of(state, target),
@@ -648,6 +655,21 @@ fun HistoryScreen(
             },
         )
     }
+
+    loggingDate?.let { date ->
+        ShiftDialog(
+            initial = null,
+            defaultDate = date,
+            state = state,
+            onDismiss = { loggingDate = null },
+            onSubmit = { shift ->
+                actions.logShift(shift)
+                loggingDate = null
+                val logged = Dates.parse(shift.date)?.let { Dates.short(it) } ?: shift.date
+                onMessage("Night logged · $logged")
+            },
+        )
+    }
 }
 
 /**
@@ -769,7 +791,11 @@ private fun NightRow(shift: Shift, floorCents: Long, onOpen: () -> Unit) {
 }
 
 @Composable
-private fun WeekTimeline(state: AppState, today: java.time.LocalDate) {
+private fun WeekTimeline(
+    state: AppState,
+    today: java.time.LocalDate,
+    onLog: (java.time.LocalDate) -> Unit,
+) {
     val start = Dates.payWeekStart(today, state.settings.payoutDay)
     val rows = (0L..6L).map { offset ->
         val date = start.plusDays(offset)
@@ -792,14 +818,30 @@ private fun WeekTimeline(state: AppState, today: java.time.LocalDate) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Text("This pay week", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Logged, skipped, planned-off, and nights that still need a log.",
+                "Logged, skipped, planned-off, and nights that still need a log. Tap a missing, " +
+                    "planned or tonight row to log that night.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(8.dp))
             rows.forEachIndexed { index, (date, status) ->
+                // A gap or a planned night opens the shift form for that date, so it can be closed
+                // where the driver sees it. Logged and skipped rows stay plain text.
+                val canLog = status == "Missing log" || status == "Planned" || status == "Tonight"
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (canLog) {
+                                Modifier.clickable(
+                                    role = Role.Button,
+                                    onClickLabel = "Log shift",
+                                ) { onLog(date) }
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -817,6 +859,14 @@ private fun WeekTimeline(state: AppState, today: java.time.LocalDate) {
                             else -> MaterialTheme.colorScheme.onSurfaceVariant
                         },
                     )
+                    if (canLog) {
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            "Log",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                 }
                 if (index < rows.lastIndex) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
@@ -998,44 +1048,44 @@ private fun SettleUpCard(
                     color = MaterialTheme.colorScheme.tertiary,
                 )
             }
-            if (close.nextWeekCents > 0L) {
-                Spacer(Modifier.height(12.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
-                Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(12.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+            Spacer(Modifier.height(12.dp))
+            // Shown even at $0.00: a week with no driving nights set asks nothing, and the
+            // hint and the buttons below are exactly what the driver needs to fix that.
+            Text(
+                "Next week asks ${Money.format(close.nextWeekCents)}" +
+                    if (close.nextWeekNights > 0) {
+                        " over ${close.nextWeekNights} night${if (close.nextWeekNights == 1) "" else "s"} " +
+                            "· ${Money.format(close.perNightNextCents)} a night" +
+                            // The carried gap is only final once the week is over; before then the
+                            // nights still left can still close it.
+                            if (close.closing) ", gap included."
+                            else " if the week closes as it stands."
+                    } else {
+                        "."
+                    },
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            if (close.nextWeekNights == 0) {
                 Text(
-                    "Next week asks ${Money.format(close.nextWeekCents)}" +
-                        if (close.nextWeekNights > 0) {
-                            " over ${close.nextWeekNights} night${if (close.nextWeekNights == 1) "" else "s"} " +
-                                "· ${Money.format(close.perNightNextCents)} a night" +
-                                // The carried gap is only final once the week is over; before then the
-                                // nights still left can still close it.
-                                if (close.closing) ", gap included."
-                                else " if the week closes as it stands."
-                        } else {
-                            "."
-                        },
-                    style = MaterialTheme.typography.bodyMedium,
+                    "No driving nights are set for next week yet. Set them in Settings → Shift & alerts.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (close.nextWeekNights == 0) {
-                    Text(
-                        "No driving nights are set for next week yet. Set them in Settings → Shift & alerts.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+            }
+            Spacer(Modifier.height(10.dp))
+            // The card is where the week is read, so it is also where the next one is set.
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onSetDrivingDays, modifier = Modifier.weight(1f)) {
+                    Text("Driving days", maxLines = 1)
                 }
-                Spacer(Modifier.height(10.dp))
-                // The card is where the week is read, so it is also where the next one is set.
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = onSetDrivingDays, modifier = Modifier.weight(1f)) {
-                        Text("Driving days", maxLines = 1)
-                    }
-                    OutlinedButton(onClick = onSaveClosingPoint, modifier = Modifier.weight(1f)) {
-                        Text("Save a point", maxLines = 1)
-                    }
+                OutlinedButton(onClick = onSaveClosingPoint, modifier = Modifier.weight(1f)) {
+                    Text("Save a point", maxLines = 1)
                 }
-                TextButton(onClick = onSaveStatement, modifier = Modifier.fillMaxWidth()) {
-                    Text("Save this week as a statement")
-                }
+            }
+            TextButton(onClick = onSaveStatement, modifier = Modifier.fillMaxWidth()) {
+                Text("Save this week as a statement")
             }
         }
     }

@@ -1184,7 +1184,7 @@ fun ItemDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (initial == null) "New item" else "Edit item") },
+        title = { Text(if (initial == null) "New bill or goal" else "Edit bill or goal") },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -1382,6 +1382,11 @@ fun ItemDialog(
                             setAsideCents = (initial?.setAsideCents ?: 0L).coerceAtMost(amount ?: 0L),
                             closed = initial?.closed ?: false,
                             lastPaidDate = initial?.lastPaidDate,
+                            // Editing a bill must not drop what was already paid toward it, how it
+                            // closed, or quietly resume it after a pause.
+                            paused = initial?.paused ?: false,
+                            paidTowardCents = initial?.paidTowardCents ?: 0L,
+                            closedBySkip = initial?.closedBySkip ?: false,
                             pinnedNight = pinned?.let { Dates.key(it) },
                             graceDays = graceDays,
                             repeatUntil = if (recurrence != Recurrence.ONE_TIME && stopMode == Stops.DATE) {
@@ -1613,6 +1618,14 @@ fun PaymentDialog(
                         text = "Part payment · ${Money.format(amountDue - allocated)} stays owed on ${item.name}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                if (allocated > amountDue) {
+                    Text(
+                        text = "That is ${Money.format(allocated - amountDue)} more than owed. " +
+                            "Lower an amount to continue.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
                     )
                 }
                 if (suggestion.hasSuggestion) {

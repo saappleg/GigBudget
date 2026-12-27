@@ -140,6 +140,8 @@ class HeldMoneyTest {
 
         val settled = repo.state.value.items.first { it.id == "rent" }
         assertTrue(settled.closed)
+        // Closed without a payment: the settled list says skipped, not paid.
+        assertTrue(settled.closedBySkip)
         assertEquals(0L, settled.setAsideCents)
         // The bank still holds the money, and it counts as unassigned again rather than vanishing.
         assertEquals(50_000L, repo.state.value.balance(Account.BANK))

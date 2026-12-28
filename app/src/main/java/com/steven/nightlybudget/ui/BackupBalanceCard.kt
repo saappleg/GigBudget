@@ -2,6 +2,7 @@ package com.steven.nightlybudget.ui
 
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -341,12 +342,19 @@ fun BackupRepaymentDialog(
             ) {
                 Text(stringResource(R.string.ui_backupbalancecard_record_the_amount_the_provider))
                 if (pending > 0L) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(
-                            checked = withheld,
-                            onCheckedChange = { withheld = it },
+                    Row(
+                        Modifier.toggleable(
+                            value = withheld,
+                            role = Role.Checkbox,
+                            onValueChange = { withheld = it },
+                        ),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(checked = withheld, onCheckedChange = null)
+                        Text(
+                            stringResource(R.string.ui_backupbalancecard_withheld_from_payout, platform.label),
+                            Modifier.padding(start = 4.dp),
                         )
-                        Text(stringResource(R.string.ui_backupbalancecard_withheld_from_payout, platform.label))
                     }
                 }
                 if (withheld) {
@@ -356,12 +364,19 @@ fun BackupRepaymentDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(
-                            checked = alreadyReflected,
-                            onCheckedChange = { alreadyReflected = it },
+                    Row(
+                        Modifier.toggleable(
+                            value = alreadyReflected,
+                            role = Role.Checkbox,
+                            onValueChange = { alreadyReflected = it },
+                        ),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(checked = alreadyReflected, onCheckedChange = null)
+                        Text(
+                            stringResource(R.string.ui_backupbalancecard_already_reflected_in_money),
+                            Modifier.padding(start = 4.dp),
                         )
-                        Text(stringResource(R.string.ui_backupbalancecard_already_reflected_in_money))
                     }
                     if (alreadyReflected) {
                         Text(stringResource(R.string.ui_backupbalancecard_only_the_debt_will_decrease))

@@ -58,11 +58,21 @@ object ShiftClock {
     /** "25m" or "1h 05m" for the totals, and "4m 12s" while a break is ticking. */
     fun short(minutes: Long): String {
         val safe = minutes.coerceAtLeast(0L)
-        return if (safe < 60L) "${safe}m" else "${safe / 60}h ${(safe % 60).toString().padStart(2, '0')}m"
+        return if (safe < 60L) {
+            DomainText.t("${safe}m", "${safe} min")
+        } else {
+            val hours = safe / 60
+            val rest = (safe % 60).toString().padStart(2, '0')
+            DomainText.t("${hours}h ${rest}m", "$hours h $rest min")
+        }
     }
 
     fun ticking(millis: Long): String {
         val seconds = (millis.coerceAtLeast(0L) / 1_000L)
-        return "${seconds / 60}m ${(seconds % 60).toString().padStart(2, '0')}s"
+        val rest = (seconds % 60).toString().padStart(2, '0')
+        return DomainText.t(
+            "${seconds / 60}m ${rest}s",
+            "${seconds / 60} min $rest s",
+        )
     }
 }

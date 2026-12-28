@@ -38,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -180,10 +181,15 @@ fun OnboardingScreen(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f))
             Spacer(Modifier.height(14.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
+                val stepDescription = stringResource(
+                    R.string.ui_onboardingscreen_step_of,
+                    step + 1,
+                    STEPS,
+                )
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.weight(1f).semantics(mergeDescendants = true) {
-                        contentDescription = "Step ${step + 1} of $STEPS"
+                        contentDescription = stepDescription
                     },
                 ) {
                     repeat(STEPS) { index ->
@@ -210,7 +216,10 @@ fun OnboardingScreen(
                         else -> true
                     },
                 ) {
-                    Text(if (step < STEPS - 1) "Continue" else "Start driving")
+                    Text(
+                        if (step < STEPS - 1) stringResource(R.string.ui_onboardingscreen_continue)
+                        else stringResource(R.string.ui_onboardingscreen_start_driving),
+                    )
                 }
             }
             Spacer(Modifier.height(20.dp))
@@ -232,6 +241,7 @@ fun OnboardingScreen(
     }
 
     if (showingRestore) {
+        val restoreFailedLabel = stringResource(R.string.ui_onboardingscreen_restore_failed)
         AlertDialog(
             onDismissRequest = {
                 showingRestore = false
@@ -241,8 +251,7 @@ fun OnboardingScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        "Copies kept on this phone, newest first. Restoring one brings its bills, " +
-                            "nights and balances back.",
+                        stringResource(R.string.ui_onboardingscreen_restore_detail),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -261,7 +270,7 @@ fun OnboardingScreen(
                                     showingRestore = false
                                     restoreError = null
                                 } else {
-                                    restoreError = "That copy could not be restored. Nothing was changed."
+                                    restoreError = restoreFailedLabel
                                 }
                             }) { Text(stringResource(R.string.ui_ideacards_restore)) }
                         }
@@ -294,37 +303,46 @@ private fun WelcomeStep(
 ) {
     Spacer(Modifier.height(10.dp))
     Text(
-        "Know your number\nbefore you start the car.",
+        stringResource(R.string.ui_onboardingscreen_welcome_headline),
         style = MaterialTheme.typography.headlineLarge,
         color = MaterialTheme.colorScheme.onBackground,
     )
     Spacer(Modifier.height(10.dp))
     Text(
-        "Gig Budget turns every bill into a target for each shift, split across the days you actually drive before it is due.",
+        stringResource(R.string.ui_onboardingscreen_welcome_body),
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     Spacer(Modifier.height(22.dp))
     PanelCard(container = hero.container, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(20.dp)) {
-            Text("Example · tonight's minimum", style = MaterialTheme.typography.labelSmall, color = hero.accent)
+            Text(
+                stringResource(R.string.ui_onboardingscreen_example_label),
+                style = MaterialTheme.typography.labelSmall,
+                color = hero.accent,
+            )
             Spacer(Modifier.height(8.dp))
             MoneyFigure(cents = 131_78L, color = hero.accent)
             Spacer(Modifier.height(4.dp))
             Text(
-                "gas & food, plus each bill's share for tonight",
+                stringResource(R.string.ui_onboardingscreen_example_caption),
                 style = MaterialTheme.typography.bodySmall,
                 color = hero.muted,
             )
         }
     }
     Spacer(Modifier.height(20.dp))
-    OnboardingRow("Bills divide by their own due date", "Only the driving days before the payment date count.")
-    OnboardingRow("Skip a day, nothing is lost", "Its share moves onto the days that remain.")
     OnboardingRow(
-        "Your data stays on this phone",
-        "No account and no automatic sync. Optional Gemini on Coach and the Plaid bank link on " +
-            "Money are the only things that leave, and only after you set them up.",
+        stringResource(R.string.ui_onboardingscreen_row1_title),
+        stringResource(R.string.ui_onboardingscreen_row1_body),
+    )
+    OnboardingRow(
+        stringResource(R.string.ui_onboardingscreen_row2_title),
+        stringResource(R.string.ui_onboardingscreen_row2_body),
+    )
+    OnboardingRow(
+        stringResource(R.string.ui_onboardingscreen_row3_title),
+        stringResource(R.string.ui_onboardingscreen_row3_body),
     )
     Spacer(Modifier.height(8.dp))
     TextButton(onClick = onWalkthrough) {
@@ -332,7 +350,7 @@ private fun WelcomeStep(
     }
     if (restoreCount > 0) {
         TextButton(onClick = onRestore) {
-            Text("Restore a backup · $restoreCount saved")
+            Text(stringResource(R.string.ui_onboardingscreen_restore_count, restoreCount))
         }
     }
 }
@@ -371,11 +389,15 @@ private fun WeekStep(
     foodText: String,
     onFood: (String) -> Unit,
 ) {
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.ROOT
     Spacer(Modifier.height(10.dp))
-    Text("Your driving week", style = MaterialTheme.typography.headlineSmall)
+    Text(
+        stringResource(R.string.ui_onboardingscreen_driving_week),
+        style = MaterialTheme.typography.headlineSmall,
+    )
     Spacer(Modifier.height(6.dp))
     Text(
-        "Pick the nights you normally drive. Bills are spread over these nights only.",
+        stringResource(R.string.ui_onboardingscreen_driving_week_detail),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -385,24 +407,28 @@ private fun WeekStep(
             FilterChip(
                 selected = day in days,
                 onClick = { onToggleDay(day) },
-                label = { Text(day.getDisplayName(DateTextStyle.SHORT, Locale.US).take(3)) },
+                label = {
+                    Text(day.getDisplayName(DateTextStyle.SHORT, locale).take(3))
+                },
             )
         }
     }
     if (days.isEmpty()) {
         Spacer(Modifier.height(6.dp))
         Text(
-            "Keep at least one night selected.",
+            stringResource(R.string.ui_onboardingscreen_keep_one_night),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.error,
         )
     }
 
     Spacer(Modifier.height(24.dp))
-    Text("Pay-week starts", style = MaterialTheme.typography.titleMedium)
     Text(
-        "Choose the first day of your reporting week. Each app's instant or weekly payout timing " +
-            "is set in Settings.",
+        stringResource(R.string.ui_onboardingscreen_payweek_starts),
+        style = MaterialTheme.typography.titleMedium,
+    )
+    Text(
+        stringResource(R.string.ui_onboardingscreen_payweek_detail),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -412,22 +438,41 @@ private fun WeekStep(
             FilterChip(
                 selected = day == payoutDay,
                 onClick = { onPayoutDay(day) },
-                label = { Text(day.getDisplayName(DateTextStyle.SHORT, Locale.US).take(3)) },
+                label = {
+                    Text(day.getDisplayName(DateTextStyle.SHORT, locale).take(3))
+                },
             )
         }
     }
 
     Spacer(Modifier.height(24.dp))
-    Text("Cost of a shift", style = MaterialTheme.typography.titleMedium)
     Text(
-        "Gas and food come out of every night before anything is left for bills.",
+        stringResource(R.string.ui_onboardingscreen_shift_cost),
+        style = MaterialTheme.typography.titleMedium,
+    )
+    Text(
+        stringResource(R.string.ui_onboardingscreen_shift_cost_detail),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     Spacer(Modifier.height(10.dp))
     AdaptiveMoneyFields(
-        first = { fieldModifier -> DraftMoneyField("Gas per shift", gasText, onGas, fieldModifier) },
-        second = { fieldModifier -> DraftMoneyField("Food per shift", foodText, onFood, fieldModifier) },
+        first = { fieldModifier ->
+            DraftMoneyField(
+                stringResource(R.string.ui_onboardingscreen_gas_per_shift),
+                gasText,
+                onGas,
+                fieldModifier,
+            )
+        },
+        second = { fieldModifier ->
+            DraftMoneyField(
+                stringResource(R.string.ui_onboardingscreen_food_per_shift),
+                foodText,
+                onFood,
+                fieldModifier,
+            )
+        },
     )
 }
 
@@ -440,10 +485,13 @@ private fun BalancesStep(
     onAddAccount: () -> Unit,
 ) {
     Spacer(Modifier.height(10.dp))
-    Text("What you have right now", style = MaterialTheme.typography.headlineSmall)
+    Text(
+        stringResource(R.string.ui_onboardingscreen_balances_title),
+        style = MaterialTheme.typography.headlineSmall,
+    )
     Spacer(Modifier.height(6.dp))
     Text(
-        "Enter the current balance of each account. You can change these any time from the Money tab.",
+        stringResource(R.string.ui_onboardingscreen_balances_detail),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -463,12 +511,12 @@ private fun BalancesStep(
     }
     Spacer(Modifier.height(10.dp))
     OutlinedButton(onClick = onAddAccount, modifier = Modifier.fillMaxWidth()) {
-        Text("Add another bank account or gig app")
+        Text(stringResource(R.string.ui_onboardingscreen_add_another_account))
     }
     if (!balancesValid) {
         Spacer(Modifier.height(8.dp))
         Text(
-            "Every account needs an amount, for example 24.59.",
+            stringResource(R.string.ui_onboardingscreen_balance_example),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.error,
         )
@@ -477,13 +525,13 @@ private fun BalancesStep(
     PanelCard(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Text(
-                "Next, add the bills you have to pay",
+                stringResource(R.string.ui_onboardingscreen_next_add_bills),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                "Each bill takes a due date and is then divided across your nights. Nothing here connects to Uber or Lyft.",
+                stringResource(R.string.ui_onboardingscreen_next_add_bills_detail),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

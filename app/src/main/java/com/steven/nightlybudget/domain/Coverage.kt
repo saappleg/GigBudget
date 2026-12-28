@@ -22,10 +22,25 @@ data class CoverageReading(val weeks: Int, val nights: Int, val gaps: List<Cover
 
     val headline: String
         get() = when {
-            nights == 0 -> "Log a night and this says which figures the readings are still missing."
-            complete -> "Every night in the last $weeks pay weeks carries what the readings need."
-            gaps.size == 1 -> "One figure is missing from the last $weeks pay weeks."
-            else -> "${gaps.size} figures are missing from the last $weeks pay weeks."
+            nights == 0 -> DomainText.t(
+                "Log a night and this says which figures the readings are still missing.",
+                "Registra una noche y esto dirá qué cifras aún faltan en los resúmenes.",
+            )
+            complete -> DomainText.t(
+                "Every night in the last $weeks pay weeks carries what the readings need.",
+                if (weeks == 1) "Cada noche de la última semana de pago tiene lo que los resúmenes necesitan."
+                else "Cada noche de las últimas $weeks semanas de pago tiene lo que los resúmenes necesitan.",
+            )
+            gaps.size == 1 -> DomainText.t(
+                "One figure is missing from the last $weeks pay weeks.",
+                if (weeks == 1) "Falta una cifra en la última semana de pago."
+                else "Falta una cifra en las últimas $weeks semanas de pago.",
+            )
+            else -> DomainText.t(
+                "${gaps.size} figures are missing from the last $weeks pay weeks.",
+                if (weeks == 1) "Faltan ${gaps.size} cifras en la última semana de pago."
+                else "Faltan ${gaps.size} cifras en las últimas $weeks semanas de pago.",
+            )
         }
 }
 
@@ -66,56 +81,115 @@ object Coverage {
         val gaps = buildList {
             if (noMiles > 0) add(
                 CoverageGap(
-                    title = "Miles",
-                    detail = "$noMiles of ${nights.size} nights have no miles",
-                    effect = "Wear, the all-in cost of a mile and the deadhead split are low by " +
-                        "however far those nights went.",
+                    title = DomainText.t("Miles", "Millas"),
+                    detail = DomainText.t(
+                        "$noMiles of ${nights.size} nights have no miles",
+                        if (noMiles == 1) "1 de ${nights.size} noches no tiene millas"
+                        else "$noMiles de ${nights.size} noches no tienen millas",
+                    ),
+                    effect = DomainText.t(
+                        "Wear, the all-in cost of a mile and the deadhead split are low by " +
+                            "however far those nights went.",
+                        "El desgaste, el costo total por milla y el reparto de millas en vacío " +
+                            "quedan bajos según lo lejos que fueron esas noches.",
+                    ),
                 ),
             )
             if (noHours > 0) add(
                 CoverageGap(
-                    title = "Hours",
-                    detail = "$noHours of ${nights.size} nights have no hours",
-                    effect = "Those nights have no hourly rate, so the week's paid hour and the worst " +
-                        "paid hour are read from the nights that do.",
+                    title = DomainText.t("Hours", "Horas"),
+                    detail = DomainText.t(
+                        "$noHours of ${nights.size} nights have no hours",
+                        if (noHours == 1) "1 de ${nights.size} noches no tiene horas"
+                        else "$noHours de ${nights.size} noches no tienen horas",
+                    ),
+                    effect = DomainText.t(
+                        "Those nights have no hourly rate, so the week's paid hour and the worst " +
+                            "paid hour are read from the nights that do.",
+                        "Esas noches no tienen tarifa por hora, así que la hora pagada de la semana " +
+                            "y la peor hora pagada se leen de las noches que sí las tienen.",
+                    ),
                 ),
             )
             if (offers.isEmpty() && nights.isNotEmpty()) add(
                 CoverageGap(
-                    title = "Offers",
-                    detail = "No offers logged in these weeks",
-                    effect = "The offer floor is still the coach's recommendation rather than what " +
-                        "your own offers taught it.",
+                    title = DomainText.t("Offers", "Ofertas"),
+                    detail = DomainText.t(
+                        "No offers logged in these weeks",
+                        "No hay ofertas registradas en estas semanas",
+                    ),
+                    effect = DomainText.t(
+                        "The offer floor is still the coach's recommendation rather than what " +
+                            "your own offers taught it.",
+                        "El umbral de ofertas sigue siendo la recomendación del coach y no lo que " +
+                            "tus propias ofertas le enseñaron.",
+                    ),
                 ),
             )
             if (noOdometer > 0) add(
                 CoverageGap(
-                    title = "Odometer",
-                    detail = "$noOdometer of ${fills.size} fill-ups have no odometer",
-                    effect = "Miles per gallon cannot be measured, so a gas car's cost of a mile " +
-                        "stays blank until two full tanks carry one.",
+                    title = DomainText.t("Odometer", "Odómetro"),
+                    detail = DomainText.t(
+                        "$noOdometer of ${fills.size} fill-ups have no odometer",
+                        if (noOdometer == 1) "1 de ${fills.size} tanqueos no tiene odómetro"
+                        else "$noOdometer de ${fills.size} tanqueos no tienen odómetro",
+                    ),
+                    effect = DomainText.t(
+                        "Miles per gallon cannot be measured, so a gas car's cost of a mile " +
+                            "stays blank until two full tanks carry one.",
+                        "No se pueden medir las millas por galón, así que el costo por milla de un " +
+                            "auto de gasolina queda en blanco hasta que dos tanques llenos tengan odómetro.",
+                    ),
                 ),
             )
             if (checkedDays == null) add(
                 CoverageGap(
-                    title = "Balances",
-                    detail = "Never checked against the real accounts",
-                    effect = "Every target starts from a balance nobody has confirmed.",
+                    title = DomainText.t("Balances", "Saldos"),
+                    detail = DomainText.t(
+                        "Never checked against the real accounts",
+                        "Nunca se compararon con las cuentas reales",
+                    ),
+                    effect = DomainText.t(
+                        "Every target starts from a balance nobody has confirmed.",
+                        "Cada meta parte de un saldo que nadie ha confirmado.",
+                    ),
                 ),
             ) else if (checkedDays >= STALE_DAYS) add(
                 CoverageGap(
-                    title = "Balances",
-                    detail = "Last checked $checkedDays days ago",
-                    effect = "A payout or a payment since then is missing from the money the night " +
-                        "is measured against.",
+                    title = DomainText.t("Balances", "Saldos"),
+                    detail = DomainText.t(
+                        "Last checked $checkedDays days ago",
+                        if (checkedDays == 1L) "Última revisión hace 1 día"
+                        else "Última revisión hace $checkedDays días",
+                    ),
+                    effect = DomainText.t(
+                        "A payout or a payment since then is missing from the money the night " +
+                            "is measured against.",
+                        "Un pago o un gasto desde entonces falta en el dinero contra el que se " +
+                            "mide la noche.",
+                    ),
                 ),
             )
             if (undated > 0) add(
                 CoverageGap(
-                    title = "Bills",
-                    detail = "$undated open bill${if (undated == 1) " has" else "s have"} no due date",
-                    effect = "A bill without a date never reaches a night, so its money is never " +
-                        "planned for.",
+                    title = DomainText.t("Bills", "Facturas"),
+                    detail = if (undated == 1) {
+                        DomainText.t(
+                            "1 open bill has no due date",
+                            "1 factura abierta no tiene fecha de vencimiento",
+                        )
+                    } else {
+                        DomainText.t(
+                            "$undated open bills have no due date",
+                            "$undated facturas abiertas no tienen fecha de vencimiento",
+                        )
+                    },
+                    effect = DomainText.t(
+                        "A bill without a date never reaches a night, so its money is never " +
+                            "planned for.",
+                        "Una factura sin fecha nunca llega a una noche, así que su dinero nunca " +
+                            "se planea.",
+                    ),
                 ),
             )
         }

@@ -76,6 +76,7 @@ fun PayoutImportDialog(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val screenshotFailed = stringResource(R.string.ui_payoutimportdialog_screenshot_failed)
     val choices = platforms.filter { it.gig }.ifEmpty { Account.GIGS }
     var fallback by remember {
         mutableStateOf(if (fallbackPlatform in choices) fallbackPlatform else choices.first())
@@ -114,7 +115,7 @@ fun PayoutImportDialog(
             val read = ScreenshotTextReader.read(context, uri)
             reading = false
             if (read.isNullOrBlank()) {
-                message = "Could not read text from that screenshot — paste the lines instead."
+                message = screenshotFailed
             } else {
                 text = read
                 parse(read)
@@ -136,8 +137,7 @@ fun PayoutImportDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    "Paste a payout statement or pick a screenshot. Rows appear below for you to " +
-                        "check before anything is added.",
+                    stringResource(R.string.ui_payoutimportdialog_intro),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -145,13 +145,15 @@ fun PayoutImportDialog(
                     selected = fallback,
                     onSelect = { fallback = it },
                     platforms = choices,
-                    label = "App when a line does not name one",
+                    label = stringResource(R.string.ui_payoutimportdialog_fallback_app_label),
                 )
                 BudgetField(
                     value = text,
                     onValueChange = { text = it },
                     label = { Text(stringResource(R.string.ui_payoutimportdialog_payout_text)) },
-                    placeholder = { Text("12/22/2026  Uber  \$812.40") },
+                    placeholder = {
+                        Text(stringResource(R.string.ui_payoutimportdialog_example_placeholder))
+                    },
                     minLines = 3,
                     maxLines = 6,
                     supportingText = {
@@ -166,7 +168,12 @@ fun PayoutImportDialog(
                         onClick = { parse(text) },
                         enabled = text.isNotBlank() && !reading,
                         modifier = Modifier.weight(1f),
-                    ) { Text("Read text", maxLines = 1) }
+                    ) {
+                        Text(
+                            stringResource(R.string.ui_payoutimportdialog_read_text),
+                            maxLines = 1,
+                        )
+                    }
                     OutlinedButton(
                         onClick = {
                             picker.launch(
@@ -175,7 +182,13 @@ fun PayoutImportDialog(
                         },
                         enabled = !reading,
                         modifier = Modifier.weight(1f),
-                    ) { Text(if (reading) "Reading…" else "Pick screenshot", maxLines = 1) }
+                    ) {
+                        Text(
+                            if (reading) stringResource(R.string.ui_payoutimportdialog_reading)
+                            else stringResource(R.string.ui_payoutimportdialog_pick_screenshot),
+                            maxLines = 1,
+                        )
+                    }
                 }
                 message?.let { note ->
                     Text(
@@ -185,16 +198,36 @@ fun PayoutImportDialog(
                     )
                 }
                 parsed?.let { result ->
+                    val resultText = if (result.isEmpty) {
+                        stringResource(R.string.ui_payoutimportdialog_none_found)
+                    } else {
+                        val found = if (result.rows.size == 1) {
+                            stringResource(R.string.ui_payoutimportdialog_found_one)
+                        } else {
+                            stringResource(
+                                R.string.ui_payoutimportdialog_found_many,
+                                result.rows.size,
+                            )
+                        }
+                        val skippedText = if (skipped > 0) {
+                            val skippedLabel = if (skipped == 1) {
+                                stringResource(R.string.ui_payoutimportdialog_other_line_skipped_one)
+                            } else {
+                                stringResource(
+                                    R.string.ui_payoutimportdialog_other_lines_skipped_many,
+                                    skipped,
+                                )
+                            }
+                            " · " + skippedLabel
+                        } else {
+                            ""
+                        }
+                        found + skippedText + stringResource(
+                            R.string.ui_payoutimportdialog_result_suffix,
+                        )
+                    }
                     Text(
-                        text = when {
-                            result.isEmpty -> "No payouts found. Each payout line needs a real date " +
-                                "and one positive amount."
-                            else -> "Found ${result.rows.size} payout" +
-                                (if (result.rows.size == 1) "" else "s") +
-                                (if (skipped > 0) " · $skipped other line" +
-                                    (if (skipped == 1) "" else "s") + " skipped" else "") +
-                                ". Untick or remove anything that is not a payout."
-                        },
+                        text = resultText,
                         style = MaterialTheme.typography.bodySmall,
                         color = if (result.isEmpty) MaterialTheme.colorScheme.error
                         else MaterialTheme.colorScheme.primary,
@@ -227,7 +260,12 @@ fun PayoutImportDialog(
                             IconButton(onClick = {
                                 drafts = drafts.filterIndexed { at, _ -> at != index }
                             }) {
-                                Icon(Icons.Filled.Delete, contentDescription = "Remove payout row")
+                                Icon(
+                                    Icons.Filled.Delete,
+                                    contentDescription = stringResource(
+                                        R.string.ui_payoutimportdialog_remove_row,
+                                    ),
+                                )
                             }
                         }
                         Row(
@@ -240,7 +278,7 @@ fun PayoutImportDialog(
                                     updateDraft(index) { it.copy(platform = platform) }
                                 },
                                 platforms = choices,
-                                label = "App",
+                                label = stringResource(R.string.ui_payoutimportdialog_app_label),
                                 modifier = Modifier.weight(1f),
                             )
                             BudgetField(
@@ -259,7 +297,7 @@ fun PayoutImportDialog(
                         }
                         if (invalidAmount) {
                             Text(
-                                "Use an amount like 812.40.",
+                                stringResource(R.string.ui_payoutimportdialog_invalid_amount),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error,
                             )
@@ -287,9 +325,12 @@ fun PayoutImportDialog(
             ) {
                 Text(
                     when (included.size) {
-                        0 -> "Add payouts"
-                        1 -> "Add 1 payout"
-                        else -> "Add ${included.size} payouts"
+                        0 -> stringResource(R.string.ui_payoutimportdialog_add_payouts)
+                        1 -> stringResource(R.string.ui_payoutimportdialog_add_one_payout)
+                        else -> stringResource(
+                            R.string.ui_payoutimportdialog_add_count_payouts,
+                            included.size,
+                        )
                     },
                 )
             }

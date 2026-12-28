@@ -30,6 +30,8 @@ import com.steven.nightlybudget.domain.Account
 import com.steven.nightlybudget.domain.EarningsSource
 import com.steven.nightlybudget.domain.Money
 import com.steven.nightlybudget.ui.theme.PlatformColors
+import androidx.compose.ui.res.stringResource
+import com.steven.nightlybudget.R
 import kotlin.math.roundToInt
 
 data class SourceGaugeSegment(
@@ -84,10 +86,14 @@ fun SourceGaugeBar(
         it.label + " " + Money.format(it.cents)
     }
     val accessibleLabel = if (sourceSummary.isBlank()) {
-        label + ": no earnings recorded for this night"
+        stringResource(R.string.ui_sourcegauge_accessible_empty, label)
     } else {
-        label + ": " + sourceSummary
+        stringResource(R.string.ui_sourcegauge_accessible_label, label, sourceSummary)
     }
+    val percentDescription = stringResource(
+        R.string.ui_sourcegauge_percent_state,
+        (fraction * 100f).roundToInt(),
+    )
     val trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
     val fallbackColor = MaterialTheme.colorScheme.primary
 
@@ -99,7 +105,7 @@ fun SourceGaugeBar(
             .semantics {
                 contentDescription = accessibleLabel
                 progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
-                stateDescription = (fraction * 100f).roundToInt().toString() + " percent"
+                stateDescription = percentDescription
             },
     ) {
         val height = size.height
@@ -164,7 +170,7 @@ fun SourceGaugeLegend(sources: List<SourceGaugeSegment>) {
     val visible = sources.filter { it.cents > 0L }
     if (visible.isEmpty()) {
         Text(
-            text = "No earnings logged for this night",
+            text = stringResource(R.string.ui_sourcegauge_no_earnings),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

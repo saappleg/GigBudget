@@ -20,17 +20,29 @@ object WhatChanged {
             before.remainingCents == after.remainingCents
         ) return null
         val reason = when {
-            before.budgetDate != after.budgetDate ->
+            before.budgetDate != after.budgetDate -> DomainText.t(
                 "The budget night moved from ${Dates.short(before.budgetDate)} to " +
-                    "${Dates.short(after.budgetDate)} at the selected cutoff."
-            before.targetDate != after.targetDate ->
+                    "${Dates.short(after.budgetDate)} at the selected cutoff.",
+                "La noche del presupuesto pasó de ${Dates.short(before.budgetDate)} a " +
+                    "${Dates.short(after.budgetDate)} con el corte seleccionado.",
+            )
+            before.targetDate != after.targetDate -> DomainText.t(
                 "The displayed target moved from ${Dates.short(before.targetDate)} to " +
-                    "${Dates.short(after.targetDate)}."
+                    "${Dates.short(after.targetDate)}.",
+                "La meta mostrada pasó de ${Dates.short(before.targetDate)} a " +
+                    "${Dates.short(after.targetDate)}.",
+            )
             latestActivity != null && activityExplainsChange(before, after, latestActivity) ->
-                "Most recent recorded activity: ${latestActivity.description}."
-            else ->
+                DomainText.t(
+                    "Most recent recorded activity: ${latestActivity.description}.",
+                    "Actividad registrada más reciente: ${latestActivity.description}.",
+                )
+            else -> DomainText.t(
                 "The amount was recalculated from current bill shares, carry and available balances; " +
-                    "no single recorded activity explains the full change."
+                    "no single recorded activity explains the full change.",
+                "El monto se recalculó con las partes actuales de las facturas, el acarreo y los " +
+                    "saldos disponibles; ninguna actividad registrada explica todo el cambio.",
+            )
         }
         return "${Dates.short(before.targetDate)} ${Money.format(before.remainingCents)} → " +
             "${Dates.short(after.targetDate)} ${Money.format(after.remainingCents)}. $reason"

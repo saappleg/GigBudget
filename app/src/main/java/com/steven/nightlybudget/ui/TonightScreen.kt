@@ -54,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -94,6 +95,8 @@ import com.steven.nightlybudget.ui.theme.LocalHeroColors
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.format.TextStyle as DateTextStyle
+import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -143,6 +146,7 @@ fun TonightScreen(
     onRecover: () -> Unit = {},
     onDiscardRecovery: () -> Unit = {},
 ) {
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.ROOT
     val today = target.today
     val next = target.nextShift
     var loggingShift by rememberSaveable { mutableStateOf(false) }
@@ -214,12 +218,13 @@ fun TonightScreen(
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val screenshotUnreadable = stringResource(R.string.ui_tonightscreen_screenshot_unreadable)
     suspend fun scanEarnings(uri: Uri) {
         scanningEarnings = true
         val text = ScreenshotTextReader.read(context, uri)
         scanningEarnings = false
         if (text.isNullOrBlank()) {
-            onMessage("Could not read that screenshot — paste the text instead")
+            onMessage(screenshotUnreadable)
             return
         }
         // The brand on the screen only preselects a chip: the platform stays the driver's to confirm,
@@ -265,6 +270,30 @@ fun TonightScreen(
     val balanceNudge = remember(state, today) { Nudges.balanceCheck(state, today) }
     val shadeHours = remember(state, computedAt) { ShadeStamp.hoursAgo(context) }
 
+    // Templates and labels read in composition for click handlers and other non-composable
+    // callbacks, so the UI never queries LocalContext for a resource inside a callback.
+    val markedSkippedTemplate = stringResource(R.string.ui_tonightscreen_marked_skipped)
+    val restoredTemplate = stringResource(R.string.ui_tonightscreen_restored)
+    val shiftDeletedLabel = stringResource(R.string.ui_tonightscreen_shift_deleted)
+    val importedNightOneTemplate = stringResource(R.string.ui_tonightscreen_imported_nights_one)
+    val importedNightsManyTemplate = stringResource(R.string.ui_tonightscreen_imported_nights_many)
+    val importedReplacedTemplate = stringResource(R.string.ui_tonightscreen_imported_replaced)
+    val tipAddedTemplate = stringResource(R.string.ui_tonightscreen_tip_added)
+    val foodLoggedTemplate = stringResource(R.string.ui_tonightscreen_food_logged)
+    val spendUndoTemplate = stringResource(R.string.ui_tonightscreen_spend_undo)
+    val cashRideUberTemplate = stringResource(R.string.ui_tonightscreen_cash_ride_uber)
+    val cashRideTemplate = stringResource(R.string.ui_tonightscreen_cash_ride)
+    val budgetNightsSavedTemplate = stringResource(R.string.ui_tonightscreen_budget_nights_saved)
+    val shiftReplacedForTemplate = stringResource(R.string.ui_tonightscreen_shift_replaced_for)
+    val shiftSavedForTemplate = stringResource(R.string.ui_tonightscreen_shift_saved_for)
+    val budgetNightLoggedOneTemplate =
+        stringResource(R.string.ui_tonightscreen_budget_night_logged_one)
+    val budgetNightsLoggedManyTemplate =
+        stringResource(R.string.ui_tonightscreen_budget_nights_logged_many)
+    val shiftUpdatedLabel = stringResource(R.string.ui_tonightscreen_shift_updated)
+    val heldForTemplate = stringResource(R.string.ui_tonightscreen_held_for)
+    val releasedFromTemplate = stringResource(R.string.ui_tonightscreen_released_from)
+
     // Logging a night pre-fills from the last one on the same weekday, because most nights run the
     // same route. The date stays today's: it is a copy of the numbers, never of the night.
     val logDate = defaultShiftDate(state)
@@ -272,7 +301,7 @@ fun TonightScreen(
     val logExisting = remember(state.shifts, logDate) {
         state.shifts.firstOrNull { it.date == Dates.key(logDate) }
     }
-    val weekday = logDate.dayOfWeek.name.lowercase().replaceFirstChar { it.uppercase() }
+    val weekday = logDate.dayOfWeek.getDisplayName(DateTextStyle.FULL, locale)
     val repeatShift = remember(state.shifts, logDate) {
         state.shifts.firstOrNull { shift ->
             shift.date != Dates.key(logDate) && Dates.parse(shift.date)?.dayOfWeek == logDate.dayOfWeek
@@ -300,15 +329,24 @@ fun TonightScreen(
                 PanelCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
                         Text(
-                            "Your budget could not be read",
+                            stringResource(R.string.ui_tonightscreen_recovery_title),
                             style = MaterialTheme.typography.titleMedium,
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            "The document on this phone could not be opened, so this is an empty " +
-                                "week. A copy was kept: ${recovery.bills} open " +
-                                "bill${if (recovery.bills == 1) "" else "s"} and " +
-                                "${recovery.nights} night${if (recovery.nights == 1) "" else "s"}.",
+                            stringResource(
+                                R.string.ui_tonightscreen_recovery_copy,
+                                recovery.bills,
+                                stringResource(
+                                    if (recovery.bills == 1) R.string.ui_tonightscreen_bill_one
+                                    else R.string.ui_tonightscreen_bill_many,
+                                ),
+                                recovery.nights,
+                                stringResource(
+                                    if (recovery.nights == 1) R.string.ui_tonightscreen_night_one
+                                    else R.string.ui_tonightscreen_night_many,
+                                ),
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -318,7 +356,7 @@ fun TonightScreen(
                                 Text(stringResource(R.string.ui_tonightscreen_open_the_copy))
                             }
                             OutlinedButton(onClick = onDiscardRecovery, modifier = Modifier.weight(1f)) {
-                                Text("Discard", maxLines = 1)
+                                Text(stringResource(R.string.ui_settingsscreen_discard), maxLines = 1)
                             }
                         }
                     }
@@ -387,8 +425,7 @@ fun TonightScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "The shade has not updated in $shadeHours hours. Posting it again " +
-                                "re-reads the clock and rewrites every surface.",
+                            text = stringResource(R.string.ui_tonightscreen_shade_stale, shadeHours),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onTertiaryContainer,
                             modifier = Modifier.weight(1f),
@@ -406,7 +443,13 @@ fun TonightScreen(
                     onLog = { loggingFor = missedNight },
                     onSkip = {
                         actions.setSkipped(missedNight, true)
-                        onMessage("Marked ${Dates.short(missedNight)} as skipped")
+                        onMessage(
+                            String.format(
+                                Locale.getDefault(),
+                                markedSkippedTemplate,
+                                Dates.short(missedNight),
+                            ),
+                        )
                     },
                 )
             }
@@ -426,8 +469,7 @@ fun TonightScreen(
                     modifier = Modifier.fillMaxWidth().pressScale(skipPress),
                 ) { Text(stringResource(R.string.ui_explanations_skip_night)) }
                 Text(
-                    "Use the + button (Quick log) for food, spends, cash rides or a shift without " +
-                        "starting the timer. Gas is logged on Money.",
+                    stringResource(R.string.ui_tonightscreen_quick_log_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -455,7 +497,10 @@ fun TonightScreen(
                         )
                         Spacer(Modifier.width(8.dp))
                     }
-                    Text(if (scanningEarnings) "Reading screenshot…" else "Scan earnings screenshot")
+                    Text(
+                        if (scanningEarnings) stringResource(R.string.ui_tonightscreen_reading_screenshot)
+                        else stringResource(R.string.ui_tonightscreen_scan_earnings_screenshot),
+                    )
                 }
                 TextButton(
                     onClick = { importingEarnings = true },
@@ -468,11 +513,22 @@ fun TonightScreen(
                         onClick = {
                             val date = skipsToUndo.first()
                             actions.setSkipped(date, false)
-                            onMessage("Restored ${Dates.short(date)}")
+                            onMessage(
+                                String.format(
+                                    Locale.getDefault(),
+                                    restoredTemplate,
+                                    Dates.short(date),
+                                ),
+                            )
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("Undo skip on ${Dates.short(skipsToUndo.first())}")
+                        Text(
+                            stringResource(
+                                R.string.ui_tonightscreen_undo_skip_on,
+                                Dates.short(skipsToUndo.first()),
+                            ),
+                        )
                     }
                 }
             }
@@ -551,7 +607,14 @@ fun TonightScreen(
                 PanelCard(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
                         Text(
-                            text = if (night.date == today) "Tonight is funding" else "${Dates.relative(night.date, today)} is funding",
+                            text = if (night.date == today) {
+                                stringResource(R.string.ui_tonightscreen_funding_tonight)
+                            } else {
+                                stringResource(
+                                    R.string.ui_tonightscreen_funding_relative,
+                                    Dates.relative(night.date, today),
+                                )
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
                         )
@@ -582,7 +645,10 @@ fun TonightScreen(
                                     }
                                     if (share.rolledCents > 0L) {
                                         Text(
-                                            text = "Includes ${Money.format(share.rolledCents)} carried forward",
+                                            text = stringResource(
+                                                R.string.ui_tonightscreen_includes_carried_forward,
+                                                Money.format(share.rolledCents),
+                                            ),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
@@ -597,7 +663,14 @@ fun TonightScreen(
                                     if (share.coveredCents > 0L) {
                                         val left = share.cents - share.coveredCents
                                         Text(
-                                            text = if (left <= 0L) "covered" else "${Money.format(left)} to go",
+                                            text = if (left <= 0L) {
+                                                stringResource(R.string.ui_tonightscreen_covered)
+                                            } else {
+                                                stringResource(
+                                                    R.string.ui_tonightscreen_to_go,
+                                                    Money.format(left),
+                                                )
+                                            },
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.primary,
                                         )
@@ -607,7 +680,7 @@ fun TonightScreen(
                         }
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            text = "Each bill is split evenly over the nights before its due date, except the ones you pin to a single night. The money you already have pays the soonest due date first.",
+                            text = stringResource(R.string.ui_tonightscreen_funding_explainer),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -627,7 +700,7 @@ fun TonightScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "Tonight is marked skipped. Its share has been moved to your other nights.",
+                            text = stringResource(R.string.ui_tonightscreen_skipped_today),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                             modifier = Modifier.weight(1f),
@@ -644,15 +717,32 @@ fun TonightScreen(
 
         item(key = "upcoming-header") {
             Column {
-                SectionHeader(text = "Upcoming", trailing = "${upcoming.size} open")
+                SectionHeader(
+                    text = stringResource(R.string.ui_tonightscreen_upcoming),
+                    trailing = stringResource(R.string.ui_tonightscreen_open_count, upcoming.size),
+                )
                 if (nextDue != null) {
+                    val upcomingToggleDesc = if (upcomingExpanded) {
+                        stringResource(R.string.ui_tonightscreen_hide_upcoming_bills)
+                    } else {
+                        stringResource(R.string.ui_tonightscreen_show_upcoming_bills)
+                    }
+                    val upcomingToggleState = if (upcomingExpanded) {
+                        stringResource(R.string.ui_tonightscreen_expanded)
+                    } else {
+                        stringResource(R.string.ui_tonightscreen_collapsed)
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "${nextDue.name} · ${nextDue.dueLabel} · " +
+                            text = stringResource(
+                                R.string.ui_tonightscreen_next_due_line,
+                                nextDue.name,
+                                nextDue.dueLabel,
                                 Money.format(nextDue.amountDueCents),
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 2,
@@ -662,15 +752,14 @@ fun TonightScreen(
                         TextButton(
                             onClick = { upcomingExpanded = !upcomingExpanded },
                             modifier = Modifier.semantics {
-                                contentDescription = if (upcomingExpanded) {
-                                    "Hide upcoming bills"
-                                } else {
-                                    "Show upcoming bills"
-                                }
-                                stateDescription = if (upcomingExpanded) "Expanded" else "Collapsed"
+                                contentDescription = upcomingToggleDesc
+                                stateDescription = upcomingToggleState
                             },
                         ) {
-                            Text(if (upcomingExpanded) "Hide bills" else "Show bills")
+                            Text(
+                                if (upcomingExpanded) stringResource(R.string.ui_tonightscreen_hide_bills)
+                                else stringResource(R.string.ui_tonightscreen_show_bills),
+                            )
                         }
                     }
                 }
@@ -684,10 +773,13 @@ fun TonightScreen(
                     shape = MaterialTheme.shapes.medium,
                 ) {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                        Text("No dated bills yet", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            stringResource(R.string.ui_tonightscreen_no_dated_bills),
+                            style = MaterialTheme.typography.titleSmall,
+                        )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            "Add a due date to a bill or goal on the Bills tab and it will be spread across your driving nights.",
+                            stringResource(R.string.ui_tonightscreen_no_dated_bills_detail),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -712,17 +804,38 @@ fun TonightScreen(
         item(key = "recent-header") {
             Column {
                 SectionHeader(
-                    text = "Recent nights",
-                    trailing = if (loggedShifts.isEmpty()) "none" else "${loggedShifts.size} logged",
+                    text = stringResource(R.string.ui_tonightscreen_recent_nights),
+                    trailing = if (loggedShifts.isEmpty()) {
+                        stringResource(R.string.ui_tonightscreen_none)
+                    } else {
+                        stringResource(R.string.ui_tonightscreen_logged_count, loggedShifts.size)
+                    },
                 )
                 recentShifts.firstOrNull()?.let { latest ->
                     val latestDate = Dates.parse(latest.date)?.let(Dates::short) ?: latest.date
+                    val recentToggleDesc = if (recentExpanded) {
+                        stringResource(R.string.ui_tonightscreen_hide_recent_shifts)
+                    } else {
+                        stringResource(
+                            R.string.ui_tonightscreen_show_latest_shifts,
+                            recentShifts.size,
+                        )
+                    }
+                    val recentToggleState = if (recentExpanded) {
+                        stringResource(R.string.ui_tonightscreen_expanded)
+                    } else {
+                        stringResource(R.string.ui_tonightscreen_collapsed)
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "$latestDate · ${Money.format(latest.earningsCents)} earned",
+                            text = stringResource(
+                                R.string.ui_tonightscreen_latest_night_line,
+                                latestDate,
+                                Money.format(latest.earningsCents),
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f),
@@ -730,15 +843,14 @@ fun TonightScreen(
                         TextButton(
                             onClick = { recentExpanded = !recentExpanded },
                             modifier = Modifier.semantics {
-                                contentDescription = if (recentExpanded) {
-                                    "Hide recent shifts"
-                                } else {
-                                    "Show the latest ${recentShifts.size} shifts"
-                                }
-                                stateDescription = if (recentExpanded) "Expanded" else "Collapsed"
+                                contentDescription = recentToggleDesc
+                                stateDescription = recentToggleState
                             },
                         ) {
-                            Text(if (recentExpanded) "Hide shifts" else "Show shifts")
+                            Text(
+                                if (recentExpanded) stringResource(R.string.ui_tonightscreen_hide_shifts)
+                                else stringResource(R.string.ui_tonightscreen_show_shifts),
+                            )
                         }
                     }
                 }
@@ -749,7 +861,7 @@ fun TonightScreen(
             item(key = "recent-empty") {
                 Column {
                     Text(
-                        "No shifts logged yet.",
+                        stringResource(R.string.ui_tonightscreen_no_shifts_logged),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -765,7 +877,7 @@ fun TonightScreen(
                     onEdit = { editingShift = shift },
                     onDelete = {
                         actions.deleteShift(shift.id)
-                        onUndo("Shift deleted", { actions.logShift(shift) })
+                        onUndo(shiftDeletedLabel, { actions.logShift(shift) })
                     },
                 )
             }
@@ -779,15 +891,16 @@ fun TonightScreen(
             .align(Alignment.BottomEnd)
             .padding(end = 16.dp, bottom = chromePadding.calculateBottomPadding() + 16.dp),
     ) {
+        val quickLogLabel = stringResource(R.string.ui_tonightscreen_quick_log)
         SmallFloatingActionButton(onClick = { quickActionsOpen = true }) {
-            Icon(Icons.Filled.Add, contentDescription = "Quick log")
+            Icon(Icons.Filled.Add, contentDescription = quickLogLabel)
         }
         DropdownMenu(
             expanded = quickActionsOpen,
             onDismissRequest = { quickActionsOpen = false },
         ) {
             Text(
-                "Quick log",
+                quickLogLabel,
                 style = MaterialTheme.typography.titleSmall,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
             )
@@ -835,10 +948,21 @@ fun TonightScreen(
                 }
                 importingEarnings = false
                 earningsText = ""
-                onMessage(
-                    "Imported ${plan.nights} night${if (plan.nights == 1) "" else "s"}" +
-                        if (plan.amends.isEmpty()) "" else " · ${plan.amends.size} replaced",
+                val imported = String.format(
+                    Locale.getDefault(),
+                    if (plan.nights == 1) importedNightOneTemplate else importedNightsManyTemplate,
+                    plan.nights,
                 )
+                val replaced = if (plan.amends.isEmpty()) {
+                    ""
+                } else {
+                    " " + String.format(
+                        Locale.getDefault(),
+                        importedReplacedTemplate,
+                        plan.amends.size,
+                    )
+                }
+                onMessage(imported + replaced)
             },
         )
     }
@@ -851,7 +975,13 @@ fun TonightScreen(
             onConfirm = {
                 actions.setSkipped(next.date, true)
                 skippingNight = false
-                onMessage("Marked ${Dates.short(next.date)} as skipped")
+                onMessage(
+                    String.format(
+                        Locale.getDefault(),
+                        markedSkippedTemplate,
+                        Dates.short(next.date),
+                    ),
+                )
             },
         )
     }
@@ -862,7 +992,14 @@ fun TonightScreen(
             onDismiss = { tipping = false },
             onSubmit = { platform, cents ->
                 actions.addTip(platform, cents)
-                onMessage("${Money.format(cents)} tip added to ${platform.label}")
+                onMessage(
+                    String.format(
+                        Locale.getDefault(),
+                        tipAddedTemplate,
+                        Money.format(cents),
+                        platform.label,
+                    ),
+                )
             },
         )
     }
@@ -873,7 +1010,14 @@ fun TonightScreen(
             onDismiss = { loggingFood = false },
             onSubmit = { cents, account ->
                 actions.logFood(cents, account)
-                onMessage("${Money.format(cents)} food · ${account.label}")
+                onMessage(
+                    String.format(
+                        Locale.getDefault(),
+                        foodLoggedTemplate,
+                        Money.format(cents),
+                        account.label,
+                    ),
+                )
             },
         )
     }
@@ -885,7 +1029,15 @@ fun TonightScreen(
             onSubmit = { what, cents, account ->
                 val move = actions.logSpend(what, cents, account)
                 if (move != null) {
-                    onUndo("${Money.format(cents)} · $what · ${account.label}") {
+                    onUndo(
+                        String.format(
+                            Locale.getDefault(),
+                            spendUndoTemplate,
+                            Money.format(cents),
+                            what,
+                            account.label,
+                        ),
+                    ) {
                         actions.undoMoneyMove(move)
                     }
                 }
@@ -900,10 +1052,18 @@ fun TonightScreen(
                 actions.logCashRide(cash, fare, uber)
                 onMessage(
                     if (uber > 0L) {
-                        "Cash ride · ${Money.format(cash)} cash · " +
-                            "${Money.format((fare - uber).coerceAtLeast(0L))} out of Uber"
+                        String.format(
+                            Locale.getDefault(),
+                            cashRideUberTemplate,
+                            Money.format(cash),
+                            Money.format((fare - uber).coerceAtLeast(0L)),
+                        )
                     } else {
-                        "Cash ride · ${Money.format(cash)} cash"
+                        String.format(
+                            Locale.getDefault(),
+                            cashRideTemplate,
+                            Money.format(cash),
+                        )
                     },
                 )
             },
@@ -918,10 +1078,12 @@ fun TonightScreen(
             prefill = if (shiftDraft == null && mountedShiftDraft == null) logExisting ?: repeatShift else null,
             prefillNote = when {
                 shiftDraft != null -> null
-                mountedShiftDraft != null -> "Your close-out entries are carried into this form."
+                mountedShiftDraft != null ->
+                    stringResource(R.string.ui_tonightscreen_closeout_carried)
                 logExisting != null ->
-                    "This night is already logged, so saving replaces it rather than adding a second row."
-                repeatShift != null -> "Copied from your last $weekday shift. Change anything that differs."
+                    stringResource(R.string.ui_tonightscreen_already_logged_note)
+                repeatShift != null ->
+                    stringResource(R.string.ui_tonightscreen_copied_last_shift, weekday)
                 else -> null
             },
             defaultDate = mountedShiftDraft?.date ?: loggingFor ?: shiftDraft?.let { Dates.parse(it.date) }
@@ -942,10 +1104,26 @@ fun TonightScreen(
                 shiftDraft = null
                 mountedShiftDraft = null
                 loggingFor = null
+                val savedDate = Dates.short(Dates.parse(shift.date) ?: today)
                 onMessage(
-                    if (rows.size > 1) "${rows.size} budget nights saved · ${Money.format(rows.sumOf { it.earningsCents })}"
-                    else if (logExisting != null) "Shift replaced for ${Dates.short(Dates.parse(shift.date) ?: today)}"
-                    else "Shift saved for ${Dates.short(Dates.parse(shift.date) ?: today)}",
+                    when {
+                        rows.size > 1 -> String.format(
+                            Locale.getDefault(),
+                            budgetNightsSavedTemplate,
+                            rows.size,
+                            Money.format(rows.sumOf { it.earningsCents }),
+                        )
+                        logExisting != null -> String.format(
+                            Locale.getDefault(),
+                            shiftReplacedForTemplate,
+                            savedDate,
+                        )
+                        else -> String.format(
+                            Locale.getDefault(),
+                            shiftSavedForTemplate,
+                            savedDate,
+                        )
+                    },
                 )
             },
         )
@@ -961,8 +1139,15 @@ fun TonightScreen(
             onSubmit = { shifts ->
                 actions.logShifts(shifts)
                 closingOut = false
-                onMessage("${shifts.size} budget night${if (shifts.size == 1) "" else "s"} logged · " +
-                    Money.format(shifts.sumOf { it.earningsCents }))
+                onMessage(
+                    String.format(
+                        Locale.getDefault(),
+                        if (shifts.size == 1) budgetNightLoggedOneTemplate
+                        else budgetNightsLoggedManyTemplate,
+                        shifts.size,
+                        Money.format(shifts.sumOf { it.earningsCents }),
+                    ),
+                )
             },
             onOpenFull = { draft ->
                 mountedShiftDraft = draft
@@ -982,7 +1167,7 @@ fun TonightScreen(
             onSubmit = { updated ->
                 actions.updateShift(updated)
                 editingShift = null
-                onMessage("Shift updated")
+                onMessage(shiftUpdatedLabel)
             },
         )
     }
@@ -995,12 +1180,26 @@ fun TonightScreen(
             onHold = { cents ->
                 actions.reserve(item.id, cents)
                 reserving = null
-                onMessage("Held ${Money.format(cents)} for ${item.name}")
+                onMessage(
+                    String.format(
+                        Locale.getDefault(),
+                        heldForTemplate,
+                        Money.format(cents),
+                        item.name,
+                    ),
+                )
             },
             onRelease = { cents ->
                 actions.releaseReservation(item.id, cents)
                 reserving = null
-                onMessage("Released ${Money.format(cents)} from ${item.name}")
+                onMessage(
+                    String.format(
+                        Locale.getDefault(),
+                        releasedFromTemplate,
+                        Money.format(cents),
+                        item.name,
+                    ),
+                )
             },
         )
     }
@@ -1040,16 +1239,33 @@ private fun TargetHero(
                 Column(Modifier.weight(1f)) {
                     Text(
                         text = when {
-                            lookingAhead && activeNightCovered -> "${Dates.short(today)} covered"
-                            lookingAhead -> "Next target · ${Dates.short(night.targetDate)}"
-                            total <= 0L -> "Nothing due · ${Dates.short(today)}"
-                            else -> "Tonight · ${Dates.short(today)}"
+                            lookingAhead && activeNightCovered ->
+                                stringResource(
+                                    R.string.ui_tonightscreen_date_covered,
+                                    Dates.short(today),
+                                )
+                            lookingAhead -> stringResource(
+                                R.string.ui_tonightscreen_next_target,
+                                Dates.short(night.targetDate),
+                            )
+                            total <= 0L -> stringResource(
+                                R.string.ui_tonightscreen_nothing_due,
+                                Dates.short(today),
+                            )
+                            else -> stringResource(
+                                R.string.ui_tonightscreen_tonight,
+                                Dates.short(today),
+                            )
                         },
                         style = MaterialTheme.typography.titleMedium,
                         color = hero.content,
                     )
                     Text(
-                        text = "Budget night: ${Dates.short(today)} · ends $nightEnds",
+                        text = stringResource(
+                            R.string.ui_tonightscreen_budget_night_ends,
+                            Dates.short(today),
+                            nightEnds,
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = hero.muted,
                     )
@@ -1060,7 +1276,7 @@ private fun TargetHero(
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Refresh,
-                        contentDescription = "Refresh nightly target",
+                        contentDescription = stringResource(R.string.ui_tonightscreen_refresh_target),
                         modifier = Modifier.size(20.dp),
                         tint = hero.muted,
                     )
@@ -1070,10 +1286,14 @@ private fun TargetHero(
             MoneyFigure(cents = remaining, color = hero.accent)
             Text(
                 text = when {
-                    total <= 0L -> "No amount is due for this target."
-                    remaining <= 0L -> "Covered by the money available now."
-                    lookingAhead -> "Left to earn for ${Dates.short(night.targetDate)}."
-                    else -> "Left to earn tonight."
+                    total <= 0L -> stringResource(R.string.ui_tonightscreen_no_amount_due)
+                    remaining <= 0L ->
+                        stringResource(R.string.ui_tonightscreen_covered_by_available)
+                    lookingAhead -> stringResource(
+                        R.string.ui_tonightscreen_left_to_earn_for,
+                        Dates.short(night.targetDate),
+                    )
+                    else -> stringResource(R.string.ui_tonightscreen_left_to_earn_tonight)
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = hero.muted,
@@ -1083,10 +1303,21 @@ private fun TargetHero(
                 CoverageTrack(share = share, hero = hero)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "${Money.format(covered)} of ${Money.format(total)} covered · " +
-                        "${Money.format(night.earnedCents)} earned " +
-                        (if (lookingAhead) "on ${Dates.short(today)}" else "tonight") +
-                        " · updated ${Dates.clockLabel(computedAt)}",
+                    text = stringResource(
+                        R.string.ui_tonightscreen_coverage_line,
+                        Money.format(covered),
+                        Money.format(total),
+                        Money.format(night.earnedCents),
+                        if (lookingAhead) {
+                            stringResource(
+                                R.string.ui_tonightscreen_on_date,
+                                Dates.short(today),
+                            )
+                        } else {
+                            stringResource(R.string.ui_tonightscreen_tonight_word)
+                        },
+                        Dates.clockLabel(computedAt),
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = hero.muted,
                 )
@@ -1095,7 +1326,10 @@ private fun TargetHero(
             if (carriedCents > 0L) {
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "Includes ${Money.format(carriedCents)} carried forward from earlier nights.",
+                    text = stringResource(
+                        R.string.ui_tonightscreen_carried_earlier,
+                        Money.format(carriedCents),
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = hero.muted,
                 )
@@ -1103,8 +1337,15 @@ private fun TargetHero(
             if (total > 0L && pendingCents > 0L) {
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "${Money.format(pendingCents)} is still pending and cannot cover " +
-                        "${if (lookingAhead) Dates.short(night.targetDate) else "tonight"} until the payout lands.",
+                    text = stringResource(
+                        R.string.ui_tonightscreen_pending_cannot_cover,
+                        Money.format(pendingCents),
+                        if (lookingAhead) {
+                            Dates.short(night.targetDate)
+                        } else {
+                            stringResource(R.string.ui_tonightscreen_tonight_word)
+                        },
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = hero.muted,
                 )
@@ -1113,7 +1354,12 @@ private fun TargetHero(
             TextButton(
                 onClick = onOpenPlan,
                 contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
-            ) { Text("See the seven-night plan", color = hero.accent) }
+            ) {
+                Text(
+                    stringResource(R.string.ui_tonightscreen_see_plan),
+                    color = hero.accent,
+                )
+            }
         }
     }
 }
@@ -1162,20 +1408,28 @@ private fun PaceCard(
     PanelCard(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Text(
-                text = "Tonight's pace",
+                text = stringResource(R.string.ui_tonightscreen_pace_title),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.primary,
             )
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatTile("Logged", Money.format(loggedCents), Modifier.weight(1f))
-                StatTile("Still to earn", Money.format(pace.remainingCents), Modifier.weight(1f))
+                StatTile(
+                    stringResource(R.string.ui_tonightscreen_logged_label),
+                    Money.format(loggedCents),
+                    Modifier.weight(1f),
+                )
+                StatTile(
+                    stringResource(R.string.ui_tonightscreen_still_to_earn),
+                    Money.format(pace.remainingCents),
+                    Modifier.weight(1f),
+                )
             }
             Spacer(Modifier.height(12.dp))
             SourceGaugeBar(
                 progress = pace.progress,
                 sources = sourceSegments,
-                label = "Tonight's progress by earning source",
+                label = stringResource(R.string.ui_tonightscreen_progress_by_source),
             )
             Spacer(Modifier.height(6.dp))
             SourceGaugeLegend(sourceSegments)
@@ -1183,26 +1437,48 @@ private fun PaceCard(
             val finishedShort = pace.stage == PaceStage.AFTER && pace.remainingCents > 0L
             Text(
                 text = when (pace.stage) {
-                    PaceStage.BEFORE ->
-                        "Shift starts at ${if (startMinuteOfDay in 0..1_439) {
+                    PaceStage.BEFORE -> {
+                        val startLabel = if (startMinuteOfDay in 0..1_439) {
                             Dates.clockLabel(LocalTime.of(startMinuteOfDay / 60, startMinuteOfDay % 60))
                         } else {
                             hourLabel(startHour)
-                        }} · ${Money.format(pace.remainingCents)} " +
-                            "to make in ${Coach.shiftHoursLabel(pace.minutesLeft)} hours"
-                    PaceStage.DURING ->
-                        "${minutesLeftLabel(pace.minutesLeft)} · need " +
-                            "${Money.format(pace.neededPerHourCents)}/hr · " +
-                            if (pace.onPace) {
-                                "${Money.format(pace.aheadCents)} ahead of pace"
-                            } else {
-                                "${Money.format(-pace.aheadCents)} behind pace"
-                            }
+                        }
+                        stringResource(
+                            R.string.ui_tonightscreen_pace_start,
+                            startLabel,
+                            Money.format(pace.remainingCents),
+                            Coach.shiftHoursLabel(pace.minutesLeft),
+                        )
+                    }
+                    PaceStage.DURING -> stringResource(
+                        R.string.ui_tonightscreen_pace_during,
+                        minutesLeftLabel(pace.minutesLeft),
+                        Money.format(pace.neededPerHourCents),
+                        if (pace.onPace) {
+                            stringResource(
+                                R.string.ui_tonightscreen_ahead_of_pace,
+                                Money.format(pace.aheadCents),
+                            )
+                        } else {
+                            stringResource(
+                                R.string.ui_tonightscreen_behind_pace,
+                                Money.format(-pace.aheadCents),
+                            )
+                        },
+                    )
                     PaceStage.AFTER ->
                         if (finishedShort) {
-                            "Shift over · ${Money.format(pace.remainingCents)} short of tonight"
+                            stringResource(
+                                R.string.ui_tonightscreen_shift_over_short,
+                                Money.format(pace.remainingCents),
+                            )
                         } else {
-                            "Shift over · ${Money.format((pace.earnedCents - pace.targetCents).coerceAtLeast(0L))} over"
+                            stringResource(
+                                R.string.ui_tonightscreen_shift_over,
+                                Money.format(
+                                    (pace.earnedCents - pace.targetCents).coerceAtLeast(0L),
+                                ),
+                            )
                         }
                 },
                 style = MaterialTheme.typography.bodySmall,
@@ -1216,7 +1492,7 @@ private fun PaceCard(
                 Spacer(Modifier.height(6.dp))
                 HorizontalDivider(Modifier.padding(vertical = 4.dp))
                 Text(
-                    "Time to target · estimate",
+                    stringResource(R.string.ui_tonightscreen_time_to_target),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
@@ -1224,15 +1500,20 @@ private fun PaceCard(
                     text = if (timeToTarget.minutesToTarget <= timeToTarget.minutesUntilShiftEnd) {
                         val estimatedAt = java.time.Instant.ofEpochMilli(timeToTarget.estimatedAtMillis)
                             .atZone(java.time.ZoneId.systemDefault())
-                        "About ${Coach.shiftHoursLabel(timeToTarget.minutesToTarget)} at the " +
-                            "observed ${Money.format(timeToTarget.observedPerHourCents)}/hr pace · " +
-                            "around ${Dates.short(estimatedAt.toLocalDate())} at " +
-                            Dates.clockLabel(estimatedAt.toLocalTime())
-                        } else {
-                        "At the observed ${Money.format(timeToTarget.observedPerHourCents)}/hr pace, " +
-                            "about ${Money.format(timeToTarget.estimatedShortfallAtShiftEndCents)} " +
-                            "may remain when this shift ends."
-                        },
+                        stringResource(
+                            R.string.ui_tonightscreen_time_estimate_arrive,
+                            Coach.shiftHoursLabel(timeToTarget.minutesToTarget),
+                            Money.format(timeToTarget.observedPerHourCents),
+                            Dates.short(estimatedAt.toLocalDate()),
+                            Dates.clockLabel(estimatedAt.toLocalTime()),
+                        )
+                    } else {
+                        stringResource(
+                            R.string.ui_tonightscreen_time_estimate_shortfall,
+                            Money.format(timeToTarget.observedPerHourCents),
+                            Money.format(timeToTarget.estimatedShortfallAtShiftEndCents),
+                        )
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1250,24 +1531,32 @@ private fun BalanceNudgeCard(
     PanelCard(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Text(
-                text = "Check your balances",
+                text = stringResource(R.string.ui_tonightscreen_check_balances),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.primary,
             )
             Spacer(Modifier.height(6.dp))
+            val balanceStatus = when (val days = nudge.daysSince) {
+                null -> stringResource(R.string.ui_tonightscreen_balances_never_checked)
+                0L -> stringResource(R.string.ui_tonightscreen_balances_checked_today)
+                else -> stringResource(R.string.ui_tonightscreen_balances_last_checked, days)
+            }
+            val pendingNote = if (nudge.pendingCents > 0L) {
+                val lands = nudge.arrivesOn?.let {
+                    " " + stringResource(
+                        R.string.ui_tonightscreen_pending_and_lands,
+                        Dates.short(it),
+                    )
+                } ?: ""
+                " " + stringResource(
+                    R.string.ui_tonightscreen_pending_portion,
+                    Money.format(nudge.pendingCents),
+                ) + lands + "."
+            } else {
+                ""
+            }
             Text(
-                text = buildString {
-                    when (val days = nudge.daysSince) {
-                        null -> append("The balances have never been checked against what the accounts really hold.")
-                        0L -> append("The balances were checked today.")
-                        else -> append("The balances were last checked $days days ago.")
-                    }
-                    if (nudge.pendingCents > 0L) {
-                        append(" ${Money.format(nudge.pendingCents)} of platform money is pending")
-                        nudge.arrivesOn?.let { append(" and lands ${Dates.short(it)}") }
-                        append(".")
-                    }
-                },
+                text = balanceStatus + pendingNote,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1276,7 +1565,11 @@ private fun BalanceNudgeCard(
                 OutlinedButton(onClick = onCheck, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.ui_tonightscreen_check_now)) }
                 if (nudge.pendingCents > 0L) {
                     Button(onClick = onManagePayouts, modifier = Modifier.weight(1f)) {
-                        Text("Review payouts", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            stringResource(R.string.ui_tonightscreen_review_payouts),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }
@@ -1288,11 +1581,13 @@ private fun BalanceNudgeCard(
 private fun MissedNightCard(date: LocalDate, onLog: () -> Unit, onSkip: () -> Unit) {
     PanelCard(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("Did you drive ${Dates.short(date)}?", style = MaterialTheme.typography.titleSmall)
+            Text(
+                stringResource(R.string.ui_tonightscreen_did_you_drive, Dates.short(date)),
+                style = MaterialTheme.typography.titleSmall,
+            )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "No shift is logged for that night, so the week is short by a night you may " +
-                    "have worked — and that gap follows you into the next week.",
+                text = stringResource(R.string.ui_tonightscreen_missed_night_detail),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1305,17 +1600,19 @@ private fun MissedNightCard(date: LocalDate, onLog: () -> Unit, onSkip: () -> Un
     }
 }
 
+@Composable
 private fun minutesLeftLabel(minutes: Int): String {
     val hours = minutes / 60
     val rest = minutes % 60
     return when {
-        minutes <= 0 -> "No time left"
-        hours == 0 -> "$rest min left"
-        rest == 0 -> "$hours h left"
-        else -> "$hours h $rest m left"
+        minutes <= 0 -> stringResource(R.string.ui_tonightscreen_minutes_left_none)
+        hours == 0 -> stringResource(R.string.ui_tonightscreen_minutes_left_rest, rest)
+        rest == 0 -> stringResource(R.string.ui_tonightscreen_hours_left, hours)
+        else -> stringResource(R.string.ui_tonightscreen_hours_minutes_left, hours, rest)
     }
 }
 
+@Composable
 private fun hourLabel(hour: Int): String {
     val h = ((hour % 24) + 24) % 24
     val display = when {
@@ -1323,7 +1620,10 @@ private fun hourLabel(hour: Int): String {
         h > 12 -> h - 12
         else -> h
     }
-    return "$display ${if (h < 12) "am" else "pm"}"
+    return stringResource(
+        if (h < 12) R.string.ui_tonightscreen_hour_am else R.string.ui_tonightscreen_hour_pm,
+        display,
+    )
 }
 
 @Composable
@@ -1334,54 +1634,77 @@ private fun RiskCard(target: TargetResult) {
     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Text(
-                "Deadline at risk",
+                stringResource(R.string.ui_tonightscreen_deadline_at_risk),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onErrorContainer,
             )
             Spacer(Modifier.height(4.dp))
             if (target.riskItems.isEmpty()) {
                 Text(
-                    "Nothing is planned before some due dates, so the nightly target cannot be met.",
+                    stringResource(R.string.ui_tonightscreen_no_nights_planned),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                 )
             } else {
                 target.riskItems.forEach { pressure ->
                     val item = pressure.item
-                    Text(
-                        text = buildString {
-                            if (pressure.pinnedDate != null) {
-                                append(item.name)
-                                append(" was pinned to ")
-                                append(item.pinned?.let { Dates.short(it) } ?: Dates.short(pressure.pinnedDate))
-                                append(" and is still short ${Money.format(pressure.remainingCents)}. ")
-                                append("It is carried on ${Dates.short(pressure.pinnedDate)}.")
-                            } else if (pressure.catchUp) {
-                                append(item.name)
-                                append(" was due ")
-                                append(item.due?.let { Dates.short(it) } ?: "recently")
-                                append(" and is still short ${Money.format(pressure.remainingCents)}. ")
-                                append("It is caught up over your next ${pressure.nightsBeforeDue} night")
-                                append(if (pressure.nightsBeforeDue == 1) "." else "s.")
-                                if (item.graceDays > 0) {
-                                    append(" Grace ran out ")
-                                    append(item.graceUntil?.let { Dates.short(it) } ?: "recently")
-                                    append(".")
-                                }
+                    val line = if (pressure.pinnedDate != null) {
+                        val pinnedDate = item.pinned?.let { Dates.short(it) }
+                            ?: Dates.short(pressure.pinnedDate)
+                        stringResource(
+                            R.string.ui_tonightscreen_risk_pinned,
+                            item.name,
+                            pinnedDate,
+                            Money.format(pressure.remainingCents),
+                            Dates.short(pressure.pinnedDate),
+                        )
+                    } else if (pressure.catchUp) {
+                        val dueText = item.due?.let { Dates.short(it) }
+                            ?: stringResource(R.string.ui_tonightscreen_recently)
+                        val base = stringResource(
+                            if (pressure.nightsBeforeDue == 1) {
+                                R.string.ui_tonightscreen_risk_catchup_one
                             } else {
-                                append(item.name)
-                                append(" is due ")
-                                append(item.due?.let { Dates.short(it) } ?: "soon")
-                                append(" with no scheduled night before it. ")
-                                if (pressure.assignedDate != null) {
-                                    append("${Money.format(pressure.remainingCents)} moved to ")
-                                    append(Dates.short(pressure.assignedDate))
-                                    append(".")
-                                } else {
-                                    append("Add a driving night in Plan.")
-                                }
-                            }
-                        },
+                                R.string.ui_tonightscreen_risk_catchup_many
+                            },
+                            item.name,
+                            dueText,
+                            Money.format(pressure.remainingCents),
+                            pressure.nightsBeforeDue,
+                        )
+                        val grace = if (item.graceDays > 0) {
+                            val graceText = item.graceUntil?.let { Dates.short(it) }
+                                ?: stringResource(R.string.ui_tonightscreen_recently)
+                            " " + stringResource(
+                                R.string.ui_tonightscreen_risk_grace_ran_out,
+                                graceText,
+                            )
+                        } else {
+                            ""
+                        }
+                        base + grace
+                    } else {
+                        val dueText = item.due?.let { Dates.short(it) }
+                            ?: stringResource(R.string.ui_tonightscreen_soon)
+                        val base = stringResource(
+                            R.string.ui_tonightscreen_risk_no_night,
+                            item.name,
+                            dueText,
+                        )
+                        if (pressure.assignedDate != null) {
+                            base + " " + stringResource(
+                                R.string.ui_tonightscreen_risk_moved_to,
+                                Money.format(pressure.remainingCents),
+                                Dates.short(pressure.assignedDate),
+                            )
+                        } else {
+                            base + " " + stringResource(
+                                R.string.ui_tonightscreen_add_driving_night,
+                            )
+                        }
+                    }
+                    Text(
+                        text = line,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onErrorContainer,
                         modifier = Modifier.padding(vertical = 2.dp),
@@ -1396,15 +1719,18 @@ private fun RiskCard(target: TargetResult) {
  * When a share's payment leaves, in the fewest words that still say it: "due tonight at 9:30 PM",
  * "due tomorrow at 5:00 PM", "due Tue, Dec 1 at 5:00 PM". Null for a share with no date.
  */
+@Composable
 private fun duePhrase(share: FundedShare, today: LocalDate): String? {
     val date = share.dueDate ?: return null
     val day = when {
-        date == today -> "tonight"
-        date == today.plusDays(1) -> "tomorrow"
-        else -> Dates.short(date)
+        date == today -> stringResource(R.string.ui_tonightscreen_due_tonight)
+        date == today.plusDays(1) -> stringResource(R.string.ui_tonightscreen_due_tomorrow)
+        else -> stringResource(R.string.ui_tonightscreen_due_on, Dates.short(date))
     }
-    val clock = share.dueTime?.let { " at ${Dates.clockLabel(it)}" } ?: ""
-    return "due $day$clock"
+    val clock = share.dueTime?.let {
+        " " + stringResource(R.string.ui_tonightscreen_due_at, Dates.clockLabel(it))
+    } ?: ""
+    return day + clock
 }
 
 @Composable
@@ -1421,40 +1747,48 @@ private fun UpcomingCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(item.name, style = MaterialTheme.typography.titleMedium)
+                    val dueText = if (due != null) {
+                        val days = java.time.temporal.ChronoUnit.DAYS.between(today, due)
+                        val graceUntil = item.graceUntil
+                        val dueState = when {
+                            days > 0L -> " · " + stringResource(
+                                if (days == 1L) R.string.ui_tonightscreen_in_days_one
+                                else R.string.ui_tonightscreen_in_days_many,
+                                days,
+                            )
+                            // On the due day itself the due time decides: a bill due tonight at
+                            // 9:30 PM is not overdue at nine in the morning.
+                            days == 0L && item.lateSince(java.time.LocalDateTime.now()) != null ->
+                                " · " + stringResource(R.string.ui_tonightscreen_overdue)
+                            days == 0L -> " · " + stringResource(R.string.ui_tonightscreen_today)
+                            item.graceDays > 0 && graceUntil != null && !graceUntil.isBefore(today) ->
+                                " · " + stringResource(
+                                    R.string.ui_tonightscreen_grace_to,
+                                    Dates.short(graceUntil),
+                                )
+                            else -> " · " + stringResource(R.string.ui_tonightscreen_overdue)
+                        }
+                        stringResource(R.string.ui_tonightscreen_due_label, item.dueLabel) + dueState
+                    } else {
+                        stringResource(R.string.ui_tonightscreen_open_goal_no_date)
+                    }
+                    val paidText = if (item.partPaid) {
+                        " · " + stringResource(
+                            R.string.ui_tonightscreen_amount_paid,
+                            Money.format(item.paidTowardCents),
+                        )
+                    } else {
+                        ""
+                    }
+                    val remainingText = Repeat.remaining(item)?.let { left ->
+                        " · " + if (left <= 1) {
+                            stringResource(R.string.ui_tonightscreen_last_one)
+                        } else {
+                            stringResource(R.string.ui_tonightscreen_left_count, left)
+                        }
+                    } ?: ""
                     Text(
-                        text = buildString {
-                            if (due != null) {
-                                append("Due ${item.dueLabel}")
-                                val days = java.time.temporal.ChronoUnit.DAYS.between(today, due)
-                                val graceUntil = item.graceUntil
-                                when {
-                                    days > 0L -> append(" · in $days day${if (days == 1L) "" else "s"}")
-                                    // On the due day itself the due time decides: a bill due tonight at
-                                    // 9:30 PM is not overdue at nine in the morning.
-                                    days == 0L && item.lateSince(java.time.LocalDateTime.now()) != null ->
-                                        append(" · overdue")
-                                    days == 0L -> append(" · today")
-                                    item.graceDays > 0 && graceUntil != null && !graceUntil.isBefore(today) ->
-                                        append(" · grace to ${Dates.short(graceUntil)}")
-                                    else -> append(" · overdue")
-                                }
-                            } else {
-                                append("Open goal · no due date")
-                            }
-                            append(" · ")
-                            append(item.recurrence.label)
-                            // Part of this payment has already gone out, so tonight's list says so
-                            // instead of asking for the whole bill again.
-                            if (item.partPaid) {
-                                append(" · ")
-                                append(Money.format(item.paidTowardCents))
-                                append(" paid")
-                            }
-                            Repeat.remaining(item)?.let { left ->
-                                append(" · ")
-                                append(if (left <= 1) "last one" else "$left left")
-                            }
-                        },
+                        text = dueText + " · " + item.recurrence.label + paidText + remainingText,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1467,14 +1801,20 @@ private fun UpcomingCard(
 
             if (setAsideEnabled) {
                 Spacer(Modifier.height(10.dp))
-                GaugeBar(item.progress, label = "${item.name} set aside")
+                GaugeBar(
+                    item.progress,
+                    label = stringResource(R.string.ui_tonightscreen_set_aside_gauge, item.name),
+                )
                 Spacer(Modifier.height(6.dp))
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (setAsideEnabled) {
                     Text(
-                        text = "${Money.format(item.setAsideCents)} of " +
-                            "${Money.format(item.amountDueCents)} set aside",
+                        text = stringResource(
+                            R.string.ui_tonightscreen_set_aside_of,
+                            Money.format(item.setAsideCents),
+                            Money.format(item.amountDueCents),
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f),
@@ -1485,7 +1825,10 @@ private fun UpcomingCard(
                 if (pressure != null && pressure.remainingCents > 0L) {
                     if (pressure.pinnedDate != null) {
                         Text(
-                            text = "one night · ${Dates.short(pressure.pinnedDate)}",
+                            text = stringResource(
+                                R.string.ui_tonightscreen_one_night_date,
+                                Dates.short(pressure.pinnedDate),
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.primary,
@@ -1495,10 +1838,16 @@ private fun UpcomingCard(
                         // with two nights in front of it read as if one night had to carry it all.
                         Text(
                             text = if (pressure.nightsBeforeDue == 1) {
-                                "1 night · ${Money.format(pressure.perNightCents)}"
+                                stringResource(
+                                    R.string.ui_tonightscreen_one_night_amount,
+                                    Money.format(pressure.perNightCents),
+                                )
                             } else {
-                                "${pressure.nightsBeforeDue} nights · " +
-                                    "${Money.format(pressure.perNightCents)}/night"
+                                stringResource(
+                                    R.string.ui_tonightscreen_nights_per_night,
+                                    pressure.nightsBeforeDue,
+                                    Money.format(pressure.perNightCents),
+                                )
                             },
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Medium,
@@ -1506,7 +1855,10 @@ private fun UpcomingCard(
                         )
                     } else if (pressure.startsOn != null) {
                         Text(
-                            text = "from ${Dates.short(pressure.startsOn)}",
+                            text = stringResource(
+                                R.string.ui_tonightscreen_from_date,
+                                Dates.short(pressure.startsOn),
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1534,32 +1886,56 @@ private fun ShiftCard(shift: Shift, onEdit: () -> Unit, onDelete: () -> Unit) {
                         text = date?.let { Dates.short(it) } ?: shift.date,
                         style = MaterialTheme.typography.titleSmall,
                     )
+                    val parts = mutableListOf(
+                        shift.gigAccountsOn.mapNotNull { platform ->
+                            shift.earningsFor(platform).takeIf { it > 0L }
+                                ?.let { "${platform.label} ${Money.format(it)}" }
+                        }.ifEmpty {
+                            listOf("Uber ${Money.format(shift.uberCents)}")
+                        }.joinToString(" · "),
+                    )
+                    if (shift.tipsCents > 0L) {
+                        parts += stringResource(
+                            R.string.ui_tonightscreen_seg_tips,
+                            Money.format(shift.tipsCents),
+                        )
+                    }
+                    if (shift.gasCents > 0) {
+                        parts += stringResource(
+                            R.string.ui_tonightscreen_seg_gas,
+                            Money.format(shift.gasCents),
+                        )
+                    }
+                    if (shift.foodCents > 0) {
+                        parts += stringResource(
+                            R.string.ui_tonightscreen_seg_food,
+                            Money.format(shift.foodCents),
+                        )
+                    }
+                    if (shift.otherCents > 0) {
+                        parts += stringResource(
+                            R.string.ui_tonightscreen_seg_other_costs,
+                            Money.format(shift.otherCents),
+                        )
+                    }
+                    if (shift.milesTenths > 0) {
+                        parts += stringResource(
+                            R.string.ui_tonightscreen_seg_miles,
+                            Coach.tenthsToMiles(shift.milesTenths),
+                        )
+                    }
                     Text(
-                        text = buildString {
-                            val split = shift.gigAccountsOn.mapNotNull { platform ->
-                                shift.earningsFor(platform).takeIf { it > 0L }
-                                    ?.let { "${platform.label} ${Money.format(it)}" }
-                            }
-                            append(
-                                split.ifEmpty {
-                                    listOf("Uber ${Money.format(shift.uberCents)}")
-                                }.joinToString(" · "),
-                            )
-                            if (shift.tipsCents > 0L) append(" · tips ${Money.format(shift.tipsCents)}")
-                            if (shift.gasCents > 0) append(" · gas ${Money.format(shift.gasCents)}")
-                            if (shift.foodCents > 0) append(" · food ${Money.format(shift.foodCents)}")
-                            if (shift.otherCents > 0) {
-                                append(" · other costs ${Money.format(shift.otherCents)}")
-                            }
-                            if (shift.milesTenths > 0) append(" · ${Coach.tenthsToMiles(shift.milesTenths)} mi")
-                        },
+                        text = parts.joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     if (shift.minutes > 0) {
                         Text(
-                            text = "${ShiftClock.short(shift.minutes.toLong())} on the clock · " +
-                                "${Money.format(shift.perHourCents)}/hr",
+                            text = stringResource(
+                                R.string.ui_tonightscreen_on_clock_hr,
+                                ShiftClock.short(shift.minutes.toLong()),
+                                Money.format(shift.perHourCents),
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary,
                         )
@@ -1572,8 +1948,18 @@ private fun ShiftCard(shift: Shift, onEdit: () -> Unit, onDelete: () -> Unit) {
                         )
                     }
                 }
-                IconButton(onClick = onEdit) { Icon(Icons.Filled.Edit, contentDescription = "Edit shift") }
-                IconButton(onClick = onDelete) { Icon(Icons.Filled.Delete, contentDescription = "Delete shift") }
+                IconButton(onClick = onEdit) {
+                    Icon(
+                        Icons.Filled.Edit,
+                        contentDescription = stringResource(R.string.ui_tonightscreen_edit_shift),
+                    )
+                }
+                IconButton(onClick = onDelete) {
+                    Icon(
+                        Icons.Filled.Delete,
+                        contentDescription = stringResource(R.string.ui_tonightscreen_delete_shift),
+                    )
+                }
             }
         }
     }
@@ -1610,6 +1996,10 @@ private fun ShiftTimer(
     val onBreak = state.activeBreakStartedAt
     val deadline = state.activeShiftEndAtMillis
     val taps = rememberTaps()
+    val timerStartedEndsTemplate = stringResource(R.string.ui_tonightscreen_timer_started_ends)
+    val timerStartedTemplate = stringResource(R.string.ui_tonightscreen_timer_started)
+    val breakStartedLabel = stringResource(R.string.ui_tonightscreen_break_started)
+    val backOnRoadLabel = stringResource(R.string.ui_tonightscreen_back_on_road)
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     var choosing by remember { mutableStateOf(false) }
     val scheduledNight = Dates.nightDateAt(
@@ -1635,17 +2025,20 @@ private fun ShiftTimer(
 
     PanelCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("Shift timer", style = MaterialTheme.typography.titleMedium)
+            Text(
+                stringResource(R.string.ui_tonightscreen_shift_timer),
+                style = MaterialTheme.typography.titleMedium,
+            )
             if (started == null) {
                 Text(
-                    "Start the clock when you pull out. Tonight's earnings become an hourly rate as the night runs.",
+                    stringResource(R.string.ui_tonightscreen_shift_timer_detail),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(10.dp))
                 if (state.pendingShiftCloseOut) {
                     Text(
-                        "Finish logging your previous shift before starting another.",
+                        stringResource(R.string.ui_tonightscreen_finish_prev_before_start),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
@@ -1672,8 +2065,19 @@ private fun ShiftTimer(
                             taps.on()
                             actions.startShift(minutes)
                             onMessage(
-                                if (minutes == null) "Shift timer started · ends ${settingsDateTime(scheduledEndAtMillis)}"
-                                else "Shift timer started · ${Coach.shiftHoursLabel(minutes)}"
+                                if (minutes == null) {
+                                    String.format(
+                                        Locale.getDefault(),
+                                        timerStartedEndsTemplate,
+                                        settingsDateTime(scheduledEndAtMillis),
+                                    )
+                                } else {
+                                    String.format(
+                                        Locale.getDefault(),
+                                        timerStartedTemplate,
+                                        Coach.shiftHoursLabel(minutes),
+                                    )
+                                },
                             )
                             choosing = false
                         },
@@ -1688,13 +2092,24 @@ private fun ShiftTimer(
                 val earned = tonight.sumOf { it.earningsCents }
                 val tips = tonight.sumOf { it.tipsCents }
                 val hours = (minutes / 60.0).coerceAtLeast(1.0 / 60.0)
+                val runningLine = stringResource(
+                    R.string.ui_tonightscreen_timer_running,
+                    ShiftClock.short(minutes),
+                    Money.format(earned),
+                ) + if (tips > 0L) {
+                    " · " + stringResource(R.string.ui_tonightscreen_timer_tips, Money.format(tips))
+                } else {
+                    ""
+                }
                 Text(
-                    "${ShiftClock.short(minutes)} on the clock · ${Money.format(earned)} logged" +
-                        if (tips > 0L) " · ${Money.format(tips)} in tips" else "",
+                    runningLine,
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Text(
-                    "${Money.format((earned / hours).toLong())} per hour so far",
+                    stringResource(
+                        R.string.ui_tonightscreen_per_hour_so_far,
+                        Money.format((earned / hours).toLong()),
+                    ),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -1702,8 +2117,12 @@ private fun ShiftTimer(
                     val endLabel = java.time.Instant.ofEpochMilli(deadline)
                         .atZone(java.time.ZoneId.systemDefault())
                     Text(
-                        "Ends ${Dates.short(endLabel.toLocalDate())} at ${Dates.clockLabel(endLabel.toLocalTime())} · " +
-                            "${ShiftClock.ticking((deadline - now).coerceAtLeast(0L))} left",
+                        stringResource(
+                            R.string.ui_tonightscreen_ends_at,
+                            Dates.short(endLabel.toLocalDate()),
+                            Dates.clockLabel(endLabel.toLocalTime()),
+                            ShiftClock.ticking((deadline - now).coerceAtLeast(0L)),
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1712,22 +2131,30 @@ private fun ShiftTimer(
                     // The clock is honest about a forgotten End shift too, so it says so before the
                     // whole day is written into tonight's hours.
                     Text(
-                        "The clock has been running ${ShiftClock.short(minutes)}. If you stopped " +
-                            "driving, end the shift so tonight is not logged as one long night.",
+                        stringResource(
+                            R.string.ui_tonightscreen_clock_running_long,
+                            ShiftClock.short(minutes),
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
                 if (bankedBreak > 0L) {
                     Text(
-                        "${ShiftClock.short(bankedBreak / 60_000L)} on break, kept out of your hours",
+                        stringResource(
+                            R.string.ui_tonightscreen_on_break_kept_out,
+                            ShiftClock.short(bankedBreak / 60_000L),
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 if (onBreak != null) {
                     Text(
-                        "On break · ${ShiftClock.ticking(ShiftClock.breakMillis(state, now))}",
+                        stringResource(
+                            R.string.ui_tonightscreen_on_break,
+                            ShiftClock.ticking(ShiftClock.breakMillis(state, now)),
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.tertiary,
                     )
@@ -1739,15 +2166,20 @@ private fun ShiftTimer(
                             if (onBreak == null) {
                                 taps.off()
                                 actions.startBreak()
-                                onMessage("Break started · clock paused")
+                                onMessage(breakStartedLabel)
                             } else {
                                 taps.on()
                                 actions.endBreak()
-                                onMessage("Back on the road")
+                                onMessage(backOnRoadLabel)
                             }
                         },
                         modifier = Modifier.weight(1f),
-                    ) { Text(if (onBreak == null) "Take a break" else "Resume") }
+                    ) {
+                        Text(
+                            if (onBreak == null) stringResource(R.string.ui_tonightscreen_take_break)
+                            else stringResource(R.string.ui_tonightscreen_resume),
+                        )
+                    }
                     OutlinedButton(
                         onClick = {
                             taps.off()
@@ -1766,12 +2198,19 @@ private fun ShiftTimer(
 private fun QuestLine(quests: List<Quest>) {
     PanelCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("Quest bonuses in reach", style = MaterialTheme.typography.titleSmall)
+            Text(
+                stringResource(R.string.ui_tonightscreen_quest_bonuses),
+                style = MaterialTheme.typography.titleSmall,
+            )
             quests.forEach { quest ->
                 Text(
-                    "${quest.title}: ${quest.remainingRides} more " +
-                        (if (quest.remainingRides == 1) "ride" else "rides") +
-                        " · ${Money.format(quest.perRideBonusCents)}/ride",
+                    stringResource(
+                        if (quest.remainingRides == 1) R.string.ui_tonightscreen_quest_line_one
+                        else R.string.ui_tonightscreen_quest_line_many,
+                        quest.title,
+                        quest.remainingRides,
+                        Money.format(quest.perRideBonusCents),
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

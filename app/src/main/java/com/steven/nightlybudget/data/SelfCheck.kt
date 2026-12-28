@@ -13,6 +13,7 @@ import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
 import com.steven.nightlybudget.BuildConfig
 import com.steven.nightlybudget.domain.AppState
+import com.steven.nightlybudget.domain.DomainText
 import com.steven.nightlybudget.reminders.LiveTonight
 import com.steven.nightlybudget.reminders.Reminders
 import com.steven.nightlybudget.reminders.ShiftEndAlarm
@@ -73,10 +74,18 @@ object SelfCheck {
         val after = run(context, state).count { it.state == SelfCheckItem.State.ATTENTION }
         AppLog.record(context, "health", "repair · before=$before after=$after")
         return if (after == 0) {
-            "Everything the app can fix is fixed. Nothing is waiting on you."
+            DomainText.t(
+                "Everything the app can fix is fixed. Nothing is waiting on you.",
+                "Todo lo que la app puede corregir ya está corregido. Nada depende de ti.",
+            )
         } else {
-            "Re-posted the shade, redrew the widget and re-armed the alarms. " +
-                "$after still ${if (after == 1) "needs" else "need"} you — the Fix buttons open the right page."
+            DomainText.t(
+                "Re-posted the shade, redrew the widget and re-armed the alarms. " +
+                    "$after still ${if (after == 1) "needs" else "need"} you — the Fix buttons open the right page.",
+                "Se volvió a publicar el aviso, se redibujó el widget y se reprogramaron las alarmas. " +
+                    (if (after == 1) "Queda 1 pendiente para ti" else "Quedan $after pendientes para ti") +
+                    " — los botones Corregir abren la página correcta.",
+            )
         }
     }
 
@@ -92,12 +101,18 @@ object SelfCheck {
     private fun notifications(context: Context): SelfCheckItem {
         val enabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
         return SelfCheckItem(
-            name = "Notifications",
+            name = DomainText.t("Notifications", "Notificaciones"),
             state = if (enabled) SelfCheckItem.State.OK else SelfCheckItem.State.ATTENTION,
             detail = if (enabled) {
-                "Allowed. The evening reminder and the ongoing number can post."
+                DomainText.t(
+                    "Allowed. The evening reminder and the ongoing number can post.",
+                    "Permitidas. El recordatorio de la noche y el número fijo se pueden mostrar.",
+                )
             } else {
-                "Blocked for this app, so nothing can post. Allow them in the app's notification settings."
+                DomainText.t(
+                    "Blocked for this app, so nothing can post. Allow them in the app's notification settings.",
+                    "Bloqueadas para esta app, así que no se puede mostrar nada. Permítelas en los ajustes de notificaciones de la app.",
+                )
             },
             fix = if (enabled) null else Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                 .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
@@ -107,20 +122,29 @@ object SelfCheck {
     private fun exactAlarms(context: Context): SelfCheckItem {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             return SelfCheckItem(
-                name = "Exact alarms",
+                name = DomainText.t("Exact alarms", "Alarmas exactas"),
                 state = SelfCheckItem.State.OK,
-                detail = "Not restricted on this version of Android.",
+                detail = DomainText.t(
+                    "Not restricted on this version of Android.",
+                    "Sin restricciones en esta versión de Android.",
+                ),
             )
         }
         val manager = context.getSystemService(AlarmManager::class.java)
         val allowed = manager?.canScheduleExactAlarms() == true
         return SelfCheckItem(
-            name = "Exact alarms",
+            name = DomainText.t("Exact alarms", "Alarmas exactas"),
             state = if (allowed) SelfCheckItem.State.OK else SelfCheckItem.State.ATTENTION,
             detail = if (allowed) {
-                "Allowed. The evening reminder and the roll-over land on the minute."
+                DomainText.t(
+                    "Allowed. The evening reminder and the roll-over land on the minute.",
+                    "Permitidas. El recordatorio de la noche y el cambio de noche llegan al minuto.",
+                )
             } else {
-                "Not allowed, so reminders arrive whenever the system feels like it. Allow alarms and reminders."
+                DomainText.t(
+                    "Not allowed, so reminders arrive whenever the system feels like it. Allow alarms and reminders.",
+                    "No permitidas, así que los recordatorios llegan cuando el sistema quiere. Permite alarmas y recordatorios.",
+                )
             },
             fix = if (allowed) null else Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
                 .setData(Uri.parse("package:${context.packageName}")),
@@ -131,12 +155,18 @@ object SelfCheck {
         val power = context.getSystemService(PowerManager::class.java)
         val exempt = power?.isIgnoringBatteryOptimizations(context.packageName) == true
         return SelfCheckItem(
-            name = "Battery optimisation",
+            name = DomainText.t("Battery optimisation", "Optimización de batería"),
             state = if (exempt) SelfCheckItem.State.OK else SelfCheckItem.State.INFO,
             detail = if (exempt) {
-                "Exempt. The widget and shade can keep following the clock with the app closed."
+                DomainText.t(
+                    "Exempt. The widget and shade can keep following the clock with the app closed.",
+                    "Exenta. El widget y el aviso pueden seguir el reloj con la app cerrada.",
+                )
             } else {
-                "Optimised. That is fine while the app is open; the widget may lag overnight. Exempt it if the number goes stale."
+                DomainText.t(
+                    "Optimised. That is fine while the app is open; the widget may lag overnight. Exempt it if the number goes stale.",
+                    "Optimizada. Está bien con la app abierta; el widget puede retrasarse durante la noche. Exímela si el número se queda desactualizado.",
+                )
             },
             fix = if (exempt) null else Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
         )
@@ -148,12 +178,21 @@ object SelfCheck {
             ComponentName(context, BudgetWidgetReceiver::class.java),
         ) ?: IntArray(0)
         return SelfCheckItem(
-            name = "Home screen widget",
+            name = DomainText.t("Home screen widget", "Widget de pantalla de inicio"),
             state = if (ids.isEmpty()) SelfCheckItem.State.INFO else SelfCheckItem.State.OK,
             detail = when {
-                ids.isEmpty() -> "Not placed. Add it from the launcher's widget picker if you want the number on the home screen."
-                ids.size == 1 -> "One placed, and the app redraws it on every change."
-                else -> "${ids.size} placed, and the app redraws them on every change."
+                ids.isEmpty() -> DomainText.t(
+                    "Not placed. Add it from the launcher's widget picker if you want the number on the home screen.",
+                    "No está colocado. Agrégalo desde el selector de widgets del lanzador si quieres el número en la pantalla de inicio.",
+                )
+                ids.size == 1 -> DomainText.t(
+                    "One placed, and the app redraws it on every change.",
+                    "Hay uno colocado y la app lo vuelve a dibujar en cada cambio.",
+                )
+                else -> DomainText.t(
+                    "${ids.size} placed, and the app redraws them on every change.",
+                    "Hay ${ids.size} colocados y la app los vuelve a dibujar en cada cambio.",
+                )
             },
         )
     }
@@ -161,10 +200,13 @@ object SelfCheck {
     private fun shade(context: Context): SelfCheckItem {
         val label = ShadeStamp.label(context)
         return SelfCheckItem(
-            name = "Ongoing notification",
+            name = DomainText.t("Ongoing notification", "Notificación fija"),
             state = if (label == null) SelfCheckItem.State.INFO else SelfCheckItem.State.OK,
-            detail = label?.let { "Last posted $it." }
-                ?: "Not posted yet. It appears once the app has been opened with the notification switched on.",
+            detail = label?.let { DomainText.t("Last posted $it.", "Última publicación: $it.") }
+                ?: DomainText.t(
+                    "Not posted yet. It appears once the app has been opened with the notification switched on.",
+                    "Aún no se publica. Aparece cuando se abre la app con la notificación activada.",
+                ),
         )
     }
 
@@ -177,9 +219,12 @@ object SelfCheck {
     private fun liveUpdate(context: Context): SelfCheckItem {
         if (Build.VERSION.SDK_INT < 36) {
             return SelfCheckItem(
-                name = "Live update",
+                name = DomainText.t("Live update", "Actualización en vivo"),
                 state = SelfCheckItem.State.INFO,
-                detail = "This version of Android has no live updates. The card still posts as an ongoing notification.",
+                detail = DomainText.t(
+                    "This version of Android has no live updates. The card still posts as an ongoing notification.",
+                    "Esta versión de Android no tiene actualizaciones en vivo. La tarjeta se muestra como notificación fija.",
+                ),
             )
         }
         val compat = NotificationManagerCompat.from(context)
@@ -199,7 +244,7 @@ object SelfCheck {
             posted != null
         }
         return SelfCheckItem(
-            name = "Live update",
+            name = DomainText.t("Live update", "Actualización en vivo"),
             state = when {
                 !allowed -> SelfCheckItem.State.ATTENTION
                 promoted -> SelfCheckItem.State.OK
@@ -207,16 +252,26 @@ object SelfCheck {
                 else -> SelfCheckItem.State.INFO
             },
             detail = when {
-                !allowed ->
-                    "Turned off for this app, so the card stays a plain ongoing notification. Allow live updates in its notification settings."
-                promoted ->
-                    "Promoted: at the top of the shade, on the lock screen and in the status chip."
-                posted != null && !promotable ->
-                    "The card is posted but Android will not promote it: it needs a title, an allowed style and the promotion request. This is a fault in the app, not a setting."
-                posted == null ->
-                    "Allowed, but the card is not posted right now. Switch the live notification on in Settings."
-                else ->
-                    "Allowed. The system promotes the card while it is posted and nothing else outranks it."
+                !allowed -> DomainText.t(
+                    "Turned off for this app, so the card stays a plain ongoing notification. Allow live updates in its notification settings.",
+                    "Desactivada para esta app, así que la tarjeta queda como una notificación fija normal. Permite actualizaciones en vivo en los ajustes de notificaciones.",
+                )
+                promoted -> DomainText.t(
+                    "Promoted: at the top of the shade, on the lock screen and in the status chip.",
+                    "Promovida: arriba del panel, en la pantalla bloqueada y en el indicador de estado.",
+                )
+                posted != null && !promotable -> DomainText.t(
+                    "The card is posted but Android will not promote it: it needs a title, an allowed style and the promotion request. This is a fault in the app, not a setting.",
+                    "La tarjeta está publicada pero Android no la promueve: necesita un título, un estilo permitido y la solicitud de promoción. Es una falla de la app, no un ajuste.",
+                )
+                posted == null -> DomainText.t(
+                    "Allowed, but the card is not posted right now. Switch the live notification on in Settings.",
+                    "Permitida, pero la tarjeta no está publicada ahora. Activa la notificación en vivo en Ajustes.",
+                )
+                else -> DomainText.t(
+                    "Allowed. The system promotes the card while it is posted and nothing else outranks it.",
+                    "Permitida. El sistema promueve la tarjeta mientras está publicada y nada la supera.",
+                )
             },
             fix = if (allowed) null else Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                 .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
@@ -226,12 +281,18 @@ object SelfCheck {
     private fun saveFile(context: Context): SelfCheckItem {
         val bytes = BudgetStore.documentBytes(context)
         return SelfCheckItem(
-            name = "Budget file",
+            name = DomainText.t("Budget file", "Archivo de presupuesto"),
             state = if (bytes < 0) SelfCheckItem.State.ATTENTION else SelfCheckItem.State.OK,
             detail = if (bytes < 0) {
-                "No file yet: nothing has been saved on this phone."
+                DomainText.t(
+                    "No file yet: nothing has been saved on this phone.",
+                    "Aún no hay archivo: no se ha guardado nada en este teléfono.",
+                )
             } else {
-                "$bytes bytes in this app's private storage. Android backup is off."
+                DomainText.t(
+                    "$bytes bytes in this app's private storage. Android backup is off.",
+                    "$bytes bytes en el almacenamiento privado de esta app. La copia de seguridad de Android está desactivada.",
+                )
             },
         )
     }
@@ -239,20 +300,27 @@ object SelfCheck {
     private fun restorePoints(context: Context): SelfCheckItem {
         val count = BudgetStore.snapshots(context).size
         return SelfCheckItem(
-            name = "Restore points",
+            name = DomainText.t("Restore points", "Puntos de restauración"),
             state = if (count == 0) SelfCheckItem.State.INFO else SelfCheckItem.State.OK,
             detail = if (count == 0) {
-                "None yet. One is written every time the app opens."
+                DomainText.t(
+                    "None yet. One is written every time the app opens.",
+                    "Aún no hay ninguno. Se escribe uno cada vez que se abre la app.",
+                )
             } else {
-                "$count kept, newest first, each read back before it was kept."
+                DomainText.t(
+                    "$count kept, newest first, each read back before it was kept.",
+                    "Hay $count guardados, del más reciente al más antiguo, y cada uno se leyó antes de guardarlo.",
+                )
             },
         )
     }
 
     private fun release(): SelfCheckItem = SelfCheckItem(
-        name = "Build",
+        name = DomainText.t("Build", "Compilación"),
         state = SelfCheckItem.State.INFO,
         detail = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · " +
-            if (BuildConfig.DEBUG) "debug build" else "signed release build",
+            if (BuildConfig.DEBUG) DomainText.t("debug build", "compilación de depuración")
+            else DomainText.t("signed release build", "compilación firmada de lanzamiento"),
     )
 }

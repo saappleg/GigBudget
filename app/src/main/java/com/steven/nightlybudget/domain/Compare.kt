@@ -53,13 +53,34 @@ data class WeekCompare(
 
     val headline: String
         get() = when {
-            previous.isEmpty && current.isEmpty -> "Nothing logged in either week yet"
-            previous.isEmpty -> "Last week has nothing logged to compare against"
-            current.isEmpty -> "Nothing logged this week yet"
-            improved == 0 && worsened == 0 -> "This week is level with last week"
-            improved > worsened -> "Better than last week on $improved of ${changes.size}"
-            worsened > improved -> "Weaker than last week on $worsened of ${changes.size}"
-            else -> "Mixed: $improved better, $worsened worse than last week"
+            previous.isEmpty && current.isEmpty -> DomainText.t(
+                "Nothing logged in either week yet",
+                "Aún no hay nada registrado en ninguna de las dos semanas",
+            )
+            previous.isEmpty -> DomainText.t(
+                "Last week has nothing logged to compare against",
+                "La semana pasada no tiene nada registrado para comparar",
+            )
+            current.isEmpty -> DomainText.t(
+                "Nothing logged this week yet",
+                "Aún no hay nada registrado esta semana",
+            )
+            improved == 0 && worsened == 0 -> DomainText.t(
+                "This week is level with last week",
+                "Esta semana está igual que la semana pasada",
+            )
+            improved > worsened -> DomainText.t(
+                "Better than last week on $improved of ${changes.size}",
+                "Mejor que la semana pasada en $improved de ${changes.size}",
+            )
+            worsened > improved -> DomainText.t(
+                "Weaker than last week on $worsened of ${changes.size}",
+                "Peor que la semana pasada en $worsened de ${changes.size}",
+            )
+            else -> DomainText.t(
+                "Mixed: $improved better, $worsened worse than last week",
+                "Mixto: $improved mejor y $worsened peor que la semana pasada",
+            )
         }
 }
 
@@ -105,7 +126,7 @@ object Compare {
         val netDiff = now.netCents - before.netCents
         add(
             Change(
-                label = "Net",
+                label = DomainText.t("Net", "Neto"),
                 before = Money.format(before.netCents),
                 now = Money.format(now.netCents),
                 delta = moneyDelta(now.netCents, before.netCents),
@@ -120,9 +141,15 @@ object Compare {
             val rateDiff = now.perHourCents - before.perHourCents
             add(
                 Change(
-                    label = "Paid hour",
-                    before = "${Money.format(before.perHourCents)}/hr",
-                    now = "${Money.format(now.perHourCents)}/hr",
+                    label = DomainText.t("Paid hour", "Pago por hora"),
+                    before = DomainText.t(
+                        "${Money.format(before.perHourCents)}/hr",
+                        "${Money.format(before.perHourCents)}/hora",
+                    ),
+                    now = DomainText.t(
+                        "${Money.format(now.perHourCents)}/hr",
+                        "${Money.format(now.perHourCents)}/hora",
+                    ),
                     delta = moneyDelta(now.perHourCents, before.perHourCents),
                     better = when {
                         rateDiff == 0L -> null
@@ -135,7 +162,7 @@ object Compare {
         if (now.nights > 0 && before.nights > 0) {
             add(
                 Change(
-                    label = "Food a night",
+                    label = DomainText.t("Food a night", "Comida por noche"),
                     before = Money.format(before.foodPerNightCents),
                     now = Money.format(now.foodPerNightCents),
                     delta = moneyDelta(now.foodPerNightCents, before.foodPerNightCents),
@@ -149,7 +176,7 @@ object Compare {
             )
             add(
                 Change(
-                    label = "Gas a night",
+                    label = DomainText.t("Gas a night", "Gasolina por noche"),
                     before = Money.format(before.gasPerNightCents),
                     now = Money.format(now.gasPerNightCents),
                     delta = moneyDelta(now.gasPerNightCents, before.gasPerNightCents),
@@ -167,13 +194,13 @@ object Compare {
             val points = nowRate - beforeRate
             add(
                 Change(
-                    label = "Offers taken",
+                    label = DomainText.t("Offers taken", "Ofertas aceptadas"),
                     before = "$beforeRate%",
                     now = "$nowRate%",
                     delta = when {
-                        points == 0 -> "no change"
-                        points > 0 -> "+$points pts"
-                        else -> "−${-points} pts"
+                        points == 0 -> DomainText.t("no change", "sin cambio")
+                        points > 0 -> DomainText.t("+$points pts", "+$points puntos")
+                        else -> DomainText.t("−${-points} pts", "−${-points} puntos")
                     },
                     better = when {
                         points == 0 -> null
@@ -186,11 +213,11 @@ object Compare {
         val nights = now.nights - before.nights
         add(
             Change(
-                label = "Nights worked",
+                label = DomainText.t("Nights worked", "Noches trabajadas"),
                 before = before.nights.toString(),
                 now = now.nights.toString(),
                 delta = when {
-                    nights == 0 -> "no change"
+                    nights == 0 -> DomainText.t("no change", "sin cambio")
                     nights > 0 -> "+$nights"
                     else -> "−${-nights}"
                 },
@@ -202,7 +229,7 @@ object Compare {
     private fun moneyDelta(now: Long, before: Long): String {
         val diff = now - before
         return when {
-            diff == 0L -> "no change"
+            diff == 0L -> DomainText.t("no change", "sin cambio")
             diff > 0L -> "+${Money.format(diff)}"
             else -> "−${Money.format(-diff)}"
         }

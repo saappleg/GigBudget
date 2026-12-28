@@ -71,6 +71,7 @@ fun GeminiCoachCard(
     val reply = coachState.reply
     val answeredBy = coachState.answeredBy
     val error = coachState.error
+    val didNotAnswer = stringResource(R.string.ui_geminicoach_did_not_answer)
     var slow by remember { mutableStateOf(false) }
 
     // Google can queue a free-tier request for over half a minute; say so instead of looking frozen.
@@ -84,12 +85,13 @@ fun GeminiCoachCard(
 
     PanelCard(modifier = modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("Second opinion", style = MaterialTheme.typography.titleSmall)
+            Text(
+                stringResource(R.string.ui_geminicoach_second_opinion),
+                style = MaterialTheme.typography.titleSmall,
+            )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "Gemini 4 Hydrogen reads tonight's figures — the minimum, the allowance, the week and " +
-                    "your offer floor — and suggests one thing to do. No balances, no bill names, " +
-                    "no notes and no account details are sent.",
+                text = stringResource(R.string.ui_geminicoach_intro),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -97,8 +99,7 @@ fun GeminiCoachCard(
 
             if (key == null) {
                 Text(
-                    text = "Off until you add a key. Paste a Gemini API key and it is kept in this " +
-                        "app's private storage — it is never part of an export.",
+                    text = stringResource(R.string.ui_geminicoach_off_until_key),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -132,14 +133,19 @@ fun GeminiCoachCard(
                                     }
                                     .onFailure { failure ->
                                         if (coachState.reply.isNullOrBlank()) coachState.reply = null
-                                        coachState.error = failure.message ?: "Gemini did not answer"
+                                        coachState.error = failure.message ?: didNotAnswer
                                     }
                                 coachState.asking = false
                             }
                         },
                         enabled = !asking,
                         modifier = Modifier.weight(1f),
-                    ) { Text(if (asking) "Thinking…" else "Ask about tonight") }
+                    ) {
+                        Text(
+                            if (asking) stringResource(R.string.ui_geminicoach_thinking)
+                            else stringResource(R.string.ui_geminicoach_ask_tonight),
+                        )
+                    }
                     TextButton(onClick = { editingKey = true }) { Text(stringResource(R.string.ui_geminicoach_key)) }
                 }
             }
@@ -147,11 +153,8 @@ fun GeminiCoachCard(
             if (asking) {
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    text = if (slow) {
-                        "Google is busy — this can take up to a minute. The answer will appear here."
-                    } else {
-                        "Asking Gemini…"
-                    },
+                    text = if (slow) stringResource(R.string.ui_geminicoach_busy)
+                    else stringResource(R.string.ui_geminicoach_asking),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -162,7 +165,7 @@ fun GeminiCoachCard(
                 Text(text, style = MaterialTheme.typography.bodyMedium)
                 answeredBy?.let { model ->
                     Text(
-                        text = "Answered by $model",
+                        text = stringResource(R.string.ui_geminicoach_answered_by, model),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -225,9 +228,7 @@ private fun GeminiKeyDialog(
         text = {
             Column {
                 Text(
-                    text = "Create a key in Google AI Studio and paste it here. It is stored on this " +
-                        "phone only, and every request goes straight to Google — there is no server " +
-                        "in between.",
+                    text = stringResource(R.string.ui_geminicoach_key_dialog_intro),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

@@ -21,6 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -43,6 +44,7 @@ import com.steven.nightlybudget.domain.Tonight
 import com.steven.nightlybudget.domain.TonightNumber
 import androidx.compose.ui.res.stringResource
 import com.steven.nightlybudget.R
+import java.util.Locale
 
 data class CloseOutDraft(
     val existing: Shift?,
@@ -289,49 +291,101 @@ fun CloseOutDialog(
     }
     val grade = NightFloor.grade(earned, state.lastShiftMinutes, state.settings.nightFloorCents)
     val context = LocalContext.current
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.ROOT
+    // Read the templates once in composition; the share builder and its click handler are plain
+    // Kotlin lambdas, so they format these strings instead of calling stringResource themselves.
+    val shareHeaderTemplate = stringResource(R.string.ui_closeoutdialog_share_header)
+    val shareEarnedTemplate = stringResource(R.string.ui_closeoutdialog_share_earned)
+    val shareEarnedAskedTemplate = stringResource(R.string.ui_closeoutdialog_share_earned_asked)
+    val shareWorkedTemplate = stringResource(R.string.ui_closeoutdialog_share_worked)
+    val shareNightLeftTemplate = stringResource(R.string.ui_closeoutdialog_share_night_left)
+    val shareNextNightTemplate = stringResource(R.string.ui_closeoutdialog_share_next_night)
+    val shareSubjectTemplate = stringResource(R.string.ui_closeoutdialog_share_subject)
+    val shareChooser = stringResource(R.string.ui_closeoutdialog_share_chooser)
     // The same summary the dialog prints, as plain text for a text message or a note.
     val shareSummary = buildString {
-        append("Gig Budget · close out ")
-        append(
-            if (dates.size > 1) "${Dates.short(date)}–${Dates.short(dates.last())}"
-            else Dates.short(date),
-        )
+        val range = if (dates.size > 1) {
+            "${Dates.short(date)}–${Dates.short(dates.last())}"
+        } else {
+            Dates.short(date)
+        }
+        append(String.format(locale, shareHeaderTemplate, range))
         append('\n')
         if (earned > 0L) {
-            append("Earned ${Money.format(earned)}")
-            if (asked > 0L) append(" · ${Money.format(asked)} asked for")
+            append(
+                if (asked > 0L) {
+                    String.format(
+                        locale,
+                        shareEarnedAskedTemplate,
+                        Money.format(earned),
+                        Money.format(asked),
+                    )
+                } else {
+                    String.format(
+                        locale,
+                        shareEarnedTemplate,
+                        Money.format(earned),
+                    )
+                },
+            )
             append('\n')
         }
         if (state.lastShiftMinutes > 0) {
-            append("${ShiftClock.short(state.lastShiftMinutes.toLong())} worked\n")
+            append(
+                String.format(
+                    locale,
+                    shareWorkedTemplate,
+                    ShiftClock.short(state.lastShiftMinutes.toLong()),
+                ),
+            )
+            append('\n')
         }
         preview?.let { reading ->
             reading.nights.forEach { night ->
-                append("${Dates.short(night.date)} · ${Money.format(night.remainingCents)} left\n")
+                append(
+                    String.format(
+                        locale,
+                        shareNightLeftTemplate,
+                        Dates.short(night.date),
+                        Money.format(night.remainingCents),
+                    ),
+                )
+                append('\n')
             }
             if (reading.nextDate != null) {
                 append(
-                    "Next scheduled night · ${Dates.short(reading.nextDate)} · " +
-                        "${Money.format(reading.nextRemainingCents)} left\n",
+                    String.format(
+                        locale,
+                        shareNextNightTemplate,
+                        Dates.short(reading.nextDate),
+                        Money.format(reading.nextRemainingCents),
+                    ),
                 )
+                append('\n')
             }
         }
     }.trimEnd()
     val shareCloseOut: () -> Unit = {
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, "Gig Budget close-out ${Dates.short(date)}")
+            putExtra(
+                Intent.EXTRA_SUBJECT,
+                String.format(locale, shareSubjectTemplate, Dates.short(date)),
+            )
             putExtra(Intent.EXTRA_TEXT, shareSummary)
         }
-        runCatching { context.startActivity(Intent.createChooser(send, "Share close-out")) }
+        runCatching { context.startActivity(Intent.createChooser(send, shareChooser)) }
     }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                if (dates.size > 1) "Close out ${Dates.short(date)}–${Dates.short(dates.last())}"
-                else "Close out ${Dates.short(date)}",
+                stringResource(
+                    R.string.ui_closeoutdialog_title,
+                    if (dates.size > 1) "${Dates.short(date)}–${Dates.short(dates.last())}"
+                    else Dates.short(date),
+                ),
             )
         },
         text = {
@@ -339,21 +393,28 @@ fun CloseOutDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                val introText = if (dates.size > 1) {
+                    stringResource(R.string.ui_closeoutdialog_split_intro, Dates.short(date))
+                } else {
+                    stringResource(R.string.ui_closeoutdialog_single_intro)
+                }
                 Text(
-                    if (dates.size > 1) {
-                        "This shift crossed the day cut-off. Enter each app's final total under the budget night it belongs to. Timed fares stay on their recorded night; miles and costs stay with ${Dates.short(date)}."
-                    } else {
-                        "Enter each app's earnings. Use $0.00 if you did not use it. Costs and tips stay on the full form."
-                    },
+                    introText,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 dates.forEach { day ->
-                    Text("${Dates.short(day)} · budget night", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        stringResource(R.string.ui_closeoutdialog_budget_night, Dates.short(day)),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
                     val timedTotal = existingByDate[day]?.fares.orEmpty().sumOf { it.totalCents }
                     if (dates.size > 1 && timedTotal > 0L) {
                         Text(
-                            "Timed fares already logged here · ${Money.format(timedTotal)}. Set each app to its final total for this night.",
+                            stringResource(
+                                R.string.ui_closeoutdialog_timed_fares,
+                                Money.format(timedTotal),
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -371,7 +432,7 @@ fun CloseOutDialog(
                                     },
                                     modifier = Modifier.weight(1f),
                                     supporting = if (text.isBlank()) {
-                                        "Required · enter $0.00 if unused"
+                                        stringResource(R.string.ui_closeoutdialog_required)
                                     } else null,
                                 )
                             }
@@ -381,7 +442,7 @@ fun CloseOutDialog(
                 }
                 if (platforms.isEmpty()) {
                     Text(
-                        "No gig app is switched on. Turn one on in Settings → Gig apps.",
+                        stringResource(R.string.ui_closeoutdialog_no_gig_app),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
@@ -417,13 +478,15 @@ fun CloseOutDialog(
                         Text(
                             when {
                                 odometerText.isNotBlank() && odometer == null ->
-                                    "Enter a valid odometer reading."
+                                    stringResource(R.string.ui_closeoutdialog_invalid_odometer)
                                 problem != null -> problem
-                                measured != null && from != null ->
-                                    "${Coach.tenthsToMiles(measured.tenths)} mi since " +
-                                        "${Dates.short(from.date)} — that is what gets logged."
+                                measured != null && from != null -> stringResource(
+                                    R.string.ui_dialogs_mi_since,
+                                    Coach.tenthsToMiles(measured.tenths),
+                                    Dates.short(from.date),
+                                )
                                 else -> Odometer.hint(state, date)
-                                    ?: "Optional. No earlier reading yet, so type the miles above."
+                                    ?: stringResource(R.string.ui_dialogs_optional_no_earlier_reading)
                             },
                         )
                     },
@@ -431,8 +494,13 @@ fun CloseOutDialog(
                 )
                 if (state.lastShiftMinutes > 0) {
                     Text(
-                        "${ShiftClock.short(state.lastShiftMinutes.toLong())} worked across " +
-                            dates.joinToString(" and ") { Dates.short(it) },
+                        stringResource(
+                            R.string.ui_closeoutdialog_worked_across,
+                            ShiftClock.short(state.lastShiftMinutes.toLong()),
+                            dates.joinToString(
+                                stringResource(R.string.ui_closeoutdialog_and_separator),
+                            ) { Dates.short(it) },
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
@@ -447,11 +515,20 @@ fun CloseOutDialog(
                 if (asked > 0L && earned > 0L) {
                     Text(
                         if (earned >= asked) {
-                            "${Money.format(earned)} logged across ${dates.size} budget night" +
-                                "${if (dates.size == 1) "" else "s"} · ${Money.format(asked)} asked for."
+                            stringResource(
+                                if (dates.size == 1) R.string.ui_closeoutdialog_logged_across_one
+                                else R.string.ui_closeoutdialog_logged_across_many,
+                                Money.format(earned),
+                                dates.size,
+                                Money.format(asked),
+                            )
                         } else {
-                            "${Money.format(asked - earned)} short of the ${Money.format(asked)} " +
-                                "${if (dates.size == 1) "this night" else "across these nights"} asked for."
+                            stringResource(
+                                if (dates.size == 1) R.string.ui_closeoutdialog_short_one
+                                else R.string.ui_closeoutdialog_short_many,
+                                Money.format(asked - earned),
+                                Money.format(asked),
+                            )
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = if (earned >= asked) MaterialTheme.colorScheme.primary
@@ -464,10 +541,17 @@ fun CloseOutDialog(
                             Modifier.fillMaxWidth().padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Text("What logging this leaves", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                stringResource(R.string.ui_closeoutdialog_what_leaves),
+                                style = MaterialTheme.typography.titleSmall,
+                            )
                             reading.nights.forEach { night ->
                                 Text(
-                                    "${Dates.short(night.date)} · ${Money.format(night.remainingCents)} left",
+                                    stringResource(
+                                        R.string.ui_closeoutdialog_item_left,
+                                        Dates.short(night.date),
+                                        Money.format(night.remainingCents),
+                                    ),
                                     style = MaterialTheme.typography.bodySmall,
                                 )
                                 night.plan?.funded.orEmpty().mapNotNull { share ->
@@ -475,32 +559,42 @@ fun CloseOutDialog(
                                     if (left > 0L) share.itemName to left else null
                                 }.take(3).forEach { (name, left) ->
                                     Text(
-                                        "$name · ${Money.format(left)} left",
+                                        stringResource(
+                                            R.string.ui_closeoutdialog_item_left,
+                                            name,
+                                            Money.format(left),
+                                        ),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                             }
                             Text(
-                                "${Money.format(reading.expensesCents)} in logged costs are included.",
+                                stringResource(
+                                    R.string.ui_closeoutdialog_costs_included,
+                                    Money.format(reading.expensesCents),
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                             )
                             if (reading.nextDate != null) {
                                 Text(
-                                    "Next scheduled night · ${Dates.short(reading.nextDate)} · " +
-                                        "${Money.format(reading.nextRemainingCents)} left",
+                                    stringResource(
+                                        R.string.ui_closeoutdialog_share_next_night,
+                                        Dates.short(reading.nextDate),
+                                        Money.format(reading.nextRemainingCents),
+                                    ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             } else {
                                 Text(
-                                    "No next scheduled night is planned in the coming seven days.",
+                                    stringResource(R.string.ui_closeoutdialog_no_next_night),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                             Text(
-                                "Preview only · uses entered earnings and logged costs. Nothing is saved yet.",
+                                stringResource(R.string.ui_closeoutdialog_preview_note),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -521,7 +615,15 @@ fun CloseOutDialog(
                     onClick = {
                         draftShifts?.let(onSubmit)
                     },
-                ) { Text(if (earned > 0L) "Log ${Money.format(earned)}" else "Log the night") }
+                ) {
+                    Text(
+                        if (earned > 0L) {
+                            stringResource(R.string.ui_closeoutdialog_log_amount, Money.format(earned))
+                        } else {
+                            stringResource(R.string.ui_mountedscreen_log_the_night)
+                        },
+                    )
+                }
             }
         },
         dismissButton = {

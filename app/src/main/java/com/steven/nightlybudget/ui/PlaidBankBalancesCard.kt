@@ -34,6 +34,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -50,6 +51,7 @@ import com.steven.nightlybudget.data.PlaidBankAccountSnapshot
 import com.steven.nightlybudget.data.PlaidBankSync
 import com.steven.nightlybudget.data.PlaidMoneySyncReview
 import com.steven.nightlybudget.data.moneySyncPreview
+import com.steven.nightlybudget.BuildConfig
 import com.steven.nightlybudget.data.moneySyncReview
 import com.steven.nightlybudget.data.suggestedAccountLabel
 import com.steven.nightlybudget.data.suggestedPlaidTarget
@@ -76,19 +78,26 @@ fun PlaidBankBalancesCard(
         PlaidBankSync(context.applicationContext)
     }
     val linked by controller.state.collectAsStateWithLifecycle()
+    // The bank link uses a private owner Worker, not a shared public service. Release builds show
+    // it only to a driver who already saved that setup (or has connected banks); debug builds keep
+    // it visible for testing.
+    if (!BuildConfig.DEBUG && !linked.hasGateToken && linked.items.isEmpty()) return
     val scope = rememberCoroutineScope()
     var editingConnection by remember { mutableStateOf(false) }
     var disconnecting by remember { mutableStateOf<String?>(null) }
     var reviewedBalances by remember { mutableStateOf<PlaidMoneySyncReview?>(null) }
     var addingFor by remember { mutableStateOf<PlaidAddRequest?>(null) }
+    val bankAccountFallback = stringResource(R.string.ui_plaidbankbalancescard_bank_account)
+    val bankConnected = stringResource(R.string.ui_plaidbankbalancescard_bank_connected)
+    val finishConnectFailed = stringResource(R.string.ui_plaidbankbalancescard_finish_connect_failed)
 
     val linkLauncher = rememberLauncherForActivityResult(OpenPlaidLink()) { result ->
         when (result) {
             is LinkSuccess -> scope.launch {
-                val institution = result.metadata.institution?.name ?: "Bank account"
+                val institution = result.metadata.institution?.name ?: bankAccountFallback
                 runCatching { controller.finishLink(result.publicToken, institution) }
-                    .onSuccess { onMessage("Bank connected. Refresh balances before syncing Money.") }
-                    .onFailure { onMessage(it.message ?: "Could not finish connecting this bank.") }
+                    .onSuccess { onMessage(bankConnected) }
+                    .onFailure { onMessage(it.message ?: finishConnectFailed) }
             }
             is LinkExit -> result.error?.displayMessage?.let(onMessage)
         }
@@ -112,13 +121,24 @@ fun PlaidBankBalancesCard(
     val review = linked.moneySyncReview(activeAccounts, state::balance)
 
     val sectionSummary = when {
-        linked.errorMessage != null -> "Bank sync needs attention · expand to review"
-        linked.items.isEmpty() -> "Not connected · on-demand bank sync"
-        else -> "${linked.items.size} connection${if (linked.items.size == 1) "" else "s"} · " +
-            "${assignedAccounts.size} of ${eligibleAccounts.size} USD accounts assigned"
+        linked.errorMessage != null -> stringResource(R.string.ui_plaidbankbalancescard_sync_attention)
+        linked.items.isEmpty() -> stringResource(R.string.ui_plaidbankbalancescard_not_connected)
+        else -> {
+            val summaryId = if (linked.items.size == 1) {
+                R.string.ui_plaidbankbalancescard_connections_one
+            } else {
+                R.string.ui_plaidbankbalancescard_connections_many
+            }
+            stringResource(
+                summaryId,
+                linked.items.size,
+                assignedAccounts.size,
+                eligibleAccounts.size,
+            )
+        }
     }
     ExpandablePanel(
-        title = "Bank balances",
+        title = stringResource(R.string.ui_plaidbankbalancescard_title),
         summary = sectionSummary,
         initiallyExpanded = linked.errorMessage != null,
     ) {
@@ -128,7 +148,7 @@ fun PlaidBankBalancesCard(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Manage bank connections and account assignments",
+                    stringResource(R.string.ui_plaidbankbalancescard_manage_connections),
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.weight(1f),
                 )
@@ -136,17 +156,15 @@ fun PlaidBankBalancesCard(
                     enabled = !linked.isLoading,
                     onClick = { editingConnection = true },
                 ) {
-                    Text(if (linked.hasGateToken) "Manage" else "Set up")
+                    Text(
+                        if (linked.hasGateToken) stringResource(R.string.ui_plaidbankbalancescard_manage)
+                        else stringResource(R.string.ui_plaidbankbalancescard_set_up),
+                    )
                 }
             }
 
             Text(
-                "Plaid Link handles sign-in and consent. Plaid requires its Transactions product " +
-                    "alongside Balance for this personal-finance use; Plaid shows the data scope " +
-                    "before you connect. Gig Budget imports balances only and does not save " +
-                "transaction history. Refreshes happen only when you connect or tap Refresh. " +
-                    "Assign USD cash accounts to a Money balance, or keep them Plaid-only. Budget " +
-                    "balances change only when you choose to sync.",
+                stringResource(R.string.ui_plaidbankbalancescard_plaid_scope_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -161,17 +179,13 @@ fun PlaidBankBalancesCard(
 
             if (linked.items.isEmpty()) {
                 Text(
-                    "Plaid Sandbox uses test accounts. Eligible US/Canada developers can use the " +
-                        "free Trial with up to 10 live Items. Deploy your private Worker using the " +
-                        "setup guide in the Gig Budget repository.",
+                    stringResource(R.string.ui_plaidbankbalancescard_sandbox_note),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
                 Text(
-                    "Plaid's Trial is free for eligible accounts. On paid access, Transactions may " +
-                        "bill monthly per bank connection and live balance requests may each be " +
-                        "billable. Check Plaid's Dashboard pricing before changing plans.",
+                    stringResource(R.string.ui_plaidbankbalancescard_trial_note),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -180,7 +194,7 @@ fun PlaidBankBalancesCard(
                         Text(item.institutionName, style = MaterialTheme.typography.titleSmall)
                         if (item.accounts.isEmpty()) {
                             Text(
-                                "Connected · refresh to load account balances",
+                                stringResource(R.string.ui_plaidbankbalancescard_connected_refresh),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -202,9 +216,12 @@ fun PlaidBankBalancesCard(
                         }
                         Text(
                             if (item.refreshedAtMillis > 0L) {
-                                "Updated ${plaidTime(item.refreshedAtMillis)}"
+                                stringResource(
+                                    R.string.ui_plaidbankbalancescard_updated,
+                                    plaidTime(item.refreshedAtMillis),
+                                )
                             } else {
-                                "Not refreshed yet"
+                                stringResource(R.string.ui_plaidbankbalancescard_not_refreshed)
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -212,52 +229,64 @@ fun PlaidBankBalancesCard(
                         TextButton(
                             enabled = !linked.isLoading,
                             onClick = { disconnecting = item.itemId },
-                        ) { Text("Disconnect ${item.institutionName}") }
+                        ) {
+                            Text(
+                                stringResource(
+                                    R.string.ui_plaidbankbalancescard_disconnect_named,
+                                    item.institutionName,
+                                ),
+                            )
+                        }
                     }
                 }
                 if (eligibleAccounts.size != linked.items.sumOf { it.accounts.size }) {
                     Text(
-                        "Only USD cash accounts can be assigned to budget balances. Credit, " +
-                            "investment and non-USD accounts remain visible in Plaid.",
+                        stringResource(R.string.ui_plaidbankbalancescard_eligible_note),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 if (staleAssignments.isNotEmpty()) {
                     Text(
-                        "${staleAssignments.size} assigned Plaid account${if (staleAssignments.size == 1) "" else "s"} " +
-                            "still points to a Money account you removed. Choose a new Money balance for it " +
-                            "before syncing.",
+                        stringResource(
+                            if (staleAssignments.size == 1) {
+                                R.string.ui_plaidbankbalancescard_stale_one
+                            } else {
+                                R.string.ui_plaidbankbalancescard_stale_many
+                            },
+                            staleAssignments.size,
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
                 if (assignedAccounts.isEmpty() && eligibleAccounts.isNotEmpty()) {
                     Text(
-                        "Assign an account to a Money balance to sync it. Plaid-only accounts do not " +
-                            "change budget totals or bill set-aside.",
+                        stringResource(R.string.ui_plaidbankbalancescard_assign_note),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else if (assignedBalanceMissing) {
                     Text(
-                        "Refresh balances before syncing: at least one assigned account has no " +
-                            "available balance.",
+                        stringResource(R.string.ui_plaidbankbalancescard_missing_balance_note),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 if (assignedAccounts.isNotEmpty()) {
                     Text(
-                        "Changing an assignment affects future syncs. If you remove the last " +
-                            "account assigned to a Money balance, its existing amount stays there; " +
-                            "edit that balance in Money if you want to change it.",
+                        stringResource(R.string.ui_plaidbankbalancescard_assignment_change_note),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
 
+            val openConnectFailed = stringResource(R.string.ui_plaidbankbalancescard_open_connect_failed)
+            val startLinkFailed = stringResource(R.string.ui_plaidbankbalancescard_start_link_failed)
+            val refreshFailed = stringResource(R.string.ui_plaidbankbalancescard_refresh_failed)
+            val refreshedOneTemplate = stringResource(R.string.ui_plaidbankbalancescard_refreshed_one)
+            val refreshedManyTemplate = stringResource(R.string.ui_plaidbankbalancescard_refreshed_many)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = {
@@ -265,36 +294,52 @@ fun PlaidBankBalancesCard(
                             try {
                                 val token = controller.createLinkToken()
                                 val activity = context.findActivity()
-                                    ?: error("Could not open the bank connection screen.")
+                                    ?: error(openConnectFailed)
                                 val configuration = linkTokenConfiguration { this.token = token }
                                 val session = Plaid.createPlaidLinkSession(activity, configuration)
                                 linkLauncher.launch(session)
                             } catch (error: Exception) {
-                                onMessage(error.message ?: "Could not start Plaid Link.")
+                                onMessage(error.message ?: startLinkFailed)
                             }
                         }
                     },
                     enabled = linked.hasGateToken && !linked.isLoading && !linked.isLocked,
                     modifier = Modifier.weight(1f),
-                ) { Text(if (linked.isLoading) "Working…" else "Connect bank") }
+                ) {
+                    Text(
+                        if (linked.isLoading) stringResource(R.string.ui_plaidbankbalancescard_working)
+                        else stringResource(R.string.ui_plaidbankbalancescard_connect_bank),
+                    )
+                }
                 OutlinedButton(
                     onClick = {
                         scope.launch {
                             runCatching { controller.refreshBalances() }
                                 .onSuccess { (updated, _) ->
-                                    onMessage("Refreshed $updated bank connection${if (updated == 1) "" else "s"}.")
+                                    onMessage(
+                                        String.format(
+                                            Locale.getDefault(),
+                                            if (updated == 1) refreshedOneTemplate else refreshedManyTemplate,
+                                            updated,
+                                        ),
+                                    )
                                 }
-                                .onFailure { onMessage(it.message ?: "Could not refresh bank balances.") }
+                                .onFailure { onMessage(it.message ?: refreshFailed) }
                         }
                     },
                     enabled = linked.items.isNotEmpty() && !linked.isLoading && !linked.isLocked,
                     modifier = Modifier.weight(1f),
-                ) { Text(if (linked.isLoading) "Refreshing…" else "Refresh balances") }
+                ) {
+                    Text(
+                        if (linked.isLoading) stringResource(R.string.ui_plaidbankbalancescard_refreshing)
+                        else stringResource(R.string.ui_balancesscreen_refresh_balances),
+                    )
+                }
             }
 
             if (assignedAccounts.isNotEmpty() && balancesToApply.isEmpty() && !assignedBalanceMissing && !linked.isLoading) {
                 Text(
-                    "Refresh all assigned bank connections before syncing. Saved balances may be from different times.",
+                    stringResource(R.string.ui_plaidbankbalancescard_refresh_all_note),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -302,8 +347,11 @@ fun PlaidBankBalancesCard(
             if (review != null) {
                 val count = review.changes.size
                 Text(
-                    if (count == 1) "1 Money balance will change."
-                    else "$count Money balances will change.",
+                    if (count == 1) {
+                        stringResource(R.string.ui_plaidbankbalancescard_one_balance_will_change)
+                    } else {
+                        stringResource(R.string.ui_plaidbankbalancescard_many_balances_will_change, count)
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 OutlinedButton(
@@ -312,13 +360,15 @@ fun PlaidBankBalancesCard(
                 ) { Text(stringResource(R.string.ui_plaidbankbalancescard_review_balance_changes)) }
             } else if (balancesToApply.isNotEmpty() && staleAssignments.isEmpty()) {
                 Text(
-                    "Your assigned Money balances are up to date.",
+                    stringResource(R.string.ui_plaidbankbalancescard_up_to_date),
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
         }
     }
 
+    val addedLinkedTemplate = stringResource(R.string.ui_plaidbankbalancescard_account_added_linked)
+    val addedErrorTemplate = stringResource(R.string.ui_plaidbankbalancescard_account_added_error)
     addingFor?.let { target ->
         AddAccountDialog(
             existingLabels = (state.allAccounts() + state.settings.retiredAccounts).map { it.label },
@@ -345,8 +395,16 @@ fun PlaidBankBalancesCard(
                     )
                     val error = controller.setAccountAssignment(target.itemId, target.accountId, created)
                     onMessage(
-                        if (error == null) "$clean added and linked to ${target.plaidName}."
-                        else "$clean added. $error",
+                        if (error == null) {
+                            String.format(
+                                Locale.getDefault(),
+                                addedLinkedTemplate,
+                                clean,
+                                target.plaidName,
+                            )
+                        } else {
+                            String.format(Locale.getDefault(), addedErrorTemplate, clean, error)
+                        },
                     )
                     addingFor = null
                 }
@@ -355,6 +413,7 @@ fun PlaidBankBalancesCard(
         )
     }
 
+    val workerSaved = stringResource(R.string.ui_plaidbankbalancescard_worker_saved)
     if (editingConnection) {
         PlaidConnectionDialog(
             linked = linked,
@@ -365,24 +424,29 @@ fun PlaidBankBalancesCard(
                 val error = controller.configure(url, key)
                 if (error == null) {
                     editingConnection = false
-                    onMessage("Private Plaid Worker saved on this device.")
+                    onMessage(workerSaved)
                 }
                 error
             },
         )
     }
 
+    val disconnected = stringResource(R.string.ui_plaidbankbalancescard_disconnected)
+    val disconnectFailed = stringResource(R.string.ui_plaidbankbalancescard_disconnect_failed)
     val disconnectTarget = linked.items.firstOrNull { it.itemId == disconnecting }
     if (disconnectTarget != null) {
         AlertDialog(
             onDismissRequest = { disconnecting = null },
-            title = { Text("Disconnect ${disconnectTarget.institutionName}?") },
-            text = {
+            title = {
                 Text(
-                    "Gig Budget will ask Plaid to revoke this connection, then erase its encrypted " +
-                        "access token and saved balances from this phone. Any Money balances you " +
-                        "previously synced will stay as they are.",
+                    stringResource(
+                        R.string.ui_plaidbankbalancescard_disconnect_title,
+                        disconnectTarget.institutionName,
+                    ),
                 )
+            },
+            text = {
+                Text(stringResource(R.string.ui_plaidbankbalancescard_disconnect_note))
             },
             confirmButton = {
                 TextButton(
@@ -392,8 +456,8 @@ fun PlaidBankBalancesCard(
                         disconnecting = null
                         scope.launch {
                             runCatching { controller.disconnect(itemId) }
-                                .onSuccess { onMessage("Bank disconnected and local data removed.") }
-                                .onFailure { onMessage(it.message ?: "Could not disconnect this bank.") }
+                                .onSuccess { onMessage(disconnected) }
+                                .onFailure { onMessage(it.message ?: disconnectFailed) }
                         }
                     },
                 ) { Text(stringResource(R.string.ui_plaidbankbalancescard_disconnect)) }
@@ -402,6 +466,9 @@ fun PlaidBankBalancesCard(
         )
     }
 
+    val balancesChanged = stringResource(R.string.ui_plaidbankbalancescard_balances_changed)
+    val synced = stringResource(R.string.ui_plaidbankbalancescard_synced)
+    val syncFailed = stringResource(R.string.ui_plaidbankbalancescard_sync_failed)
     reviewedBalances?.let { reviewed ->
         AlertDialog(
             onDismissRequest = { reviewedBalances = null },
@@ -412,8 +479,7 @@ fun PlaidBankBalancesCard(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text(
-                        "Only the balances listed below will change. Plaid-only accounts stay out " +
-                            "of Money. Bill set-aside may change, and you can undo this sync.",
+                        stringResource(R.string.ui_plaidbankbalancescard_review_note),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     reviewed.changes.forEach { change ->
@@ -424,8 +490,18 @@ fun PlaidBankBalancesCard(
                                 Modifier.semantics { heading() },
                                 style = MaterialTheme.typography.titleSmall,
                             )
-                            Text("In Money now: ${Money.format(change.previousCents)}")
-                            Text("After sync: ${Money.format(change.newCents)}")
+                            Text(
+                                stringResource(
+                                    R.string.ui_plaidbankbalancescard_in_money_now,
+                                    Money.format(change.previousCents),
+                                ),
+                            )
+                            Text(
+                                stringResource(
+                                    R.string.ui_plaidbankbalancescard_after_sync,
+                                    Money.format(change.newCents),
+                                ),
+                            )
                         }
                     }
                 }
@@ -434,11 +510,11 @@ fun PlaidBankBalancesCard(
                 TextButton(onClick = {
                     reviewedBalances = null
                     if (controller.state.value.moneySyncReview(state.visibleAccounts(), state::balance) != reviewed) {
-                        onMessage("Balances changed. Review the new amounts before syncing.")
+                        onMessage(balancesChanged)
                     } else if (actions.setBalances(reviewed.replacements)) {
-                        onMessage("Assigned Plaid balances synced to Money.")
+                        onMessage(synced)
                     } else {
-                        onMessage("Sync could not be saved. Your Money balances were not changed.")
+                        onMessage(syncFailed)
                     }
                 }) { Text(stringResource(R.string.ui_plaidbankbalancescard_apply_changes)) }
             },
@@ -483,20 +559,31 @@ private fun PlaidAccountRow(
     ) {
         val suffix = account.mask?.let { " · •• $it" }.orEmpty()
         Text("${account.name}$suffix", style = MaterialTheme.typography.bodyMedium)
-        val available = account.availableCents?.let { plaidAmount(it, account.currencyCode) } ?: "Unavailable"
-        val current = account.currentCents?.let { plaidAmount(it, account.currencyCode) } ?: "Unavailable"
+        val unavailable = stringResource(R.string.ui_plaidbankbalancescard_unavailable)
+        val available = account.availableCents?.let { plaidAmount(it, account.currencyCode) } ?: unavailable
+        val current = account.currentCents?.let { plaidAmount(it, account.currencyCode) } ?: unavailable
         Text(
-            "Available $available · Current $current",
+            stringResource(
+                R.string.ui_plaidbankbalancescard_available_current,
+                available,
+                current,
+            ),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (eligible) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Money balance", style = MaterialTheme.typography.labelMedium)
+                Text(
+                    stringResource(R.string.ui_plaidbankbalancescard_money_balance),
+                    style = MaterialTheme.typography.labelMedium,
+                )
                 Spacer(Modifier.weight(1f))
                 Box {
                     OutlinedButton(enabled = assignmentsEnabled, onClick = { expanded = true }) {
-                        Text(assignedLive?.displayLabel ?: "Plaid only")
+                        Text(
+                            assignedLive?.displayLabel
+                                ?: stringResource(R.string.ui_plaidbankbalancescard_plaid_only),
+                        )
                     }
                     DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                         DropdownMenuItem(
@@ -544,7 +631,14 @@ private fun PlaidAccountRow(
                 TextButton(
                     enabled = assignmentsEnabled,
                     onClick = { onAssignmentChange(account.accountId, suggested) },
-                ) { Text("Link to ${suggested.displayLabel}") }
+                ) {
+                    Text(
+                        stringResource(
+                            R.string.ui_plaidbankbalancescard_link_to,
+                            suggested.displayLabel,
+                        ),
+                    )
+                }
             }
         }
     }
@@ -565,8 +659,7 @@ private fun PlaidConnectionDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Enter your Cloudflare Worker URL and its APP_GATE_TOKEN. The Plaid API " +
-                        "client ID and secret stay in Cloudflare and must never be entered here.",
+                    stringResource(R.string.ui_plaidbankbalancescard_connection_note),
                     style = MaterialTheme.typography.bodySmall,
                 )
                 OutlinedTextField(
@@ -582,7 +675,13 @@ private fun PlaidConnectionDialog(
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text(stringResource(R.string.ui_plaidbankbalancescard_worker_access_key)) },
                     supportingText = {
-                        Text(if (linked.hasGateToken) "Leave blank to keep the saved key." else "Paste the private key.")
+                        Text(
+                            if (linked.hasGateToken) {
+                                stringResource(R.string.ui_plaidbankbalancescard_keep_key_hint)
+                            } else {
+                                stringResource(R.string.ui_plaidbankbalancescard_paste_key_hint)
+                            },
+                        )
                     },
                 )
                 error?.let { message ->
@@ -609,12 +708,24 @@ private fun Context.findActivity(): Activity? = when (this) {
     else -> null
 }
 
-private fun plaidTime(millis: Long): String = runCatching {
-    DateTimeFormatter.ofPattern("MMM d, h:mm a", Locale.US)
-        .withZone(ZoneId.systemDefault())
-        .format(Instant.ofEpochMilli(millis))
-}.getOrDefault("recently")
+@Composable
+private fun plaidTime(millis: Long): String {
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.ROOT
+    val formatted = runCatching {
+        DateTimeFormatter.ofPattern("MMM d, h:mm a", locale)
+            .withZone(ZoneId.systemDefault())
+            .format(Instant.ofEpochMilli(millis))
+    }.getOrNull()
+    return formatted ?: stringResource(R.string.ui_plaidbankbalancescard_recently)
+}
 
-private fun plaidAmount(cents: Long, currencyCode: String?): String =
-    if (currencyCode.equals("USD", ignoreCase = true)) Money.format(cents)
-    else "${currencyCode ?: "Currency"} ${Money.plain(cents)}"
+@Composable
+private fun plaidAmount(cents: Long, currencyCode: String?): String {
+    if (currencyCode.equals("USD", ignoreCase = true)) return Money.format(cents)
+    val currencyLabel = currencyCode ?: stringResource(R.string.ui_plaidbankbalancescard_currency)
+    return stringResource(
+        R.string.ui_plaidbankbalancescard_currency_amount,
+        currencyLabel,
+        Money.plain(cents),
+    )
+}

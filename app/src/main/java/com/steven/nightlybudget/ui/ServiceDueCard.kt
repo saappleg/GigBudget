@@ -62,7 +62,7 @@ fun ServiceDueCard(
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Service due",
+                    stringResource(R.string.ui_serviceduecard_title),
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f),
                 )
@@ -70,7 +70,10 @@ fun ServiceDueCard(
                     onClick = { editing = true },
                     modifier = Modifier.heightIn(min = 44.dp),
                 ) {
-                    Text(if (reading.isTracked) "Edit" else "Set up")
+                    Text(
+                        if (reading.isTracked) stringResource(R.string.ui_balancesscreen_edit)
+                        else stringResource(R.string.ui_serviceduecard_set_up),
+                    )
                 }
             }
             Text(
@@ -87,12 +90,13 @@ fun ServiceDueCard(
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     StatTile(
-                        "Since service",
+                        stringResource(R.string.ui_serviceduecard_since_service),
                         reading.milesSinceLabel.orEmpty(),
                         Modifier.weight(1f),
                     )
                     StatTile(
-                        if (reading.isOverdue) "Past due" else "Until due",
+                        if (reading.isOverdue) stringResource(R.string.ui_serviceduecard_past_due)
+                        else stringResource(R.string.ui_serviceduecard_until_due),
                         reading.milesUntilLabel.orEmpty(),
                         Modifier.weight(1f),
                         valueColor = if (reading.isOverdue) {
@@ -107,7 +111,7 @@ fun ServiceDueCard(
             reading.latestReadingLabel?.let { latest ->
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Newest odometer: $latest.",
+                    stringResource(R.string.ui_serviceduecard_newest_odometer, latest),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -119,12 +123,21 @@ fun ServiceDueCard(
                 val date = reading.estimatedDateLabel
                 Text(
                     when {
-                        rate != null && date != null ->
-                            "At your recent $rate: around $date. Interval ${reading.intervalMiles} mi."
-                        rate != null ->
-                            "At your recent $rate. Interval ${reading.intervalMiles} mi."
-                        else -> "Interval ${reading.intervalMiles} mi. Not enough dated readings " +
-                            "yet to give miles per day or a date."
+                        rate != null && date != null -> stringResource(
+                            R.string.ui_serviceduecard_recent_rate_date,
+                            rate,
+                            date,
+                            reading.intervalMiles,
+                        )
+                        rate != null -> stringResource(
+                            R.string.ui_serviceduecard_recent_rate,
+                            rate,
+                            reading.intervalMiles,
+                        )
+                        else -> stringResource(
+                            R.string.ui_serviceduecard_interval_not_enough,
+                            reading.intervalMiles,
+                        )
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -133,8 +146,7 @@ fun ServiceDueCard(
             if (!reading.isTracked) {
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "Readings come from the odometer on fill-ups and close-outs. Nothing is " +
-                        "guessed when no reading exists.",
+                    stringResource(R.string.ui_serviceduecard_readings_note),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -203,8 +215,7 @@ private fun ServiceEditDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    "Set how many miles your car goes between services, the odometer at the last " +
-                        "one and when it was. The interval is your own number.",
+                    stringResource(R.string.ui_serviceduecard_edit_intro),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -220,8 +231,10 @@ private fun ServiceEditDialog(
                     supportingText = {
                         Text(
                             when {
-                                intervalInvalid -> "Use whole miles, e.g. 5000."
-                                else -> "Leave blank or 0 to turn tracking off."
+                                intervalInvalid -> stringResource(
+                                    R.string.ui_serviceduecard_whole_miles_error,
+                                )
+                                else -> stringResource(R.string.ui_serviceduecard_blank_turns_off)
                             },
                         )
                     },
@@ -238,10 +251,16 @@ private fun ServiceEditDialog(
                     supportingText = {
                         Text(
                             when {
-                                odometerInvalid -> "Use a number like 148230.5."
-                                odometerTooLarge -> "That reading is too large. Check the odometer."
-                                needsOdometer -> "Add the odometer at that service, or set the interval to 0."
-                                else -> "Whole miles or one decimal, as it reads on the dash."
+                                odometerInvalid -> stringResource(
+                                    R.string.ui_serviceduecard_odometer_invalid,
+                                )
+                                odometerTooLarge -> stringResource(
+                                    R.string.ui_serviceduecard_odometer_too_large,
+                                )
+                                needsOdometer -> stringResource(
+                                    R.string.ui_serviceduecard_needs_odometer,
+                                )
+                                else -> stringResource(R.string.ui_serviceduecard_odometer_hint)
                             },
                         )
                     },
@@ -249,12 +268,14 @@ private fun ServiceEditDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 DatePickerRow(
-                    label = "Date of last service",
+                    label = stringResource(R.string.ui_serviceduecard_date_last_service),
                     date = date,
                     onDateSelected = { date = it },
                     allowClear = true,
                     onClear = { date = null },
-                    supporting = "Optional. The miles-per-day rate uses readings from this day onward.",
+                    supporting = stringResource(
+                        R.string.ui_serviceduecard_date_last_service_hint,
+                    ),
                 )
                 if (reading.isTracked) {
                     TextButton(

@@ -4,21 +4,39 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 
 /** How far back the Weeks list reaches. */
-enum class NightRange(val label: String) {
-    ALL("All"),
-    WEEK("This week"),
-    MONTH("30 nights"),
+enum class NightRange {
+    ALL,
+    WEEK,
+    MONTH,
+    ;
+
+    val label: String
+        get() = when (this) {
+            ALL -> DomainText.t("All", "Todas")
+            WEEK -> DomainText.t("This week", "Esta semana")
+            MONTH -> DomainText.t("30 nights", "30 noches")
+        }
 }
 
 /** Which platform a night has to have earned on to be listed. */
-enum class NightPlatform(val label: String) {
-    ANY("Both"),
-    UBER("Uber"),
-    LYFT("Lyft"),
-    DOORDASH("DoorDash"),
-    SPARK("Walmart Spark"),
-    FLEX("Amazon Flex"),
+enum class NightPlatform {
+    ANY,
+    UBER,
+    LYFT,
+    DOORDASH,
+    SPARK,
+    FLEX,
     ;
+
+    val label: String
+        get() = when (this) {
+            ANY -> DomainText.t("Both", "Ambas")
+            UBER -> "Uber"
+            LYFT -> "Lyft"
+            DOORDASH -> "DoorDash"
+            SPARK -> "Walmart Spark"
+            FLEX -> "Amazon Flex"
+        }
 
     /** The app this filter asks for, or null for "any app". */
     val account: Account?
@@ -72,7 +90,10 @@ object Nights {
      */
     fun label(platform: NightPlatform, count: Int): String = buildString {
         append(count)
-        append(if (count == 1) " night" else " nights")
+        append(
+            if (count == 1) DomainText.t(" night", " noche")
+            else DomainText.t(" nights", " noches"),
+        )
         if (platform != NightPlatform.ANY) {
             append(" · ")
             append(platform.label)

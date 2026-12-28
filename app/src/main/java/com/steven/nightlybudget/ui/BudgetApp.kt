@@ -72,22 +72,24 @@ import com.steven.nightlybudget.domain.Dates
 import com.steven.nightlybudget.domain.Money
 import com.steven.nightlybudget.domain.TargetEngine
 import com.steven.nightlybudget.reminders.TargetBoundaryAlarm
+import androidx.annotation.StringRes
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.util.Locale
 import androidx.compose.ui.res.stringResource
 import com.steven.nightlybudget.R
 
-enum class Tab(val label: String, val icon: ImageVector) {
-    TONIGHT("Tonight", Icons.Filled.Home),
-    ITEMS("Bills", Icons.AutoMirrored.Filled.List),
-    PLAN("Plan", Icons.Filled.DateRange),
-    BALANCES("Money", Icons.Filled.AccountBox),
-    HISTORY("Weeks", Icons.Filled.CheckCircle),
-    COACH("Coach", Icons.Filled.Star),
-    SETTINGS("Settings", Icons.Filled.Settings),
+enum class Tab(@StringRes val labelRes: Int, val icon: ImageVector) {
+    TONIGHT(R.string.ui_budgetapp_tab_tonight, Icons.Filled.Home),
+    ITEMS(R.string.ui_budgetapp_tab_bills, Icons.AutoMirrored.Filled.List),
+    PLAN(R.string.ui_budgetapp_tab_plan, Icons.Filled.DateRange),
+    BALANCES(R.string.ui_budgetapp_tab_money, Icons.Filled.AccountBox),
+    HISTORY(R.string.ui_budgetapp_tab_weeks, Icons.Filled.CheckCircle),
+    COACH(R.string.ui_budgetapp_coach, Icons.Filled.Star),
+    SETTINGS(R.string.ui_budgetapp_tab_settings, Icons.Filled.Settings),
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -113,6 +115,9 @@ fun BudgetApp(
     onStartShiftLaunchHandled: () -> Unit = {},
     openTipOnLaunch: Boolean = false,
     onTipLaunchHandled: () -> Unit = {},
+    /** Opened from a payout-day reminder: Money opens with pending payouts unfolded. */
+    openPendingPayoutsOnLaunch: Boolean = false,
+    onPendingPayoutsLaunchHandled: () -> Unit = {},
     /** Opened from the widget's fare action: straight to the pad, no tab hunting. */
     openFareOnLaunch: Boolean = false,
     /** The card's Uber or Lyft button: the pad opens already on that platform. */
@@ -239,6 +244,16 @@ fun BudgetApp(
     LaunchedEffect(openShiftOnLaunch, openStartShiftOnLaunch, openTipOnLaunch) {
         if (openShiftOnLaunch || openStartShiftOnLaunch || openTipOnLaunch) tab = Tab.TONIGHT
     }
+    // A locked option on History asks for the plans in Settings; the request wakes the section.
+    var settingsOptionsRequest by remember { mutableStateOf(0) }
+    // A payout-day reminder opens Money with the pending payouts unfolded, once per tap.
+    LaunchedEffect(openPendingPayoutsOnLaunch) {
+        if (openPendingPayoutsOnLaunch) {
+            openPendingPayouts = true
+            tab = Tab.BALANCES
+            onPendingPayoutsLaunchHandled()
+        }
+    }
     // The close-out stays dismissed across tab switches until logging the night clears the pending
     // flag. The flag lives here because Tonight leaves composition when another tab opens.
     LaunchedEffect(state.pendingShiftCloseOut) {
@@ -277,6 +292,11 @@ fun BudgetApp(
     val message: (String) -> Unit = { text ->
         scope.launch { snackbar.showSnackbar(text) }
     }
+    // Templates for messages raised inside click handlers; resolved here so they follow the current
+    // locale and never read resources straight from LocalContext inside composition.
+    val movedToTemplate = stringResource(R.string.ui_budgetapp_moved_to)
+    val tonightRefreshed = stringResource(R.string.ui_budgetapp_tonight_refreshed)
+    val undoLabel = stringResource(R.string.ui_balancesscreen_undo)
     // The one manual way out of a figure that sat on screen across midnight: re-read the clock, work
     // the night out again, and make the shade and widget follow this screen.
     val refreshNight: () -> Unit = {
@@ -290,8 +310,11 @@ fun BudgetApp(
         refreshTick++
         actions.refreshNight()
         message(
-            if (moved) "Moved to ${Dates.short(night)} · refreshed"
-            else "Tonight's total refreshed",
+            if (moved) {
+                String.format(Locale.getDefault(), movedToTemplate, Dates.short(night))
+            } else {
+                tonightRefreshed
+            },
         )
     }
 
@@ -301,7 +324,7 @@ fun BudgetApp(
         scope.launch {
             val result = snackbar.showSnackbar(
                 message = text,
-                actionLabel = "Undo",
+                actionLabel = undoLabel,
                 duration = SnackbarDuration.Short,
             )
             if (result == SnackbarResult.ActionPerformed) restore()
@@ -342,9 +365,12 @@ fun BudgetApp(
     // second sound, and nothing buzzes when the tap lands on the tab already showing.
     val taps = rememberTaps()
     val nextShiftLine = if (target.nextShift == null) {
-        "No night planned"
+        stringResource(R.string.ui_budgetapp_no_night_planned)
     } else {
-        "Next shift ${Dates.relative(target.nextShift.date, today)}"
+        stringResource(
+            R.string.ui_budgetapp_next_shift,
+            Dates.relative(target.nextShift.date, today),
+        )
     }
 
     // The page's own cool surface wash gives the tonal cards a quiet, consistent backdrop.
@@ -371,7 +397,8 @@ fun BudgetApp(
                     .padding(horizontal = sideMargin),
                 title = {
                     Text(
-                        text = if (tab == Tab.TONIGHT) "Gig Budget" else tab.label,
+                        text = if (tab == Tab.TONIGHT) stringResource(R.string.app_name)
+                        else stringResource(tab.labelRes),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -393,7 +420,9 @@ fun BudgetApp(
                         FilledTonalIconButton(onClick = { tab = Tab.TONIGHT }) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                                contentDescription = "Back to Tonight",
+                                contentDescription = stringResource(
+                                    R.string.ui_mountedscreen_back_to_tonight,
+                                ),
                             )
                         }
                         Spacer(Modifier.width(12.dp))
@@ -401,7 +430,9 @@ fun BudgetApp(
                         FilledTonalIconButton(onClick = { tab = Tab.SETTINGS }) {
                             Icon(
                                 imageVector = Tab.SETTINGS.icon,
-                                contentDescription = "Settings",
+                                contentDescription = stringResource(
+                                    R.string.ui_budgetapp_tab_settings,
+                                ),
                             )
                         }
                         Spacer(Modifier.width(8.dp))
@@ -464,7 +495,7 @@ fun BudgetApp(
                                     icon = {
                                         Icon(imageVector = entry.icon, contentDescription = null)
                                     },
-                                    label = { Text(entry.label, maxLines = 1) },
+                                    label = { Text(stringResource(entry.labelRes), maxLines = 1) },
                                 )
                             }
                     }
@@ -580,6 +611,10 @@ fun BudgetApp(
                             actions = actions,
                             onMessage = message,
                             onOpenSettings = { tab = Tab.SETTINGS },
+                            onOpenPro = {
+                                settingsOptionsRequest++
+                                tab = Tab.SETTINGS
+                            },
                             onUndo = undo,
                         )
 
@@ -589,6 +624,7 @@ fun BudgetApp(
                             actions = actions,
                             onMessage = message,
                             onUndo = undo,
+                            optionsRequest = settingsOptionsRequest,
                         )
 
                         Tab.COACH -> CoachScreen(

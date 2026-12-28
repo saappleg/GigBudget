@@ -123,8 +123,11 @@ object Horizon {
         (java.time.temporal.ChronoUnit.DAYS.between(today, date) / 7).toInt().coerceAtLeast(0)
 
     private fun label(index: Int): String = when (index) {
-        0 -> "The next 7 days"
-        1 -> "Days 8–14"
-        else -> "Days ${index * 7 + 1}–${index * 7 + 7}"
+        0 -> DomainText.t("The next 7 days", "Los próximos 7 días")
+        1 -> DomainText.t("Days 8–14", "Días 8–14")
+        else -> DomainText.t(
+            "Days ${index * 7 + 1}–${index * 7 + 7}",
+            "Días ${index * 7 + 1}–${index * 7 + 7}",
+        )
     }
 }

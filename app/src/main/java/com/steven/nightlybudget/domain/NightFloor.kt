@@ -17,10 +17,17 @@ data class NightHour(val earnedCents: Long, val minutes: Int, val floorCents: Lo
     /** "18.40/hr · 6.60 under your 25.00 floor", in the app's money format. */
     val line: String
         get() = if (below) {
-            "${Money.format(perHourCents)}/hr · ${Money.format(shortPerHourCents)} under your " +
-                "${Money.format(floorCents)} floor"
+            DomainText.t(
+                "${Money.format(perHourCents)}/hr · ${Money.format(shortPerHourCents)} under your " +
+                    "${Money.format(floorCents)} floor",
+                "${Money.format(perHourCents)}/hora · ${Money.format(shortPerHourCents)} por debajo " +
+                    "de tu umbral de ${Money.format(floorCents)}",
+            )
         } else {
-            "${Money.format(perHourCents)}/hr · clears your ${Money.format(floorCents)} floor"
+            DomainText.t(
+                "${Money.format(perHourCents)}/hr · clears your ${Money.format(floorCents)} floor",
+                "${Money.format(perHourCents)}/hora · supera tu umbral de ${Money.format(floorCents)}",
+            )
         }
 }
 

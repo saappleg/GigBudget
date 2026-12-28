@@ -333,7 +333,11 @@ class TaxPackTest {
 
     @Test
     fun `a form within one dollar of the log matches`() {
-        val result = Form1099K.check(formState(), 2026, 42_000L, 11_100L)
+        val result = Form1099K.check(
+            formState(),
+            2026,
+            mapOf(Account.UBER to 42_000L, Account.LYFT to 11_100L),
+        )
 
         assertEquals(Tax1099Line.Verdict.MATCH, result.lines[0].verdict)
         assertEquals(Tax1099Line.Verdict.MATCH, result.lines[1].verdict)
@@ -344,7 +348,11 @@ class TaxPackTest {
 
     @Test
     fun `a form above or below the log says which side is short`() {
-        val result = Form1099K.check(formState(), 2026, 44_000L, 9_000L)
+        val result = Form1099K.check(
+            formState(),
+            2026,
+            mapOf(Account.UBER to 44_000L, Account.LYFT to 9_000L),
+        )
 
         val uber = result.lines[0]
         val lyft = result.lines[1]
@@ -358,19 +366,31 @@ class TaxPackTest {
 
     @Test
     fun `a blank or negative form amount is not treated as entered`() {
-        val blank = Form1099K.check(formState(), 2026, null, null)
+        val blank = Form1099K.check(
+            formState(),
+            2026,
+            mapOf(Account.UBER to null, Account.LYFT to null),
+        )
         assertFalse(blank.hasAny)
         assertEquals(Tax1099Line.Verdict.NOT_ENTERED, blank.lines[0].verdict)
         assertEquals(Tax1099Line.Verdict.NOT_ENTERED, blank.lines[1].verdict)
         assertEquals(null, blank.lines[0].differenceCents)
         assertEquals("No form amount entered", Form1099K.verdictText(blank.lines[0]))
 
-        val onlyUber = Form1099K.check(formState(), 2026, 42_000L, null)
+        val onlyUber = Form1099K.check(
+            formState(),
+            2026,
+            mapOf(Account.UBER to 42_000L, Account.LYFT to null),
+        )
         assertTrue(onlyUber.hasAny)
         assertEquals(Tax1099Line.Verdict.MATCH, onlyUber.lines[0].verdict)
         assertEquals(Tax1099Line.Verdict.NOT_ENTERED, onlyUber.lines[1].verdict)
 
-        val negative = Form1099K.check(formState(), 2026, -5L, 11_000L)
+        val negative = Form1099K.check(
+            formState(),
+            2026,
+            mapOf(Account.UBER to -5L, Account.LYFT to 11_000L),
+        )
         assertEquals(Tax1099Line.Verdict.NOT_ENTERED, negative.lines[0].verdict)
         assertEquals(Tax1099Line.Verdict.MATCH, negative.lines[1].verdict)
     }

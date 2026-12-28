@@ -19,9 +19,9 @@ data class ScannedOffer(
     /** Plain names of the fields a screenshot did not give up, for the message after a scan. */
     val missing: List<String>
         get() = buildList {
-            if (!hasPayout) add("payout")
-            if (!hasMiles) add("miles")
-            if (!hasMinutes) add("time")
+            if (!hasPayout) add(DomainText.t("payout", "pago"))
+            if (!hasMiles) add(DomainText.t("miles", "millas"))
+            if (!hasMinutes) add(DomainText.t("time", "tiempo"))
         }
 
     /** Turns the reading into an editable draft; zeroed fields land as empty inputs. */

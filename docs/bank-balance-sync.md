@@ -33,6 +33,8 @@ The deployed Worker URL will look like `https://gig-budget-plaid.<your-account>.
 
 ## Connect in Gig Budget
 
+Release builds show **Bank balances** only on a phone that already has the private connection configured (or linked banks); a fresh release install keeps the card hidden, because there is no shared public Plaid service yet. Debug builds show the setup for testing.
+
 On **Money**, open **Bank balances → Set up secure connection**. Enter the Worker URL and the `APP_GATE_TOKEN` you created. Do not enter the Plaid `client_id` or `secret` in the app.
 
 Tap **Connect bank**, finish Plaid Link, then use **Refresh balances** when you want a live reading. The screen shows available and current balances separately. Plaid only refreshes when asked. Assign each USD cash account to a Gig Budget balance, or leave it **Plaid only**. Plaid-only accounts remain visible but do not change budget totals or bill set-aside. **Sync assigned accounts to Money** replaces only the selected balances with the assigned available totals; the change is recorded in Money history and can be undone. Changing an assignment affects later syncs only. If you remove the last account assigned to a Money balance, its previous synced value stays there until you edit it in Money.
@@ -43,6 +45,17 @@ The **Money → Backup funds** card manually tracks the available limit shown in
 
 Use **Disconnect** on a linked institution before removing the app or clearing its data. Disconnect calls Plaid's `/item/remove` endpoint before deleting the local encrypted token. If the request fails, the app keeps the connection so you can retry.
 
-## Production note
+## Production note and public-launch path
 
-This private Worker uses one shared gate token and does not store linked-item tokens server-side. Treat it as a personal integration; do not publish the gate token or deploy this Worker as a shared service for other drivers. A public Pro feature will need per-user authentication, account ownership, consent revocation and production billing approval before it can serve multiple users.
+This private Worker uses one shared gate token and does not store linked-item tokens server-side. Treat it as a personal integration; do not publish the gate token or deploy this Worker as a shared service for other drivers.
+
+Before a public Plaid launch can serve other drivers, these steps are still open and none is done by this repo alone:
+
+1. Replace the shared gate token with per-user authentication and account ownership on the Worker, so one driver cannot read another driver's items.
+2. Store linked-item access tokens server-side per user (encrypted), or issue short-lived tokens; keep the app-side encrypted vault as a cache only.
+3. Add server-side consent revocation and reliable Item removal, plus rate limits and abuse logging.
+4. Complete Plaid Production approval for the public use case, including the Production agreement and billing.
+5. Publish per-user privacy policy and data-deletion terms, and finish Play Data Safety for the Plaid SDK.
+6. Add production monitoring and a support path for failed or stale connections before enabling the card for new release installs.
+
+Until those are complete, the card stays hidden in release builds unless the phone already saved the private setup.

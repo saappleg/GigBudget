@@ -70,14 +70,18 @@ fun ProStorefront(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
-                text = if (pro) "Gig Budget Pro" else "Gig Budget Free",
+                text = if (pro) stringResource(R.string.ui_prostorefront_title_pro)
+                else stringResource(R.string.ui_prostorefront_title_free),
                 style = MaterialTheme.typography.titleMedium,
             )
             Text(
                 text = when {
-                    trialActive -> "Pro trial until ${trialEndLabel(entitlements.trialEndsAtMillis)}."
-                    pro -> "Pro is active on this account."
-                    else -> "The free plan. Pro adds the options below."
+                    trialActive -> stringResource(
+                        R.string.ui_prostorefront_trial_until,
+                        trialEndLabel(entitlements.trialEndsAtMillis),
+                    )
+                    pro -> stringResource(R.string.ui_prostorefront_pro_active)
+                    else -> stringResource(R.string.ui_prostorefront_free_plan)
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = if (pro || trialActive) {
@@ -103,7 +107,8 @@ fun ProStorefront(
                     }
                     Spacer(Modifier.width(12.dp))
                     Text(
-                        text = if (granted) "Included" else "Pro",
+                        text = if (granted) stringResource(R.string.ui_prostorefront_included)
+                        else stringResource(R.string.ui_prostorefront_pro_badge),
                         style = MaterialTheme.typography.labelMedium,
                         color = if (granted) {
                             MaterialTheme.colorScheme.primary
@@ -117,10 +122,11 @@ fun ProStorefront(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
 
             when (state) {
-                is BillingUiState.Loading -> InlineLoading("Reading plans from Google Play…")
+                is BillingUiState.Loading -> InlineLoading(
+                    stringResource(R.string.ui_prostorefront_reading_plans),
+                )
                 is BillingUiState.NotConfigured -> Text(
-                    "Google Play has no Pro products for this app yet, so Pro cannot be bought until " +
-                        "they are listed in Play Console.",
+                    stringResource(R.string.ui_prostorefront_not_configured),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -170,6 +176,10 @@ private fun PlanRow(
     busy: Boolean,
     onBuy: () -> Unit,
 ) {
+    val buyDescription = stringResource(
+        R.string.ui_prostorefront_buy_description,
+        offer.plan.title,
+    )
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -182,7 +192,7 @@ private fun PlanRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                text = offer.priceLabel ?: "Price shown by Google Play",
+                text = offer.priceLabel ?: stringResource(R.string.ui_prostorefront_price_google),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurface,
             )
@@ -192,7 +202,7 @@ private fun PlanRow(
             onClick = onBuy,
             enabled = enabled,
             modifier = Modifier.heightIn(min = 48.dp).semantics {
-                contentDescription = "Buy ${offer.plan.title}"
+                contentDescription = buyDescription
             },
         ) {
             if (busy) {

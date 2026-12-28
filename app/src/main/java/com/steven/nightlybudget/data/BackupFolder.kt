@@ -1,5 +1,7 @@
 package com.steven.nightlybudget.data
 
+import com.steven.nightlybudget.domain.DomainText
+
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -7,6 +9,7 @@ import com.steven.nightlybudget.domain.AppState
 import com.steven.nightlybudget.domain.BackupHealth
 import com.steven.nightlybudget.domain.BackupStatus
 import com.steven.nightlybudget.domain.BackupVerifyResult
+import com.steven.nightlybudget.domain.ProFeature
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
@@ -84,6 +87,7 @@ object BackupFolder {
      * deal with at startup; the status line in Settings shows when the last copy actually landed.
      */
     fun write(context: Context, state: AppState): Boolean = runCatching {
+        if (!state.settings.entitlements.grants(ProFeature.ENCRYPTED_SYNC)) return false
         val tree = folder(context) ?: return false
         val pass = passphrase(context) ?: return false
         val sealed = BackupSeal.seal(BudgetStore.encode(state).toString(), pass) ?: return false
@@ -98,14 +102,15 @@ object BackupFolder {
             parent,
             "application/json",
             "$BACKUP_PREFIX$stamp.json",
-        ) ?: error("backup file could not be created")
+        ) ?: error(DomainText.t("backup file could not be created", "no se pudo crear el archivo de copia"))
         try {
             resolver.openOutputStream(child)?.use { it.write(sealed.toByteArray()) }
-                ?: error("backup could not be written")
+                ?: error(DomainText.t("backup could not be written", "no se pudo escribir la copia"))
             val written = resolver.openInputStream(child)?.use {
                 it.readBytes().toString(Charsets.UTF_8)
-            } ?: error("backup could not be read back")
-            val plain = BackupSeal.open(written, pass) ?: error("backup could not be opened")
+            } ?: error(DomainText.t("backup could not be read back", "no se pudo volver a leer la copia"))
+            val plain = BackupSeal.open(written, pass)
+                ?: error(DomainText.t("backup could not be opened", "no se pudo abrir la copia"))
             BudgetStore.decode(org.json.JSONObject(plain))
         } catch (error: Exception) {
             runCatching { DocumentsContract.deleteDocument(resolver, child) }
@@ -129,7 +134,11 @@ object BackupFolder {
     fun verifyLatest(context: Context): BackupVerifyResult {
         val result = runCatching { verifyLatestInFolder(context) }
             .onFailure { AppLog.record(context, "backup test", it) }
-            .getOrElse { BackupVerifyResult.Damaged("the folder could not be read") }
+            .getOrElse {
+                BackupVerifyResult.Damaged(
+                    DomainText.t("the folder could not be read", "no se pudo leer la carpeta"),
+                )
+            }
         if (result != BackupVerifyResult.NotSetUp) {
             prefs(context).edit()
                 .putLong(KEY_CHECK_AT, System.currentTimeMillis())
@@ -181,23 +190,35 @@ object BackupFolder {
         val docUri = DocumentsContract.buildDocumentUriUsingTree(tree, docId)
         val text = resolver.openInputStream(docUri)?.use {
             it.readBytes().toString(Charsets.UTF_8)
-        } ?: return BackupVerifyResult.Damaged("the newest copy could not be read")
+        } ?: return BackupVerifyResult.Damaged(
+            DomainText.t("the newest copy could not be read", "no se pudo leer la copia más reciente"),
+        )
         if (!BackupSeal.isSealed(text)) {
-            return BackupVerifyResult.Damaged("the newest JSON file in the folder is not a sealed copy")
+            return BackupVerifyResult.Damaged(
+                DomainText.t(
+                    "the newest JSON file in the folder is not a sealed copy",
+                    "el archivo JSON más reciente de la carpeta no es una copia sellada",
+                ),
+            )
         }
         val plain = BackupSeal.open(text, pass) ?: return BackupVerifyResult.WrongPassphrase
         val state = try {
             BudgetStore.decodeBackup(org.json.JSONObject(plain))
         } catch (error: Exception) {
             return BackupVerifyResult.Damaged(
-                error.message?.takeIf { it.isNotBlank() } ?: "the copy is damaged",
+                error.message?.takeIf { it.isNotBlank() }
+                    ?: DomainText.t("the copy is damaged", "la copia está dañada"),
             )
         }
         val bills = state.items.size
         val nights = state.shifts.size
         return BackupVerifyResult.Ok(
-            "Newest copy opened: $bills ${if (bills == 1) "bill" else "bills"}, " +
-                "$nights ${if (nights == 1) "night" else "nights"}.",
+            DomainText.t(
+                "Newest copy opened: $bills ${if (bills == 1) "bill" else "bills"}, " +
+                    "$nights ${if (nights == 1) "night" else "nights"}.",
+                "Copia más reciente abierta: $bills ${if (bills == 1) "factura" else "facturas"}, " +
+                    "$nights ${if (nights == 1) "noche" else "noches"}.",
+            ),
         )
     }
 

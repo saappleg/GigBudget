@@ -60,6 +60,7 @@ fun AddAccountDialog(
     val offeredSuggestions = suggestions.filter { suggestion ->
         existingLabels.none { it.equals(suggestion, ignoreCase = true) }
     }
+    val addFailed = stringResource(R.string.ui_accountmanager_add_failed)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ui_accountmanager_add_account)) },
@@ -69,8 +70,7 @@ fun AddAccountDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    "Give it the name you know it by, such as a bank's nickname or an app you drive for. " +
-                        "It then shows up in every account picker, balances and bank connections.",
+                    stringResource(R.string.ui_accountmanager_add_intro),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -89,10 +89,19 @@ fun AddAccountDialog(
                         imeAction = ImeAction.Done,
                     ),
                     supportingText = {
-                        Text(if (duplicate) "That name is already used." else "Up to ${Account.MAX_LABEL_LENGTH} characters.")
+                        Text(
+                            if (duplicate) stringResource(R.string.ui_accountmanager_name_taken)
+                            else stringResource(
+                                R.string.ui_accountmanager_max_chars,
+                                Account.MAX_LABEL_LENGTH,
+                            ),
+                        )
                     },
                 )
-                Text("What it is for", style = MaterialTheme.typography.labelLarge)
+                Text(
+                    stringResource(R.string.ui_accountmanager_what_for),
+                    style = MaterialTheme.typography.labelLarge,
+                )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AccountKind.entries.forEach { option ->
                         FilterChip(
@@ -101,21 +110,24 @@ fun AddAccountDialog(
                                 kind = option
                                 error = null
                             },
-                            label = { Text(option.label) },
+                            label = { Text(stringResource(accountKindRes(option))) },
                         )
                     }
                 }
                 Text(
                     when (kind) {
-                        AccountKind.BANK -> "A checking or savings account. Bank connections from Plaid can sync to it."
-                        AccountKind.CASH -> "Money you hold in hand. It works like cash: no payout timing or fees."
-                        AccountKind.GIG -> "An app that pays you. It joins income, tips, blocks and payout timing."
+                        AccountKind.BANK -> stringResource(R.string.ui_accountmanager_kind_bank_note)
+                        AccountKind.CASH -> stringResource(R.string.ui_accountmanager_kind_cash_note)
+                        AccountKind.GIG -> stringResource(R.string.ui_accountmanager_kind_gig_note)
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (kind == AccountKind.GIG && offeredSuggestions.isNotEmpty() && name.isBlank()) {
-                    Text("Common apps", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        stringResource(R.string.ui_accountmanager_common_apps),
+                        style = MaterialTheme.typography.labelLarge,
+                    )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         offeredSuggestions.forEach { suggestion ->
                             SuggestionChip(
@@ -145,7 +157,7 @@ fun AddAccountDialog(
                     if (onAdd(tidy, kind)) {
                         onDismiss()
                     } else {
-                        error = "Could not add that account. Check the name, or remove an unused account first."
+                        error = addFailed
                     }
                 },
             ) { Text(stringResource(R.string.ui_accountmanager_add)) }
@@ -170,13 +182,14 @@ fun RenameAccountDialog(
     val otherLabels = existingLabels.filterNot { it.equals(account.label, ignoreCase = true) }
     val duplicate = clean != null && otherLabels.any { it.equals(clean, ignoreCase = true) }
     val unchanged = clean == account.label
+    val renameFailed = stringResource(R.string.ui_accountmanager_rename_failed)
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Rename ${account.label}") },
+        title = { Text(stringResource(R.string.ui_accountmanager_rename_title, account.label)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    "Balances, saved nights and history stay with this account. Only the name changes.",
+                    stringResource(R.string.ui_accountmanager_rename_body),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -195,7 +208,13 @@ fun RenameAccountDialog(
                         imeAction = ImeAction.Done,
                     ),
                     supportingText = {
-                        Text(if (duplicate) "That name is already used." else "Up to ${Account.MAX_LABEL_LENGTH} characters.")
+                        Text(
+                            if (duplicate) stringResource(R.string.ui_accountmanager_name_taken)
+                            else stringResource(
+                                R.string.ui_accountmanager_max_chars,
+                                Account.MAX_LABEL_LENGTH,
+                            ),
+                        )
                     },
                 )
                 error?.let { message ->
@@ -212,9 +231,9 @@ fun RenameAccountDialog(
                 enabled = clean != null && !duplicate && !unchanged,
                 onClick = {
                     val tidy = clean ?: return@TextButton
-                    if (onRename(tidy)) onDismiss() else error = "Could not rename that account. Check the name."
+                    if (onRename(tidy)) onDismiss() else error = renameFailed
                 },
-            ) { Text("Save name") }
+            ) { Text(stringResource(R.string.ui_accountmanager_save_name)) }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) }
@@ -237,18 +256,24 @@ fun CloseAccountDialog(
     var destination by remember(account.id) { mutableStateOf(destinations.firstOrNull()) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Remove ${account.label}?") },
+        title = { Text(stringResource(R.string.ui_accountmanager_remove_title, account.label)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    "${account.label} holds ${Money.format(balanceCents)}. Pick the account that should " +
-                        "receive it, then ${account.label} is removed.",
+                    stringResource(
+                        R.string.ui_accountmanager_remove_body,
+                        account.label,
+                        Money.format(balanceCents),
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                 )
-                Text("Move the balance to", style = MaterialTheme.typography.labelLarge)
+                Text(
+                    stringResource(R.string.ui_accountmanager_move_balance_to),
+                    style = MaterialTheme.typography.labelLarge,
+                )
                 if (destinations.isEmpty()) {
                     Text(
-                        "There is no other account to receive the balance. Add one first.",
+                        stringResource(R.string.ui_accountmanager_no_other_account),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
@@ -269,7 +294,7 @@ fun CloseAccountDialog(
             TextButton(
                 enabled = destination != null,
                 onClick = { destination?.let(onConfirm) },
-            ) { Text("Move ${Money.format(balanceCents)} and remove") }
+            ) { Text(stringResource(R.string.ui_accountmanager_move_and_remove, Money.format(balanceCents))) }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) }
@@ -297,21 +322,24 @@ fun AutoTransferDialog(
     var percent by remember(rule) { mutableStateOf(rule?.percent ?: 50) }
     var error by remember { mutableStateOf<String?>(null) }
     val shares = listOf(10, 20, 25, 50, 75, 100)
+    val saveRuleFailed = stringResource(R.string.ui_accountmanager_save_rule_failed)
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Auto-transfer payouts") },
+        title = { Text(stringResource(R.string.ui_settingsscreen_auto_transfer_payouts)) },
         text = {
             Column(
                 modifier = Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    "Each time a payout of the chosen app lands, move that share of it into another " +
-                        "account in the same step. The payout and the move undo together.",
+                    stringResource(R.string.ui_accountmanager_auto_transfer_body),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Text("When this app pays out", style = MaterialTheme.typography.labelLarge)
+                Text(
+                    stringResource(R.string.ui_accountmanager_when_pays_out),
+                    style = MaterialTheme.typography.labelLarge,
+                )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     gigs.forEach { option ->
                         FilterChip(
@@ -324,7 +352,10 @@ fun AutoTransferDialog(
                         )
                     }
                 }
-                Text("Move the share to", style = MaterialTheme.typography.labelLarge)
+                Text(
+                    stringResource(R.string.ui_accountmanager_move_share_to),
+                    style = MaterialTheme.typography.labelLarge,
+                )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     destinations.forEach { option ->
                         FilterChip(
@@ -337,7 +368,10 @@ fun AutoTransferDialog(
                         )
                     }
                 }
-                Text("Share of each payout", style = MaterialTheme.typography.labelLarge)
+                Text(
+                    stringResource(R.string.ui_accountmanager_share_of_payout),
+                    style = MaterialTheme.typography.labelLarge,
+                )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     shares.forEach { option ->
                         FilterChip(
@@ -346,7 +380,7 @@ fun AutoTransferDialog(
                                 percent = option
                                 error = null
                             },
-                            label = { Text("$option%") },
+                            label = { Text(stringResource(R.string.ui_accountmanager_percent, option)) },
                         )
                     }
                 }
@@ -365,9 +399,9 @@ fun AutoTransferDialog(
                 onClick = {
                     val source = from ?: return@TextButton
                     val target = to ?: return@TextButton
-                    if (onSave(source, target, percent)) onDismiss() else error = "Could not save that rule."
+                    if (onSave(source, target, percent)) onDismiss() else error = saveRuleFailed
                 },
-            ) { Text("Save rule") }
+            ) { Text(stringResource(R.string.ui_accountmanager_save_rule)) }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) }
@@ -375,20 +409,35 @@ fun AutoTransferDialog(
     )
 }
 
+private fun accountKindRes(kind: AccountKind): Int = when (kind) {
+    AccountKind.BANK -> R.string.ui_accountmanager_kind_bank
+    AccountKind.CASH -> R.string.ui_accountmanager_kind_cash
+    AccountKind.GIG -> R.string.ui_accountmanager_kind_gig
+}
+
 /** What a row in the account manager says the account is for. */
+@Composable
 fun accountKindNote(account: Account): String = when {
-    !account.builtIn && account.kind == AccountKind.BANK -> "Added bank account"
-    !account.builtIn && account.kind == AccountKind.CASH -> "Added cash account"
-    !account.builtIn -> "Added gig app"
-    account.id == Account.CASH.id -> "Cash in hand"
-    account.id == Account.BANK.id -> "Your main bank account"
-    account.id == Account.UBER.id || account.id == Account.LYFT.id -> "Rides"
-    account.id == Account.DOORDASH.id -> "Food and grocery delivery"
-    account.id == Account.SPARK.id -> "Walmart delivery shifts"
-    account.id == Account.FLEX.id -> "Amazon delivery blocks"
-    else -> account.kind.label
+    !account.builtIn && account.kind == AccountKind.BANK ->
+        stringResource(R.string.ui_accountmanager_note_added_bank)
+    !account.builtIn && account.kind == AccountKind.CASH ->
+        stringResource(R.string.ui_accountmanager_note_added_cash)
+    !account.builtIn -> stringResource(R.string.ui_accountmanager_note_added_gig)
+    account.id == Account.CASH.id -> stringResource(R.string.ui_accountmanager_note_cash_in_hand)
+    account.id == Account.BANK.id -> stringResource(R.string.ui_accountmanager_note_main_bank)
+    account.id == Account.UBER.id || account.id == Account.LYFT.id ->
+        stringResource(R.string.ui_accountmanager_note_rides)
+    account.id == Account.DOORDASH.id ->
+        stringResource(R.string.ui_accountmanager_note_food_delivery)
+    account.id == Account.SPARK.id -> stringResource(R.string.ui_accountmanager_note_walmart)
+    account.id == Account.FLEX.id -> stringResource(R.string.ui_accountmanager_note_amazon)
+    else -> stringResource(accountKindRes(account.kind))
 }
 
 /** The row under an account name: its kind note, plus the Plaid bank hint when it has one. */
-fun accountDetailText(account: Account): String =
-    account.hint?.let { "${accountKindNote(account)} · $it" } ?: accountKindNote(account)
+@Composable
+fun accountDetailText(account: Account): String {
+    val note = accountKindNote(account)
+    val hint = account.hint
+    return if (hint == null) note else stringResource(R.string.ui_accountmanager_detail_hint, note, hint)
+}

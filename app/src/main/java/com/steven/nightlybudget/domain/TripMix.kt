@@ -1,11 +1,18 @@
 package com.steven.nightlybudget.domain
 
 /** How long a trip was, in the terms a driver thinks in. */
-enum class TripBand(val label: String, val minTenths: Int, val maxTenths: Int) {
-    SHORT("Under 5 mi", 0, 49),
-    MEDIUM("5 – 15 mi", 50, 149),
-    LONG("Over 15 mi", 150, Int.MAX_VALUE),
+enum class TripBand(val minTenths: Int, val maxTenths: Int) {
+    SHORT(0, 49),
+    MEDIUM(50, 149),
+    LONG(150, Int.MAX_VALUE),
     ;
+
+    val label: String
+        get() = when (this) {
+            SHORT -> DomainText.t("Under 5 mi", "Menos de 5 mi")
+            MEDIUM -> DomainText.t("5 – 15 mi", "5 – 15 mi")
+            LONG -> DomainText.t("Over 15 mi", "Más de 15 mi")
+        }
 
     fun holds(milesTenths: Int): Boolean = milesTenths in minTenths..maxTenths
 

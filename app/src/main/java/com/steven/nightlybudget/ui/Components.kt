@@ -555,6 +555,8 @@ fun FormSection(
 ) {
     var expanded by rememberSaveable(title) { mutableStateOf(initiallyExpanded) }
     LaunchedEffect(error) { if (error) expanded = true }
+    val expandedLabel = stringResource(R.string.ui_components_expanded)
+    val collapsedLabel = stringResource(R.string.ui_components_collapsed)
     val chevron by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
         label = "sectionChevron",
@@ -565,7 +567,9 @@ fun FormSection(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable(role = Role.Button) { expanded = !expanded }
-                .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
+                .semantics {
+                    stateDescription = if (expanded) expandedLabel else collapsedLabel
+                }
                 .heightIn(min = 44.dp)
                 .padding(vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -756,7 +760,8 @@ fun DatePickerRow(
     var open by remember { mutableStateOf(false) }
     FieldButton(
         label = label,
-        value = if (date == null) "Not set" else Dates.withYear(date),
+        value = if (date == null) stringResource(R.string.ui_components_not_set)
+        else Dates.withYear(date),
         onClick = { open = true },
         supporting = supporting,
         onClear = if (allowClear) onClear else null,
@@ -790,12 +795,13 @@ fun AccountChips(
     selected: Account,
     onSelect: (Account) -> Unit,
     modifier: Modifier = Modifier,
-    label: String = "Paid from",
+    label: String? = null,
     accounts: List<Account> = Account.entries,
 ) {
+    val labelText = label ?: stringResource(R.string.ui_components_paid_from)
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
-            text = label,
+            text = labelText,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -858,6 +864,8 @@ fun ExpandablePanel(
 ) {
     var expanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
     LaunchedEffect(expandRequest) { if (expandRequest) expanded = true }
+    val expandedLabel = stringResource(R.string.ui_components_expanded)
+    val collapsedLabel = stringResource(R.string.ui_components_collapsed)
     val chevron by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
         label = "panelChevron",
@@ -870,7 +878,7 @@ fun ExpandablePanel(
                     .fillMaxWidth()
                     .clickable(role = Role.Button) { expanded = !expanded }
                     .semantics {
-                        stateDescription = if (expanded) "Expanded" else "Collapsed"
+                        stateDescription = if (expanded) expandedLabel else collapsedLabel
                     }
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -924,9 +932,10 @@ fun PlatformDropdown(
     onSelect: (Account) -> Unit,
     platforms: List<Account>,
     modifier: Modifier = Modifier,
-    label: String = "Gig app",
+    label: String? = null,
     enabled: Boolean = true,
 ) {
+    val labelText = label ?: stringResource(R.string.ui_components_gig_app)
     var expanded by remember { mutableStateOf(false) }
     ExposedDropdownMenuBox(
         expanded = expanded && enabled,
@@ -940,7 +949,7 @@ fun PlatformDropdown(
             readOnly = true,
             enabled = enabled,
             singleLine = true,
-            label = { Text(label) },
+            label = { Text(labelText) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             modifier = Modifier
                 .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled)

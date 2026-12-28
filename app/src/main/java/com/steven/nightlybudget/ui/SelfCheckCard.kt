@@ -54,6 +54,10 @@ fun SelfCheckCard(
     val context = LocalContext.current
     val clipboard = LocalClipboard.current
     val clipboardScope = rememberCoroutineScope()
+    val healthCheckLabel = stringResource(R.string.ui_selfcheckcard_health_check)
+    val openingSetting = stringResource(R.string.ui_selfcheckcard_opening_setting)
+    val noSettingsPage = stringResource(R.string.ui_selfcheckcard_no_settings_page)
+    val copiedMessage = stringResource(R.string.ui_selfcheckcard_copied)
     var refresh by remember { mutableStateOf(0) }
     // "Fix" opens an Android settings page; coming back has to re-read the phone, or the card
     // keeps reporting the problem that was just fixed.
@@ -72,12 +76,13 @@ fun SelfCheckCard(
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Health check",
+                    healthCheckLabel,
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f),
                 )
                 Text(
-                    if (problems == 0) "All clear" else "$problems to fix",
+                    if (problems == 0) stringResource(R.string.ui_selfcheckcard_all_clear)
+                    else stringResource(R.string.ui_selfcheckcard_to_fix, problems),
                     style = MaterialTheme.typography.labelSmall,
                     color = if (problems == 0) {
                         MaterialTheme.colorScheme.primary
@@ -88,7 +93,7 @@ fun SelfCheckCard(
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                "Notifications, alarms, battery and the widget, checked on this phone rather than assumed.",
+                stringResource(R.string.ui_selfcheckcard_intro),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -124,10 +129,7 @@ fun SelfCheckCard(
                     if (fix != null) {
                         TextButton(onClick = {
                             val opened = runCatching { context.startActivity(fix) }.isSuccess
-                            onMessage(
-                                if (opened) "Opening the Android setting that fixes it"
-                                else "This phone does not have that settings page",
-                            )
+                            onMessage(if (opened) openingSetting else noSettingsPage)
                         }) { Text(stringResource(R.string.ui_selfcheckcard_fix)) }
                     }
                 }
@@ -147,18 +149,18 @@ fun SelfCheckCard(
                 OutlinedButton(
                     onClick = { refresh++ },
                     modifier = Modifier.weight(1f),
-                ) { Text("Check again", maxLines = 1) }
+                ) { Text(stringResource(R.string.ui_selfcheckcard_check_again), maxLines = 1) }
                 OutlinedButton(
                     onClick = {
                         clipboardScope.launch {
                             clipboard.setClipEntry(
-                                textEntry("Health check", SelfCheck.report(context, state)),
+                                textEntry(healthCheckLabel, SelfCheck.report(context, state)),
                             )
-                            onMessage("Health check copied")
+                            onMessage(copiedMessage)
                         }
                     },
                     modifier = Modifier.weight(1f),
-                ) { Text("Copy", maxLines = 1) }
+                ) { Text(stringResource(R.string.ui_selfcheckcard_copy), maxLines = 1) }
             }
         }
     }

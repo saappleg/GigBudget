@@ -1,5 +1,6 @@
 package com.steven.nightlybudget.ui
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -62,6 +63,7 @@ import java.time.LocalTime
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.roundToInt
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import com.steven.nightlybudget.R
 
@@ -340,24 +342,43 @@ fun ShiftDialog(
         (cashTip ?: 0L)
     val appsPaid = platforms.count { (earnings[it] ?: 0L) > 0L || (tips[it] ?: 0L) > 0L }
     val earnedSummary = when {
-        earnedCents <= 0L -> "Nothing typed yet"
-        appsPaid > 1 -> "${Money.format(earnedCents)} across $appsPaid apps"
+        earnedCents <= 0L -> stringResource(R.string.ui_dialogs_nothing_typed_yet)
+        appsPaid > 1 -> stringResource(
+            R.string.ui_dialogs_amount_across_apps,
+            Money.format(earnedCents),
+            appsPaid,
+        )
         else -> Money.format(earnedCents)
     }
     val earnedError = quickDraftIncomplete || earnings.values.any { it == null } || tips.values.any { it == null } ||
         cashTip == null || adjustment == null || adjustmentTooBig
     val spentCents = (gas ?: 0L) + (food ?: 0L) + other
-    val spentSummary = if (spentCents <= 0L) "Nothing spent" else "${Money.format(spentCents)} spent"
+    val spentSummary = if (spentCents <= 0L) {
+        stringResource(R.string.ui_dialogs_nothing_spent)
+    } else {
+        stringResource(R.string.ui_dialogs_amount_spent, Money.format(spentCents))
+    }
     val spentError = gasTooBig || gasOnFillUpNight || foodTooBig || otherTooBig ||
         gas == null || food == null
-    val nightSummary = milesToSave?.let { "${Coach.tenthsToMiles(it)} mi" } ?: "Miles not entered"
+    val nightSummary = milesToSave?.let {
+        stringResource(R.string.ui_dialogs_miles_value, Coach.tenthsToMiles(it))
+    } ?: stringResource(R.string.ui_dialogs_miles_not_entered)
     val nightError = (milesText.isNotBlank() && miles == null) || derived?.problem != null
-    val ranSummary = if (hoursText.isBlank()) "Not entered" else "${hoursText.trim()} h"
+    val ranSummary = if (hoursText.isBlank()) {
+        stringResource(R.string.ui_dialogs_not_entered)
+    } else {
+        stringResource(R.string.ui_dialogs_hours_value, hoursText.trim())
+    }
     val ranError = hoursText.isNotBlank() && hours == null
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (initial == null) "Log a shift" else "Edit shift") },
+        title = {
+            Text(
+                if (initial == null) stringResource(R.string.ui_dialogs_log_a_shift)
+                else stringResource(R.string.ui_dialogs_edit_shift),
+            )
+        },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -365,7 +386,7 @@ fun ShiftDialog(
             ) {
                 if (draft != null && !editing) {
                     Text(
-                        text = "Filled from your earnings screenshot on this phone. Add gas and food if you spent any.",
+                        text = stringResource(R.string.ui_dialogs_filled_from_screenshot),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary,
                     )
@@ -379,25 +400,28 @@ fun ShiftDialog(
                 if (quickDraft != null) {
                     Text(
                         if (splitCloseOut) {
-                            "This timer crossed the day cut-off. The first budget night is ${Dates.withYear(date)}; later earnings keep their own dates. Costs, miles and hours stay with the first night."
+                            stringResource(
+                                R.string.ui_dialogs_split_closeout_note,
+                                Dates.withYear(date),
+                            )
                         } else {
-                            "Shift date · ${Dates.withYear(date)}. Keeping this date preserves the close-out night."
+                            stringResource(R.string.ui_dialogs_kept_closeout_date, Dates.withYear(date))
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
                     DatePickerRow(
-                        label = "Shift date",
+                        label = stringResource(R.string.ui_dialogs_shift_date),
                         date = date,
                         onDateSelected = { date = it },
-                        supporting = "Use the date the shift began.",
+                        supporting = stringResource(R.string.ui_dialogs_shift_date_supporting),
                     )
                 }
                 FormSection(
-                    title = "What you earned",
+                    title = stringResource(R.string.ui_dialogs_what_you_earned),
                     summary = earnedSummary,
-                    note = "Each app's pay, then its tips. Leave an app at zero if it paid nothing.",
+                    note = stringResource(R.string.ui_dialogs_what_you_earned_note),
                     error = earnedError,
                 ) {
                     val everyday = remember(platforms) { platforms.filter { account ->
@@ -410,7 +434,7 @@ fun ShiftDialog(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             pair.forEach { account ->
                                 DraftMoneyField(
-                                    "${account.label} earnings",
+                                    stringResource(R.string.ui_dialogs_account_earnings, account.label),
                                     earningsDrafts[account].orEmpty(),
                                     { value -> earningsDrafts = earningsDrafts + (account to value) },
                                     Modifier.weight(1f),
@@ -421,7 +445,7 @@ fun ShiftDialog(
                     }
                     if (additional.isNotEmpty()) {
                         FormSection(
-                            title = "Other gig apps",
+                            title = stringResource(R.string.ui_dialogs_other_gig_apps),
                             summary = additional.joinToString { it.label },
                             initiallyExpanded = false,
                             error = quickDraftIncomplete || additional.any { earnings[it] == null },
@@ -430,7 +454,7 @@ fun ShiftDialog(
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     pair.forEach { account ->
                                         DraftMoneyField(
-                                            "${account.label} earnings",
+                                            stringResource(R.string.ui_dialogs_account_earnings, account.label),
                                             earningsDrafts[account].orEmpty(),
                                             { value -> earningsDrafts = earningsDrafts + (account to value) },
                                             Modifier.weight(1f),
@@ -443,13 +467,16 @@ fun ShiftDialog(
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = "Tips",
+                            text = stringResource(R.string.ui_dialogs_tips),
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f),
                         )
                         TextButton(onClick = { showTips = !showTips }) {
-                            Text(if (showTips) "Hide tips" else "Add tips")
+                            Text(
+                                if (showTips) stringResource(R.string.ui_dialogs_hide_tips)
+                                else stringResource(R.string.ui_dialogs_add_tips),
+                            )
                         }
                     }
                     if (showTips) {
@@ -457,7 +484,7 @@ fun ShiftDialog(
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 pair.forEach { account ->
                                     DraftMoneyField(
-                                        "${account.label} tips",
+                                        stringResource(R.string.ui_dialogs_account_tips, account.label),
                                         tipDrafts[account].orEmpty(),
                                         { value -> tipDrafts = tipDrafts + (account to value) },
                                         Modifier.weight(1f),
@@ -468,15 +495,22 @@ fun ShiftDialog(
                         }
                     }
                     FormSection(
-                        title = "Cash tips and adjustments",
-                        summary = if ((cashTip ?: 0L) == 0L && (adjustment ?: 0L) == 0L) "None" else
-                            "Cash tips ${Money.format(cashTip ?: 0L)} · correction ${Money.format(adjustment ?: 0L)}",
+                        title = stringResource(R.string.ui_dialogs_cash_tips_and_adjustments),
+                        summary = if ((cashTip ?: 0L) == 0L && (adjustment ?: 0L) == 0L) {
+                            stringResource(R.string.ui_dialogs_none)
+                        } else {
+                            stringResource(
+                                R.string.ui_dialogs_cash_tips_summary,
+                                Money.format(cashTip ?: 0L),
+                                Money.format(adjustment ?: 0L),
+                            )
+                        },
                         initiallyExpanded = (cashTip ?: 0L) != 0L || (adjustment ?: 0L) != 0L,
                         error = cashTip == null || adjustment == null || adjustmentTooBig,
                     ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             DraftMoneyField(
-                                label = "Cash tips",
+                                label = stringResource(R.string.ui_dialogs_cash_tips),
                                 value = cashTipText,
                                 onValueChange = { cashTipText = it },
                                 modifier = Modifier.weight(1f),
@@ -491,9 +525,11 @@ fun ShiftDialog(
                                 supportingText = {
                                     Text(
                                         when {
-                                            adjustmentTooBig ->
-                                                "More than the bank holds (${Money.format(available(Account.BANK))})."
-                                            else -> "A platform correction. Type -12.50 to take money back."
+                                            adjustmentTooBig -> stringResource(
+                                                R.string.ui_dialogs_more_than_bank_holds,
+                                                Money.format(available(Account.BANK)),
+                                            )
+                                            else -> stringResource(R.string.ui_dialogs_platform_correction_hint)
                                         },
                                     )
                                 },
@@ -510,21 +546,34 @@ fun ShiftDialog(
                     }
                 }
                 FormSection(
-                    title = "What you spent",
+                    title = stringResource(R.string.ui_dialogs_what_you_spent),
                     summary = spentSummary,
-                    note = "Taken out of the account you pick, so no balance is guessed.",
+                    note = stringResource(R.string.ui_dialogs_what_you_spent_note),
                     error = spentError,
                     initiallyExpanded = false,
                 ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        DraftMoneyField("Gas spent", gasText, { gasText = it }, Modifier.weight(1f))
-                        DraftMoneyField("Food spent", foodText, { foodText = it }, Modifier.weight(1f))
+                        DraftMoneyField(
+                            stringResource(R.string.ui_dialogs_gas_spent),
+                            gasText,
+                            { gasText = it },
+                            Modifier.weight(1f),
+                        )
+                        DraftMoneyField(
+                            stringResource(R.string.ui_dialogs_food_spent),
+                            foodText,
+                            { foodText = it },
+                            Modifier.weight(1f),
+                        )
                     }
                     Column(Modifier.fillMaxWidth()) {
-                        Text("Tolls & parking", style = MaterialTheme.typography.labelLarge)
+                        Text(
+                            stringResource(R.string.ui_dialogs_tolls_parking),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
                         if (costs.isEmpty()) {
                             Text(
-                                "Optional. Add a toll, parking, a car wash — each on its own line.",
+                                stringResource(R.string.ui_dialogs_tolls_parking_note),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -559,7 +608,7 @@ fun ShiftDialog(
                                 modifier = Modifier.weight(1f),
                             )
                             DraftMoneyField(
-                                label = "Amount",
+                                label = stringResource(R.string.ui_payoutimportdialog_amount),
                                 value = costText,
                                 onValueChange = { costText = it },
                                 modifier = Modifier.weight(1f),
@@ -577,7 +626,7 @@ fun ShiftDialog(
                         ) { Text(stringResource(R.string.ui_dialogs_add_cost)) }
                         if (costs.isNotEmpty()) {
                             Text(
-                                "${Money.format(other)} of other costs on this night.",
+                                stringResource(R.string.ui_dialogs_other_costs_summary, Money.format(other)),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -588,56 +637,64 @@ fun ShiftDialog(
                     AccountChips(
                         selected = gasAccount,
                         onSelect = { gasAccount = it },
-                        label = "Gas paid from (${Money.format(available(gasAccount))} available)",
+                        label = stringResource(
+                            R.string.ui_dialogs_gas_paid_from,
+                            Money.format(available(gasAccount)),
+                        ),
                         accounts = state.visibleAccounts(),
                     )
                     AccountChips(
                         selected = foodAccount,
                         onSelect = { foodAccount = it },
-                        label = "Food paid from (${Money.format(available(foodAccount))} available)",
+                        label = stringResource(
+                            R.string.ui_dialogs_food_paid_from,
+                            Money.format(available(foodAccount)),
+                        ),
                         accounts = state.visibleAccounts(),
                     )
                     AccountChips(
                         selected = otherAccount,
                         onSelect = { otherAccount = it },
-                        label = "Tolls & parking paid from (${Money.format(available(otherAccount))} available)",
+                        label = stringResource(
+                            R.string.ui_dialogs_tolls_paid_from,
+                            Money.format(available(otherAccount)),
+                        ),
                         accounts = state.visibleAccounts(),
                     )
                     if (gasTooBig) {
                         Text(
-                            "${gasAccount.label} does not have enough for that gas amount.",
+                            stringResource(R.string.ui_dialogs_not_enough_gas, gasAccount.label),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                         )
                     }
                     if (gasOnFillUpNight) {
                         Text(
-                            "A fill-up is already logged for this night, and its cost has already left " +
-                                "your balance. Leave Gas at 0 so the tank is not taken twice.",
+                            stringResource(R.string.ui_dialogs_fillup_gas_note),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                         )
                     }
                     if (foodTooBig) {
                         Text(
-                            "${foodAccount.label} does not have enough for that food amount.",
+                            stringResource(R.string.ui_dialogs_not_enough_food, foodAccount.label),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                         )
                     }
                     if (otherTooBig) {
                         Text(
-                            "${otherAccount.label} does not have enough for that tolls & parking amount.",
+                            stringResource(R.string.ui_dialogs_not_enough_tolls, otherAccount.label),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                         )
                     }
                 }
                 FormSection(
-                    title = "The night",
+                    title = stringResource(R.string.ui_dialogs_the_night),
                     summary = nightSummary,
                     initiallyExpanded = false,
-                    note = "Miles and hours are what give the takings an hourly rate.",
+                    note = stringResource(R.string.ui_dialogs_the_night_note),
                     error = nightError,
                 ) {
                     BudgetField(
@@ -651,8 +708,13 @@ fun ShiftDialog(
                         supportingText = if (milesText.isBlank()) {
                             {
                                 Text(
-                                    if (derived?.measured == true) "Measured from the odometer below."
-                                    else "Optional. Adds up to the year's business mileage.",
+                                    if (derived?.measured == true) {
+                                        stringResource(
+                                            R.string.ui_closeoutdialog_measured_from_the_odometer_below,
+                                        )
+                                    } else {
+                                        stringResource(R.string.ui_dialogs_optional_business_mileage)
+                                    },
                                 )
                             }
                         } else {
@@ -676,11 +738,13 @@ fun ShiftDialog(
                             Text(
                                 when {
                                     problem != null -> problem
-                                    measured != null && from != null ->
-                                        "${Coach.tenthsToMiles(measured.tenths)} mi since " +
-                                            "${Dates.short(from.date)} — that is what gets logged."
+                                    measured != null && from != null -> stringResource(
+                                        R.string.ui_dialogs_mi_since,
+                                        Coach.tenthsToMiles(measured.tenths),
+                                        Dates.short(from.date),
+                                    )
                                     else -> Odometer.hint(state, date)
-                                        ?: "Optional. No earlier reading yet, so type the miles above."
+                                        ?: stringResource(R.string.ui_dialogs_optional_no_earlier_reading)
                                 },
                             )
                         },
@@ -688,8 +752,9 @@ fun ShiftDialog(
                     )
                 }
                 FormSection(
-                    title = "How long it ran",
-                    summary = (start?.let { Dates.clockLabel(it) } ?: "Start not recorded") + " · " + ranSummary,
+                    title = stringResource(R.string.ui_dialogs_how_long_it_ran),
+                    summary = (start?.let { Dates.clockLabel(it) }
+                        ?: stringResource(R.string.ui_dialogs_start_not_recorded)) + " · " + ranSummary,
                     initiallyExpanded = false,
                     error = ranError,
                 ) {
@@ -697,24 +762,38 @@ fun ShiftDialog(
                     if (splitCloseOut) {
                         val endedAt = state.lastShiftEndedAtMillis.takeIf { it > 0L }
                             ?.let { java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()) }
+                        val startedLabel = started?.let(Dates::clockLabel)
+                            ?: stringResource(R.string.ui_dialogs_not_recorded_lower)
                         Text(
-                            "Started ${started?.let(Dates::clockLabel) ?: "not recorded"}" +
-                                (endedAt?.let { " · stopped ${Dates.short(it.toLocalDate())} ${Dates.clockLabel(it.toLocalTime())}" } ?: ""),
+                            if (endedAt != null) {
+                                stringResource(
+                                    R.string.ui_dialogs_started_stopped,
+                                    startedLabel,
+                                    Dates.short(endedAt.toLocalDate()),
+                                    Dates.clockLabel(endedAt.toLocalTime()),
+                                )
+                            } else {
+                                stringResource(R.string.ui_dialogs_started_value, startedLabel)
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     } else {
                         FieldButton(
-                            label = "Started",
-                            value = started?.let { Dates.clockLabel(it) } ?: "Not recorded",
+                            label = stringResource(R.string.ui_dialogs_started),
+                            value = started?.let { Dates.clockLabel(it) }
+                                ?: stringResource(R.string.ui_dialogs_not_recorded),
                             onClick = { startPicker = true },
                             onClear = if (started != null) ({ start = null }) else null,
                         )
                     }
                     if (started != null && hours != null && hours > 0) {
                         Text(
-                            "Runs about ${Dates.clockLabel(started)} to " +
-                                "${Dates.clockLabel(started.plusMinutes(hours.toLong()))}.",
+                            stringResource(
+                                R.string.ui_dialogs_runs_about,
+                                Dates.clockLabel(started),
+                                Dates.clockLabel(started.plusMinutes(hours.toLong())),
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary,
                         )
@@ -729,11 +808,13 @@ fun ShiftDialog(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         supportingText = if (hoursText.isBlank()) {
                             {
-                                Text(if (splitCloseOut) {
-                                    "Recorded hours stay on the first budget night."
-                                } else {
-                                    "Optional. Starts from the shift timer and gives the night an hourly rate."
-                                })
+                                Text(
+                                    if (splitCloseOut) {
+                                        stringResource(R.string.ui_dialogs_hours_split_note)
+                                    } else {
+                                        stringResource(R.string.ui_dialogs_hours_optional_note)
+                                    },
+                                )
                             }
                         } else {
                             null
@@ -813,8 +894,7 @@ fun ShiftDialog(
                     TimePicker(state = picker)
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "Optional. With the hours on the clock this gives the night a window, which is " +
-                            "what lets the app say which hours pay.",
+                        stringResource(R.string.ui_dialogs_start_picker_note),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -897,10 +977,9 @@ fun FillUpDialog(
             ) {
                 Text(
                     text = if (draft != null && !draft.isEmpty) {
-                        "Filled from the receipt photo on this phone. Check the gallons and the total " +
-                            "before saving."
+                        stringResource(R.string.ui_dialogs_fillup_photo_note)
                     } else {
-                        "The cost leaves the account you pick and counts as gas for that night."
+                        stringResource(R.string.ui_dialogs_fillup_cost_note)
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = if (draft != null && !draft.isEmpty) {
@@ -910,10 +989,10 @@ fun FillUpDialog(
                     },
                 )
                 DatePickerRow(
-                    label = "Fill-up date",
+                    label = stringResource(R.string.ui_dialogs_fillup_date),
                     date = date,
                     onDateSelected = { date = it },
-                    supporting = "The night the money left, not the hour you log it.",
+                    supporting = stringResource(R.string.ui_dialogs_fillup_date_supporting),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     BudgetField(
@@ -939,19 +1018,29 @@ fun FillUpDialog(
                 }
                 Text(
                     text = if (lastOdometer != null) {
-                        "Odometer is optional · last fill-up read ${Fuel.odometerText(lastOdometer)} mi"
+                        stringResource(
+                            R.string.ui_dialogs_odometer_last_read,
+                            Fuel.odometerText(lastOdometer),
+                        )
                     } else {
-                        "Odometer is optional. Gallons take three decimals, so 8.312 is logged as 8.312."
+                        stringResource(R.string.ui_dialogs_odometer_optional_gallons)
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                DraftMoneyField("Total cost", costText, { costText = it })
+                DraftMoneyField(
+                    stringResource(R.string.ui_dialogs_total_cost),
+                    costText,
+                    { costText = it },
+                )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Filled to full", style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            "Two full tanks with odometers give a real miles-per-gallon figure between them.",
+                            stringResource(R.string.ui_dialogs_filled_to_full),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Text(
+                            stringResource(R.string.ui_dialogs_filled_to_full_note),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -961,20 +1050,26 @@ fun FillUpDialog(
                 AccountChips(
                     selected = account,
                     onSelect = { account = it },
-                    label = "Paid from (${Money.format(available)} available)",
+                    label = stringResource(
+                        R.string.ui_dialogs_paid_from,
+                        Money.format(available),
+                    ),
                     accounts = state.visibleAccounts(),
                 )
                 if (costTooBig) {
                     Text(
-                        "${account.label} does not have enough for that fill-up.",
+                        stringResource(R.string.ui_dialogs_not_enough_fillup, account.label),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
                 if (preview != null) {
                     Text(
-                        text = "${Fuel.gallonsText(preview.gallonsThousandths)} gal at " +
-                            "${Money.format(preview.pricePerGallonCents)}/gal",
+                        text = stringResource(
+                            R.string.ui_dialogs_gal_at,
+                            Fuel.gallonsText(preview.gallonsThousandths),
+                            Money.format(preview.pricePerGallonCents),
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary,
                     )
@@ -1030,9 +1125,16 @@ fun DueRow(
             OutlinedButton(onClick = { step = DueStep.DATE }, modifier = Modifier.weight(1f)) {
                 Text(
                     text = when {
-                        date == null -> "Due date & time: not set"
-                        time == null -> "Due ${Dates.withYear(date)} · any time"
-                        else -> "Due ${Dates.withYear(date)} · ${Dates.clockLabel(time)}"
+                        date == null -> stringResource(R.string.ui_dialogs_due_not_set)
+                        time == null -> stringResource(
+                            R.string.ui_dialogs_due_any_time,
+                            Dates.withYear(date),
+                        )
+                        else -> stringResource(
+                            R.string.ui_dialogs_due_at,
+                            Dates.withYear(date),
+                            Dates.clockLabel(time),
+                        )
                     },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1111,14 +1213,13 @@ fun DueTimeDialog(
     AlertDialog(
         modifier = modifier,
         onDismissRequest = onDismiss,
-        title = { Text("Due time · ${Dates.short(date)}") },
+        title = { Text(stringResource(R.string.ui_dialogs_due_time_title, Dates.short(date))) },
         text = {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 TimePicker(state = picker)
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "Optional. The date still decides which nights can fund the bill; the time " +
-                        "is when the payment starts reading as overdue.",
+                    text = stringResource(R.string.ui_dialogs_due_time_note),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1134,10 +1235,10 @@ fun DueTimeDialog(
 }
 
 /** How a repeat is told to end: never, after a number of payments, or on a date. */
-private enum class Stops(val label: String) {
-    NEVER("Never"),
-    COUNT("After N times"),
-    DATE("On a date"),
+private enum class Stops(@StringRes val labelRes: Int) {
+    NEVER(R.string.ui_dialogs_stops_never),
+    COUNT(R.string.ui_dialogs_stops_count),
+    DATE(R.string.ui_dialogs_stops_date),
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1186,7 +1287,12 @@ fun ItemDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (initial == null) "New bill or goal" else "Edit bill or goal") },
+        title = {
+            Text(
+                if (initial == null) stringResource(R.string.ui_dialogs_new_bill_goal)
+                else stringResource(R.string.ui_dialogs_edit_bill_goal),
+            )
+        },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -1199,10 +1305,14 @@ fun ItemDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                DraftMoneyField("Amount", amountText, { amountText = it })
+                DraftMoneyField(
+                    stringResource(R.string.ui_payoutimportdialog_amount),
+                    amountText,
+                    { amountText = it },
+                )
                 Column {
                     Text(
-                        "Repeat",
+                        stringResource(R.string.ui_dialogs_repeat),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1219,7 +1329,7 @@ fun ItemDialog(
                 if (recurrence != Recurrence.ONE_TIME) {
                     Column {
                         Text(
-                            "Stops",
+                            stringResource(R.string.ui_dialogs_stops),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1228,14 +1338,14 @@ fun ItemDialog(
                                 FilterChip(
                                     selected = stopMode == option,
                                     onClick = { stopMode = option },
-                                    label = { Text(option.label) },
+                                    label = { Text(stringResource(option.labelRes)) },
                                 )
                             }
                         }
                     }
                     when (stopMode) {
                         Stops.NEVER -> Text(
-                            text = "This bill repeats with no end. Choose a count or a date to stop it.",
+                            text = stringResource(R.string.ui_dialogs_stops_never_note),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1249,21 +1359,24 @@ fun ItemDialog(
                             supportingText = {
                                 Text(
                                     if (paidSoFar > 0) {
-                                        "$paidSoFar already paid, so this many in all."
+                                        stringResource(
+                                            R.string.ui_dialogs_already_paid_count,
+                                            paidSoFar,
+                                        )
                                     } else {
-                                        "How many times this bill pays in all."
+                                        stringResource(R.string.ui_dialogs_payment_count_hint)
                                     },
                                 )
                             },
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Stops.DATE -> DatePickerRow(
-                            label = "Last payment",
+                            label = stringResource(R.string.ui_dialogs_last_payment),
                             date = repeatUntil,
                             onDateSelected = { repeatUntil = it },
                             allowClear = true,
                             onClear = { repeatUntil = null },
-                            supporting = "No payment lands after this date.",
+                            supporting = stringResource(R.string.ui_dialogs_last_payment_supporting),
                         )
                     }
                 }
@@ -1274,13 +1387,11 @@ fun ItemDialog(
                         due = day
                         dueTime = clock
                     },
-                    supporting = "Tap it to choose the day, then the time the money leaves. The date " +
-                        "decides which nights can fund it; without one this stays an open goal and " +
-                        "does not change the nightly target.",
+                    supporting = stringResource(R.string.ui_dialogs_due_pick_note),
                 )
                 Column {
                     Text(
-                        "Paid from",
+                        stringResource(R.string.ui_dialogs_paid_from_label),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1299,8 +1410,7 @@ fun ItemDialog(
                         }
                     }
                     Text(
-                        text = "Optional. Naming the account lets the cash flow warn before that " +
-                            "account dips, which a total across every account cannot see.",
+                        text = stringResource(R.string.ui_dialogs_paid_from_note),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1310,10 +1420,12 @@ fun ItemDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("Count from tonight", style = MaterialTheme.typography.titleSmall)
                         Text(
-                            text = "A bill due more than a week out normally waits until its own " +
-                                "week. Turn this on to start spreading it from tonight instead.",
+                            stringResource(R.string.ui_dialogs_count_from_tonight),
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Text(
+                            text = stringResource(R.string.ui_dialogs_count_from_tonight_note),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1322,24 +1434,22 @@ fun ItemDialog(
                     Switch(checked = countNow, onCheckedChange = { countNow = it })
                 }
                 DraftMoneyField(
-                    label = "This payment only",
+                    label = stringResource(R.string.ui_dialogs_this_payment_only),
                     value = onceAmountText,
                     onValueChange = { onceAmountText = it },
-                    supporting = "Optional. A bill that changes once, such as a higher winter " +
-                        "electric bill. Blank means every payment uses the amount above.",
+                    supporting = stringResource(R.string.ui_dialogs_this_payment_only_note),
                 )
                 DatePickerRow(
-                    label = "Earn on one night",
+                    label = stringResource(R.string.ui_dialogs_earn_on_one_night),
                     date = pinned,
                     onDateSelected = { pinned = it },
                     allowClear = true,
                     onClear = { pinned = null },
-                    supporting = "Optional. Pins the whole amount to that night instead of spreading it, " +
-                        "which suits renewals and other single payments.",
+                    supporting = stringResource(R.string.ui_dialogs_earn_on_one_night_note),
                 )
                 Column {
                     Text(
-                        "Grace period",
+                        stringResource(R.string.ui_dialogs_grace_period),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1351,9 +1461,9 @@ fun ItemDialog(
                                 label = {
                                     Text(
                                         when (days) {
-                                            0 -> "None"
-                                            1 -> "1 day"
-                                            else -> "$days days"
+                                            0 -> stringResource(R.string.ui_dialogs_none)
+                                            1 -> stringResource(R.string.ui_dialogs_grace_one_day)
+                                            else -> stringResource(R.string.ui_dialogs_grace_days, days)
                                         },
                                     )
                                 },
@@ -1361,8 +1471,7 @@ fun ItemDialog(
                         }
                     }
                     Text(
-                        text = "How long after the due date this can still be paid. Nights inside the " +
-                            "grace period keep funding it, and it only counts as late once grace runs out.",
+                        text = stringResource(R.string.ui_dialogs_grace_note),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1430,43 +1539,65 @@ fun ReserveDialog(
     onHold: (Long) -> Unit,
     onRelease: (Long) -> Unit,
 ) {
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.ROOT
     val held = item.setAsideCents
     val maxHold = minOf(item.remainingCents, state.unassigned())
     var amountText by remember { mutableStateOf("") }
     val amount = amountText.toCentsOrZero()
     val canHold = amount != null && amount > 0L && amount <= maxHold
     val canRelease = amount != null && amount > 0L && amount <= held
+    val holdingLeaves = stringResource(R.string.ui_dialogs_holding_leaves)
+    val releasingLeaves = stringResource(R.string.ui_dialogs_releasing_leaves)
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Money for ${item.name}") },
+        title = { Text(stringResource(R.string.ui_dialogs_money_for, item.name)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Held ${Money.format(held)} of ${Money.format(item.amountCents)} · " +
-                        "still needed ${Money.format(item.remainingCents)} · " +
-                        "unassigned ${Money.format(state.unassigned())}",
+                    stringResource(
+                        R.string.ui_dialogs_held_summary,
+                        Money.format(held),
+                        Money.format(item.amountCents),
+                        Money.format(item.remainingCents),
+                        Money.format(state.unassigned()),
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 DraftMoneyField(
-                    label = "Amount to move",
+                    label = stringResource(R.string.ui_dialogs_amount_to_move),
                     value = amountText,
                     onValueChange = { amountText = it },
-                    supporting = "Up to ${Money.format(maxHold)} can be held · " +
-                        "up to ${Money.format(held)} can be released.",
+                    supporting = stringResource(
+                        R.string.ui_dialogs_reserve_supporting,
+                        Money.format(maxHold),
+                        Money.format(held),
+                    ),
                 )
                 if (amount != null && amount > 0L) {
                     Text(
                         buildString {
                             if (canHold) {
-                                append("Holding leaves ${Money.format(held + amount)} on this bill ")
-                                append("and ${Money.format(state.unassigned() - amount)} unassigned")
+                                append(
+                                    String.format(
+                                        locale,
+                                        holdingLeaves,
+                                        Money.format(held + amount),
+                                        Money.format(state.unassigned() - amount),
+                                    ),
+                                )
                             }
                             if (canHold && canRelease) append(" · ")
                             if (canRelease) {
-                                append("releasing leaves ${Money.format(held - amount)} held ")
-                                append("and ${Money.format(state.unassigned() + amount)} unassigned")
+                                append(
+                                    String.format(
+                                        locale,
+                                        releasingLeaves,
+                                        Money.format(held - amount),
+                                        Money.format(state.unassigned() + amount),
+                                    ),
+                                )
                             }
                         },
                         style = MaterialTheme.typography.bodySmall,
@@ -1475,12 +1606,11 @@ fun ReserveDialog(
                 }
                 if (held > 0L) {
                     TextButton(onClick = { onRelease(held) }) {
-                        Text("Release all ${Money.format(held)}")
+                        Text(stringResource(R.string.ui_dialogs_release_all, Money.format(held)))
                     }
                 }
                 Text(
-                    "Holding and releasing only label money you already have. Account balances stay " +
-                        "exactly as they are.",
+                    stringResource(R.string.ui_dialogs_hold_release_note),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1551,7 +1681,7 @@ fun PaymentDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Pay ${item.name}") },
+        title = { Text(stringResource(R.string.ui_dialogs_pay_item, item.name)) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -1559,20 +1689,24 @@ fun PaymentDialog(
             ) {
                 Text(
                     when {
-                        item.partPaid ->
-                            "${Money.format(item.paidTowardCents)} of " +
-                                "${Money.format(item.currentAmountCents)} paid · " +
-                                "${Money.format(amountDue)} left"
-                        state.settings.setAsideEnabled ->
-                            "${Money.format(amountDue)} due · ${Money.format(item.setAsideCents)} already set aside"
-                        else -> "${Money.format(amountDue)} due"
+                        item.partPaid -> stringResource(
+                            R.string.ui_dialogs_pay_partial_summary,
+                            Money.format(item.paidTowardCents),
+                            Money.format(item.currentAmountCents),
+                            Money.format(amountDue),
+                        )
+                        state.settings.setAsideEnabled -> stringResource(
+                            R.string.ui_dialogs_pay_due_set_aside,
+                            Money.format(amountDue),
+                            Money.format(item.setAsideCents),
+                        )
+                        else -> stringResource(R.string.ui_dialogs_pay_due, Money.format(amountDue))
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    "Split the payment across your accounts. It can be all " +
-                        "${Money.format(amountDue)} or part of it — whatever is unpaid stays on this bill.",
+                    stringResource(R.string.ui_dialogs_pay_split_intro, Money.format(amountDue)),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1588,7 +1722,9 @@ fun PaymentDialog(
                                     if (candidate == account) Money.plain(amountDue) else ""
                                 }
                             },
-                            label = { Text("From ${account.displayLabel}") },
+                            label = {
+                                Text(stringResource(R.string.ui_dialogs_from_account, account.displayLabel))
+                            },
                         )
                     }
                 }
@@ -1596,8 +1732,11 @@ fun PaymentDialog(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         pair.forEach { account ->
                             DraftMoneyField(
-                                label = "${account.label} " +
-                                    "(${Money.format(state.balance(account))})",
+                                label = stringResource(
+                                    R.string.ui_dialogs_account_balance_label,
+                                    account.label,
+                                    Money.format(state.balance(account)),
+                                ),
                                 value = drafts[account].orEmpty(),
                                 onValueChange = { drafts = drafts + (account to it) },
                                 modifier = Modifier.weight(1f),
@@ -1607,7 +1746,11 @@ fun PaymentDialog(
                     }
                 }
                 Text(
-                    text = "Allocated ${Money.format(allocated)} of ${Money.format(amountDue)}",
+                    text = stringResource(
+                        R.string.ui_dialogs_allocated,
+                        Money.format(allocated),
+                        Money.format(amountDue),
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = if (allocated == amountDue) {
                         MaterialTheme.colorScheme.primary
@@ -1617,22 +1760,28 @@ fun PaymentDialog(
                 )
                 if (allocated in 1 until amountDue) {
                     Text(
-                        text = "Part payment · ${Money.format(amountDue - allocated)} stays owed on ${item.name}",
+                        text = stringResource(
+                            R.string.ui_dialogs_part_payment_left,
+                            Money.format(amountDue - allocated),
+                            item.name,
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
                 if (allocated > amountDue) {
                     Text(
-                        text = "That is ${Money.format(allocated - amountDue)} more than owed. " +
-                            "Lower an amount to continue.",
+                        text = stringResource(
+                            R.string.ui_dialogs_more_than_owed,
+                            Money.format(allocated - amountDue),
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
                 if (suggestion.hasSuggestion) {
                     Text(
-                        text = "Suggested: ${suggestion.summary}",
+                        text = stringResource(R.string.ui_dialogs_suggested, suggestion.summary),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary,
                     )
@@ -1644,7 +1793,7 @@ fun PaymentDialog(
                 }
                 if (overBalance) {
                     Text(
-                        "One account does not hold that much. Check the balances in the labels.",
+                        stringResource(R.string.ui_dialogs_over_balance),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
@@ -1674,9 +1823,9 @@ fun PaymentDialog(
             ) {
                 Text(
                     if (allocated in 1 until amountDue) {
-                        "Pay ${Money.format(allocated)}"
+                        stringResource(R.string.ui_dialogs_pay_amount, Money.format(allocated))
                     } else {
-                        "Mark paid"
+                        stringResource(R.string.ui_dialogs_mark_paid)
                     },
                 )
             }
@@ -1761,7 +1910,12 @@ fun OfferDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (initial == null) "Log an offer" else "Edit offer") },
+        title = {
+            Text(
+                if (initial == null) stringResource(R.string.ui_coachscreen_log_an_offer)
+                else stringResource(R.string.ui_dialogs_edit_offer),
+            )
+        },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -1769,20 +1923,20 @@ fun OfferDialog(
             ) {
                 if (draft != null && initial == null) {
                     Text(
-                        text = draftNote ?: "Filled from your screenshot on this phone. Check the payout, miles and time before saving.",
+                        text = draftNote ?: stringResource(R.string.ui_dialogs_offer_screenshot_note),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
                 DatePickerRow(
-                    label = "Night",
+                    label = stringResource(R.string.ui_dialogs_offer_night),
                     date = date,
                     onDateSelected = { date = it },
-                    supporting = "The night the offer came in, not the hour you log it.",
+                    supporting = stringResource(R.string.ui_dialogs_offer_night_supporting),
                 )
                 Column {
                     Text(
-                        "Platform",
+                        stringResource(R.string.ui_dialogs_platform),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1797,7 +1951,7 @@ fun OfferDialog(
                     }
                     if (platforms.isEmpty()) {
                         Text(
-                            "No gig app is switched on. Turn one on in Settings → Gig apps.",
+                            stringResource(R.string.ui_dialogs_no_gig_app_on),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                         )
@@ -1805,7 +1959,7 @@ fun OfferDialog(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     DraftMoneyField(
-                        label = "Payout",
+                        label = stringResource(R.string.ui_coachscreen_payout),
                         value = payoutText,
                         onValueChange = { payoutText = it },
                         modifier = Modifier.weight(1f),
@@ -1842,7 +1996,7 @@ fun OfferDialog(
                 }
                 if (pickupTooLong) {
                     Text(
-                        "Pickup time cannot be longer than the whole offer.",
+                        stringResource(R.string.ui_dialogs_pickup_too_long),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
@@ -1868,15 +2022,13 @@ fun OfferDialog(
                     )
                 }
                 Text(
-                    "Miles driven back empty after the drop-off, when the trip ends away from your " +
-                        "patch. Leave it blank when you ended where you work — the offer is then " +
-                        "priced exactly as the ping shows it.",
+                    stringResource(R.string.ui_dialogs_return_leg_note),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Column {
                     Text(
-                        "What you did",
+                        stringResource(R.string.ui_dialogs_what_you_did),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1894,17 +2046,24 @@ fun OfferDialog(
                     }
                 }
                 Text(
-                    text = "Your floor: ${Money.format(policy.minPerMileCents)}/mi · " +
-                        "${Money.format(policy.minPerHourCents)}/hr · pickup ≤ ${policy.maxPickupMinutes} min",
+                    text = stringResource(
+                        R.string.ui_dialogs_floor_line,
+                        Money.format(policy.minPerMileCents),
+                        Money.format(policy.minPerHourCents),
+                        policy.maxPickupMinutes,
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (preview != null) {
                     val clears = Backhaul.clears(policy, preview)
                     Text(
-                        text = "${Money.format(preview.perMileCents)}/mi · " +
-                            "${Money.format(preview.perHourCents)}/hr · " +
-                            (if (clears) "clears the floor" else "below the floor"),
+                        text = stringResource(
+                            if (clears) R.string.ui_dialogs_offer_clears_floor
+                            else R.string.ui_dialogs_offer_below_floor,
+                            Money.format(preview.perMileCents),
+                            Money.format(preview.perHourCents),
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = if (clears) {
                             MaterialTheme.colorScheme.primary
@@ -1914,8 +2073,11 @@ fun OfferDialog(
                     )
                     if (preview.hasReturnLeg) {
                         Text(
-                            text = "With the drive home: ${Money.format(preview.realPerMileCents)}/mi · " +
-                                "${Money.format(preview.realPerHourCents)}/hr over every mile and minute",
+                            text = stringResource(
+                                R.string.ui_dialogs_offer_with_return,
+                                Money.format(preview.realPerMileCents),
+                                Money.format(preview.realPerHourCents),
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = if (clears) {
                                 MaterialTheme.colorScheme.onSurfaceVariant
@@ -1968,6 +2130,7 @@ fun BlockDialog(
     onSubmit: (GigBlock) -> Unit,
     onDelete: (() -> Unit)? = null,
 ) {
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.ROOT
     var platform by remember(platforms) {
         mutableStateOf(
             initial?.platform?.takeIf { it in platforms }
@@ -2011,10 +2174,22 @@ fun BlockDialog(
     } else {
         null
     }
+    val offerLine = stringResource(R.string.ui_dialogs_block_offer_line)
+    val quotedLine = stringResource(R.string.ui_dialogs_block_quoted_line)
+    val actualLine = stringResource(R.string.ui_dialogs_block_actual_line)
+    val exactQuote = stringResource(R.string.ui_dialogs_block_exact_quote)
+    val lessThanQuote = stringResource(R.string.ui_dialogs_block_less_than_quote)
+    val moreThanQuote = stringResource(R.string.ui_dialogs_block_more_than_quote)
+    val addActual = stringResource(R.string.ui_dialogs_block_add_actual)
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (initial == null) "Log a delivery block" else "Edit block") },
+        title = {
+            Text(
+                if (initial == null) stringResource(R.string.ui_dialogs_log_block)
+                else stringResource(R.string.ui_dialogs_edit_block),
+            )
+        },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -2022,7 +2197,7 @@ fun BlockDialog(
             ) {
                 if (platforms.isEmpty()) {
                     Text(
-                        "No delivery app is switched on. Turn Spark, Flex or an added gig app on in Settings → Accounts & apps.",
+                        stringResource(R.string.ui_dialogs_no_delivery_app),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
@@ -2037,27 +2212,26 @@ fun BlockDialog(
                     }
                 }
                 DatePickerRow(
-                    label = "Block date",
+                    label = stringResource(R.string.ui_dialogs_block_date),
                     date = blockDate,
                     onDateSelected = { blockDate = it },
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     DraftMoneyField(
-                        label = "Original offer",
+                        label = stringResource(R.string.ui_dialogs_original_offer),
                         value = offerText,
                         onValueChange = { offerText = it },
                         modifier = Modifier.weight(1f),
                     )
                     DraftMoneyField(
-                        label = "You'll make",
+                        label = stringResource(R.string.ui_dialogs_youll_make),
                         value = payText,
                         onValueChange = { payText = it },
                         modifier = Modifier.weight(1f),
                     )
                 }
                 Text(
-                    "The original offer is what the app first showed; the second figure is the pay " +
-                        "you accepted. Leave the original blank if you did not note it.",
+                    stringResource(R.string.ui_dialogs_block_offer_note),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -2082,9 +2256,7 @@ fun BlockDialog(
                     )
                 }
                 Text(
-                    "The estimate is the time Walmart or Amazon put on the block. Leave the actual " +
-                        "time blank until the block is done; come back and add it and the real hourly " +
-                        "rate appears.",
+                    stringResource(R.string.ui_dialogs_block_estimate_note),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -2093,28 +2265,52 @@ fun BlockDialog(
                     val actualRate = preview.actualPerHourCents
                     val text = buildString {
                         if (preview.originalOfferCents > 0L) {
-                            append("Offer ${Money.format(preview.originalOfferCents)} → ")
-                            append("${Money.format(preview.payoutCents)} (")
                             append(
-                                (if (preview.raisedCents >= 0L) "+" else "") +
-                                    Money.format(preview.raisedCents) + "). ",
+                                String.format(
+                                    locale,
+                                    offerLine,
+                                    Money.format(preview.originalOfferCents),
+                                    Money.format(preview.payoutCents),
+                                    if (preview.raisedCents >= 0L) "+" else "",
+                                    Money.format(preview.raisedCents),
+                                ),
                             )
+                            append(" ")
                         }
-                        append("${preview.estimatedMinutes} min quoted = ${Money.format(quoted)}/hr. ")
+                        append(
+                            String.format(
+                                locale,
+                                quotedLine,
+                                preview.estimatedMinutes,
+                                Money.format(quoted),
+                            ),
+                        )
+                        append(" ")
                         if (preview.completed) {
-                            append("Actual ${preview.actualMinutes} min = ")
-                            append("${Money.format(actualRate)}/hr, ")
+                            val gap = when {
+                                preview.gapPerHourCents == 0L -> exactQuote
+                                preview.gapPerHourCents < 0L -> String.format(
+                                    locale,
+                                    lessThanQuote,
+                                    Money.format(-preview.gapPerHourCents),
+                                )
+                                else -> String.format(
+                                    locale,
+                                    moreThanQuote,
+                                    Money.format(preview.gapPerHourCents),
+                                )
+                            }
                             append(
-                                when {
-                                    preview.gapPerHourCents == 0L -> "exactly the quote."
-                                    preview.gapPerHourCents < 0L ->
-                                        "${Money.format(-preview.gapPerHourCents)}/hr less than quoted."
-                                    else ->
-                                        "${Money.format(preview.gapPerHourCents)}/hr more than quoted."
-                                },
+                                String.format(
+                                    locale,
+                                    actualLine,
+                                    preview.actualMinutes,
+                                    Money.format(actualRate),
+                                    gap,
+                                ),
                             )
                         } else {
-                            append("Add the actual time to see what the block really paid.")
+                            append(addActual)
                         }
                     }
                     Text(
@@ -2138,7 +2334,12 @@ fun BlockDialog(
                         block.copy(id = initial?.id ?: UUID.randomUUID().toString()),
                     )
                 },
-            ) { Text(if (initial == null) "Save block" else "Save") }
+            ) {
+                Text(
+                    if (initial == null) stringResource(R.string.ui_dialogs_save_block)
+                    else stringResource(R.string.ui_dialogs_save),
+                )
+            }
         },
         dismissButton = {
             Row {
@@ -2160,6 +2361,7 @@ fun TipDialog(
     onDismiss: () -> Unit,
     onSubmit: (Account, Long) -> Unit,
 ) {
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.ROOT
     val platforms = state.platforms()
     var platform by remember(platforms) {
         mutableStateOf(platforms.firstOrNull() ?: Account.UBER)
@@ -2172,6 +2374,9 @@ fun TipDialog(
     val tonight = state.shifts.filter {
         it.date == Dates.key(Dates.nightDateAt(state.settings))
     }
+    val tipAddedTemplate = stringResource(R.string.ui_dialogs_tip_added)
+    val tipsTonightTemplate = stringResource(R.string.ui_dialogs_tips_tonight)
+    val tipSegmentTemplate = stringResource(R.string.ui_dialogs_account_tips_amount)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -2179,7 +2384,7 @@ fun TipDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    "Tips count toward tonight and stay separate from the fares.",
+                    stringResource(R.string.ui_dialogs_tips_intro),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -2194,13 +2399,13 @@ fun TipDialog(
                 }
                 if (platforms.isEmpty()) {
                     Text(
-                        "No gig app is switched on. Turn one on in Settings → Gig apps.",
+                        stringResource(R.string.ui_dialogs_no_gig_app_on),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
                 DraftMoneyField(
-                    label = "Tip amount",
+                    label = stringResource(R.string.ui_dialogs_tip_amount),
                     value = amountText,
                     onValueChange = {
                         amountText = it
@@ -2216,10 +2421,18 @@ fun TipDialog(
                 }
                 if (platforms.isNotEmpty()) {
                     Text(
-                        "Tonight: " + platforms.joinToString(" · ") { account ->
-                            "${account.label} tips " +
-                                Money.format(tonight.sumOf { it.tipsFor(account) })
-                        },
+                        String.format(
+                            locale,
+                            tipsTonightTemplate,
+                            platforms.joinToString(" · ") { account ->
+                                String.format(
+                                    locale,
+                                    tipSegmentTemplate,
+                                    account.label,
+                                    Money.format(tonight.sumOf { it.tipsFor(account) }),
+                                )
+                            },
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -2232,7 +2445,12 @@ fun TipDialog(
                 onClick = {
                     val amount = cents ?: return@TextButton
                     onSubmit(platform, amount)
-                    lastAdded = "${platform.label} +${Money.format(amount)} tip"
+                    lastAdded = String.format(
+                        locale,
+                        tipAddedTemplate,
+                        platform.label,
+                        Money.format(amount),
+                    )
                     amountText = ""
                 },
             ) { Text(stringResource(R.string.ui_dialogs_add_tip)) }
@@ -2271,18 +2489,19 @@ fun FoodDialog(
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
                     if (row != null) {
-                        "Goes on ${Dates.short(tonight)}'s night, which keeps its earnings, hours and " +
-                            "fares exactly as they are. That night already has " +
-                            "${Money.format(row.foodCents)} of food."
+                        stringResource(
+                            R.string.ui_dialogs_food_on_night,
+                            Dates.short(tonight),
+                            Money.format(row.foodCents),
+                        )
                     } else {
-                        "Nothing is logged for ${Dates.short(tonight)} yet, so this records the cost " +
-                            "alone — it does not count as a night worked."
+                        stringResource(R.string.ui_dialogs_nothing_logged_cost, Dates.short(tonight))
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 DraftMoneyField(
-                    label = "Food spent",
+                    label = stringResource(R.string.ui_dialogs_food_spent),
                     value = amountText,
                     onValueChange = { amountText = it },
                 )
@@ -2297,7 +2516,7 @@ fun FoodDialog(
                 }
                 if (tooBig) {
                     Text(
-                        "${account.label} holds ${Money.format(available)}.",
+                        stringResource(R.string.ui_dialogs_account_holds, account.label, Money.format(available)),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
@@ -2346,9 +2565,7 @@ fun SpendDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    "Everything that is not gas or food goes here — a toll, parking, a car wash, a " +
-                        "phone top-up — and comes out of the account you name, so the balances and " +
-                        "what is still to earn both stay true.",
+                    stringResource(R.string.ui_dialogs_spend_intro),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -2360,7 +2577,7 @@ fun SpendDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 DraftMoneyField(
-                    label = "Amount",
+                                            label = stringResource(R.string.ui_payoutimportdialog_amount),
                     value = amountText,
                     onValueChange = { amountText = it },
                 )
@@ -2375,18 +2592,16 @@ fun SpendDialog(
                 }
                 Text(
                     if (row != null) {
-                        "Goes on ${Dates.short(tonight)}'s night, which keeps its earnings, hours " +
-                            "and fares exactly as they are."
+                        stringResource(R.string.ui_dialogs_spend_on_night, Dates.short(tonight))
                     } else {
-                        "Nothing is logged for ${Dates.short(tonight)} yet, so this records the " +
-                            "cost alone — it does not count as a night worked."
+                        stringResource(R.string.ui_dialogs_nothing_logged_cost, Dates.short(tonight))
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (tooBig) {
                     Text(
-                        "${account.label} holds ${Money.format(available)}.",
+                        stringResource(R.string.ui_dialogs_account_holds, account.label, Money.format(available)),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
@@ -2438,8 +2653,7 @@ fun ExpenseDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    "A cost that is not a bill: no payment date and no repeat. It is owed out of " +
-                        "this pay week (by ${Dates.short(due)}) and joins what you still have to earn.",
+                    stringResource(R.string.ui_dialogs_expense_intro, Dates.short(due)),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -2451,12 +2665,12 @@ fun ExpenseDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 DraftMoneyField(
-                    label = "Amount",
+                                            label = stringResource(R.string.ui_payoutimportdialog_amount),
                     value = amountText,
                     onValueChange = { amountText = it },
                 )
                 Text(
-                    "Already paid from",
+                    stringResource(R.string.ui_dialogs_already_paid_from),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -2476,18 +2690,24 @@ fun ExpenseDialog(
                 }
                 Text(
                     if (account == null) {
-                        "Counts towards what you still have to earn, spread over the nights before " +
-                            "${Dates.short(due)}."
+                        stringResource(R.string.ui_dialogs_expense_unpaid_note, Dates.short(due))
                     } else {
-                        "${Money.format(cents ?: 0L)} leaves ${account.label} now, and nothing is " +
-                            "added to what you have to earn: it is already paid."
+                        stringResource(
+                            R.string.ui_dialogs_expense_paid_note,
+                            Money.format(cents ?: 0L),
+                            account.label,
+                        )
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (tooBig) {
                     Text(
-                        "${account.label} holds ${Money.format(state.balance(account))}.",
+                        stringResource(
+                            R.string.ui_dialogs_account_holds,
+                            account.label,
+                            Money.format(state.balance(account)),
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
@@ -2528,7 +2748,11 @@ fun StartShiftDialog(
     }
     val stopAt = java.time.Instant.ofEpochMilli(scheduledEndAtMillis)
         .atZone(java.time.ZoneId.systemDefault())
-    val scheduledLabel = "${Dates.short(stopAt.toLocalDate())} at ${Dates.clockLabel(stopAt.toLocalTime())}"
+    val scheduledLabel = stringResource(
+        R.string.ui_dialogs_date_at_time,
+        Dates.short(stopAt.toLocalDate()),
+        Dates.clockLabel(stopAt.toLocalTime()),
+    )
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -2537,9 +2761,9 @@ fun StartShiftDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     if (customMinutes == null) {
-                        "This shift will automatically stop at $scheduledLabel, using the end time in Settings."
+                        stringResource(R.string.ui_dialogs_start_auto_stop, scheduledLabel)
                     } else {
-                        "This shift will stop after $label. This one-time duration will not change the saved end time."
+                        stringResource(R.string.ui_dialogs_start_custom_stop, label.orEmpty())
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -2582,6 +2806,7 @@ fun CashRideDialog(
     onDismiss: () -> Unit,
     onSubmit: (cashCents: Long, fareCents: Long, uberCents: Long) -> Unit,
 ) {
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.ROOT
     var cashText by remember { mutableStateOf("") }
     var fareText by remember { mutableStateOf("") }
     var uberText by remember { mutableStateOf("") }
@@ -2593,6 +2818,11 @@ fun CashRideDialog(
     val fee = if (fare != null && uber != null) (fare - uber).coerceAtLeast(0L) else 0L
     val earned = if (tracked) uber + tip else (cash ?: 0L)
     val valid = cash != null && cash > 0L
+    val cashToCash = stringResource(R.string.ui_dialogs_cash_to_cash)
+    val countsAsEarned = stringResource(R.string.ui_dialogs_counts_as_earned)
+    val tipPart = stringResource(R.string.ui_dialogs_tip_dash_amount)
+    val uberBalanceCut = stringResource(R.string.ui_dialogs_uber_balance_cut)
+    val uberCutStays = stringResource(R.string.ui_dialogs_uber_cut_next_payout)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -2600,46 +2830,50 @@ fun CashRideDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    "The passenger pays you in the hand, so the money never reaches your Uber " +
-                        "balance. Type what they handed over and this is done: Uber takes its cut out " +
-                        "of a later payout rather than out of the balance, so nothing else needs " +
-                        "logging for it to balance.",
+                    stringResource(R.string.ui_dialogs_cash_ride_intro),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 DraftMoneyField(
-                    label = "Cash you were handed",
+                    label = stringResource(R.string.ui_dialogs_cash_handed),
                     value = cashText,
                     onValueChange = { cashText = it },
                 )
                 Text(
-                    "Uber's side is optional — fill it in only if you want the cut taken out of the " +
-                        "balance now instead of at the next payout.",
+                    stringResource(R.string.ui_dialogs_uber_side_optional),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 DraftMoneyField(
-                    label = "Uber charged the passenger",
+                    label = stringResource(R.string.ui_dialogs_uber_charged_passenger),
                     value = fareText,
                     onValueChange = { fareText = it },
                 )
                 DraftMoneyField(
-                    label = "Uber says you earned",
+                    label = stringResource(R.string.ui_dialogs_uber_says_earned),
                     value = uberText,
                     onValueChange = { uberText = it },
                 )
                 if (valid) {
                     Text(
-                        buildString {
-                            append("${Money.format(cash)} to cash")
-                            append(" · ${Money.format(earned)} counts as earned")
+                        listOfNotNull(
+                            String.format(locale, cashToCash, Money.format(cash)),
+                            String.format(locale, countsAsEarned, Money.format(earned)),
                             if (tracked) {
-                                if (tip > 0L) append(" · tip ${Money.format(tip)}")
-                                append(" · ${Money.format(fee)} out of your Uber balance")
+                                if (tip > 0L) {
+                                    String.format(locale, tipPart, Money.format(tip))
+                                } else {
+                                    null
+                                }
                             } else {
-                                append(" · Uber's cut stays on the next payout")
-                            }
-                        },
+                                uberCutStays
+                            },
+                            if (tracked) {
+                                String.format(locale, uberBalanceCut, Money.format(fee))
+                            } else {
+                                null
+                            },
+                        ).joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary,
                     )
@@ -2674,15 +2908,25 @@ fun NightReceiptDialog(
     /** What a mile of wear costs, from the car settings. 0 hides the line. */
     wearPerMileCents: Long = 0L,
 ) {
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.ROOT
     val date = Dates.parse(shift.date)
     val left = shift.earningsCents - shift.expensesCents
     // Fuel is already in the costs above, so only the wear is added here: the part of the car the
     // pump never shows.
     val wear = shift.milesTenths.toLong() * wearPerMileCents / 10L
+    val cashRideHand = stringResource(R.string.ui_dialogs_cash_ride_hand)
+    val uberCutPayout = stringResource(R.string.ui_dialogs_uber_cut_payout)
+    val tipDashAmount = stringResource(R.string.ui_dialogs_tip_dash_amount)
+    val uberTook = stringResource(R.string.ui_dialogs_uber_took)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Text(date?.let { "Night of ${Dates.short(it)}" } ?: "Night of ${shift.date}")
+            Text(
+                stringResource(
+                    R.string.ui_dialogs_night_of,
+                    date?.let { Dates.short(it) } ?: shift.date,
+                ),
+            )
         },
         text = {
             Column(
@@ -2696,73 +2940,109 @@ fun NightReceiptDialog(
                     .ifEmpty { listOf(Account.UBER, Account.LYFT) }
                     .forEach { platform ->
                         KeyValueRow(
-                            "${platform.label} fares",
+                            stringResource(R.string.ui_dialogs_platform_fares, platform.label),
                             Money.format(shift.earningsFor(platform)),
                         )
                         if (shift.tipsFor(platform) > 0L) {
                             KeyValueRow(
-                                "${platform.label} tips",
+                                stringResource(R.string.ui_dialogs_account_tips, platform.label),
                                 Money.format(shift.tipsFor(platform)),
                             )
                         }
                     }
                 if (shift.cashTipsCents > 0L) {
-                    KeyValueRow("Cash tips", Money.format(shift.cashTipsCents))
+                    KeyValueRow(
+                        stringResource(R.string.ui_dialogs_cash_tips),
+                        Money.format(shift.cashTipsCents),
+                    )
                 }
                 // A cash ride is shown where its earnings are, with the two other figures beside
                 // it: how much was handed over, what Uber took out of the balance, and the tip that
                 // the cut never touches.
                 shift.cashRides.forEach { ride ->
                     KeyValueRow(
-                        buildString {
-                            append("Cash ride · ${Money.format(ride.cashCents)} in the hand")
+                        listOfNotNull(
+                            String.format(
+                                locale,
+                                cashRideHand,
+                                Money.format(ride.cashCents),
+                            ),
                             if (ride.cashOnly) {
-                                append(" · Uber's cut on the payout")
+                                uberCutPayout
+                            } else if (ride.tipCents > 0L) {
+                                String.format(
+                                    locale,
+                                    tipDashAmount,
+                                    Money.format(ride.tipCents),
+                                )
                             } else {
-                                if (ride.tipCents > 0L) append(" · tip ${Money.format(ride.tipCents)}")
-                                append(" · Uber took ${Money.format(ride.feeCents)}")
-                            }
-                        },
+                                null
+                            },
+                            if (ride.cashOnly) {
+                                null
+                            } else {
+                                String.format(locale, uberTook, Money.format(ride.feeCents))
+                            },
+                        ).joinToString(" · "),
                         Money.format(ride.earnedCents),
                     )
                 }
                 if (shift.adjustmentCents != 0L) {
                     KeyValueRow(
-                        if (shift.adjustmentNote.isBlank()) "Adjustment"
-                        else "Adjustment · ${shift.adjustmentNote}",
+                        if (shift.adjustmentNote.isBlank()) {
+                            stringResource(R.string.ui_dialogs_adjustment_label)
+                        } else {
+                            stringResource(R.string.ui_dialogs_adjustment_with_note, shift.adjustmentNote)
+                        },
                         Money.signed(shift.adjustmentCents),
                     )
                 }
                 Spacer(Modifier.height(6.dp))
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
                 Spacer(Modifier.height(6.dp))
-                KeyValueRow("Earned", Money.format(shift.earningsCents))
+                KeyValueRow(
+                    stringResource(R.string.ui_dialogs_earned),
+                    Money.format(shift.earningsCents),
+                )
                 if (shift.gasCents > 0L) {
-                    KeyValueRow("Gas · ${shift.gasAccount.label}", "−${Money.format(shift.gasCents)}")
+                    KeyValueRow(
+                        stringResource(R.string.ui_dialogs_gas_account, shift.gasAccount.label),
+                        "−${Money.format(shift.gasCents)}",
+                    )
                 }
                 if (shift.foodCents > 0L) {
                     shift.foodCharges.forEach { (account, cents) ->
-                        KeyValueRow("Food · ${account.label}", "−${Money.format(cents)}")
+                        KeyValueRow(
+                            stringResource(R.string.ui_dialogs_food_account, account.label),
+                            "−${Money.format(cents)}",
+                        )
                     }
                 }
                 shift.otherDetail.forEach { cost ->
                     KeyValueRow(
-                        "${cost.label} · ${(cost.account ?: shift.otherAccount).label}",
+                        stringResource(
+                            R.string.ui_dialogs_label_account,
+                            cost.label,
+                            (cost.account ?: shift.otherAccount).label,
+                        ),
                         "−${Money.format(cost.cents)}",
                     )
                 }
                 KeyValueRow(
-                    "Left after costs",
+                    stringResource(R.string.ui_dialogs_left_after_costs),
                     Money.format(left),
                     if (left < 0L) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                 )
                 if (wear > 0L && shift.milesTenths > 0) {
                     KeyValueRow(
-                        "Car wear · ${Coach.tenthsToMiles(shift.milesTenths)} mi",
+                        stringResource(
+                            R.string.ui_dialogs_car_wear,
+                            Coach.tenthsToMiles(shift.milesTenths),
+                        ),
                         "−${Money.format(wear)}",
                     )
                     KeyValueRow(
-                        "After the car",
+                        stringResource(R.string.ui_dialogs_after_car),
                         Money.format(left - wear),
                         if (left - wear < 0L) MaterialTheme.colorScheme.error
                         else MaterialTheme.colorScheme.primary,
@@ -2770,28 +3050,59 @@ fun NightReceiptDialog(
                 }
                 if (shift.minutes > 0) {
                     Spacer(Modifier.height(6.dp))
-                    KeyValueRow("On the clock", ShiftClock.short(shift.minutes.toLong()))
-                    shift.windowLabel?.let { KeyValueRow("Window", it) }
-                    KeyValueRow("Paid per hour", "${Money.format(shift.perHourCents)}/hr")
+                    KeyValueRow(
+                        stringResource(R.string.ui_dialogs_on_the_clock),
+                        ShiftClock.short(shift.minutes.toLong()),
+                    )
+                    shift.windowLabel?.let {
+                        KeyValueRow(stringResource(R.string.ui_dialogs_window), it)
+                    }
+                    KeyValueRow(
+                        stringResource(R.string.ui_dialogs_paid_per_hour),
+                        stringResource(
+                            R.string.ui_dialogs_per_hour_value,
+                            Money.format(shift.perHourCents),
+                        ),
+                    )
                 }
                 if (shift.fares.isNotEmpty()) {
                     Spacer(Modifier.height(6.dp))
-                    Text("Fares", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        stringResource(R.string.ui_dialogs_fares),
+                        style = MaterialTheme.typography.labelLarge,
+                    )
                     shift.fares.sortedBy { it.atMinute }.forEach { fare ->
+                        val timeLabel = fare.time?.let { Dates.clockLabel(it) }
+                            ?: stringResource(R.string.ui_dialogs_no_time)
+                        val tipKind = if (fare.tipInCash) {
+                            stringResource(R.string.ui_dialogs_cash_tip)
+                        } else {
+                            stringResource(R.string.ui_dialogs_tip_word)
+                        }
+                        val label = if (fare.tipCents > 0L) {
+                            "$timeLabel · ${fare.platform.label} (" +
+                                stringResource(
+                                    R.string.ui_dialogs_fare_tip_incl,
+                                    Money.format(fare.tipCents),
+                                    tipKind,
+                                ) + ")"
+                        } else {
+                            "$timeLabel · ${fare.platform.label}"
+                        }
                         KeyValueRow(
-                            label = (fare.time?.let { Dates.clockLabel(it) } ?: "No time") +
-                                " · ${fare.platform.label}" +
-                                (if (fare.tipCents > 0L) {
-                                    " (incl. ${Money.format(fare.tipCents)} ${if (fare.tipInCash) "cash tip" else "tip"})"
-                                } else {
-                                    ""
-                                }),
+                            label = label,
                             value = Money.format(fare.totalCents),
                         )
                     }
                 }
                 if (shift.milesTenths > 0) {
-                    KeyValueRow("Miles driven", "${Coach.tenthsToMiles(shift.milesTenths)} mi")
+                    KeyValueRow(
+                        stringResource(R.string.ui_closeoutdialog_miles_driven),
+                        stringResource(
+                            R.string.ui_dialogs_miles_value,
+                            Coach.tenthsToMiles(shift.milesTenths),
+                        ),
+                    )
                 }
                 if (shift.note.isNotBlank()) {
                     Spacer(Modifier.height(6.dp))
@@ -2807,7 +3118,7 @@ fun NightReceiptDialog(
         dismissButton = {
             Row {
                 TextButton(onClick = onDelete) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.ui_dialogs_delete), color = MaterialTheme.colorScheme.error)
                 }
                 TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_dialogs_close)) }
             }
@@ -2902,9 +3213,12 @@ fun VehicleDialog(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Electric car", style = MaterialTheme.typography.bodyLarge)
                         Text(
-                            "Price a mile from the charger instead of the pump.",
+                            stringResource(R.string.ui_dialogs_electric_car),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        Text(
+                            stringResource(R.string.ui_dialogs_electric_car_note),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -2915,7 +3229,7 @@ fun VehicleDialog(
                 if (electric) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         DraftMoneyField(
-                            label = "Per kWh",
+                            label = stringResource(R.string.ui_dialogs_per_kwh),
                             value = rateText,
                             onValueChange = { rateText = it },
                             modifier = Modifier.weight(1f),
@@ -2932,10 +3246,12 @@ fun VehicleDialog(
                     }
                     Text(
                         text = if (perMile > 0L) {
-                            "That is ${Money.format(perMile)} a mile of energy. Fuel money is still " +
-                                "logged from the pump or the charger on the Money tab."
+                            stringResource(
+                                R.string.ui_dialogs_energy_per_mile,
+                                Money.format(perMile),
+                            )
                         } else {
-                            "Enter the rate and the car's efficiency to price a mile."
+                            stringResource(R.string.ui_dialogs_energy_per_mile_hint)
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = if (perMile > 0L) {
@@ -2947,10 +3263,13 @@ fun VehicleDialog(
                 }
                 Spacer(Modifier.height(2.dp))
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
-                Text("Beyond fuel", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    stringResource(R.string.ui_dialogs_beyond_fuel),
+                    style = MaterialTheme.typography.titleSmall,
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     DraftMoneyField(
-                        label = "Upkeep a year",
+                        label = stringResource(R.string.ui_dialogs_upkeep_year),
                         value = yearlyCostText,
                         onValueChange = { yearlyCostText = it },
                         modifier = Modifier.weight(1f),
@@ -2968,11 +3287,9 @@ fun VehicleDialog(
                 }
                 Text(
                     text = if (wear > 0L) {
-                        "That is ${Money.format(wear)} a mile of wear — maintenance, tyres, insurance, " +
-                            "washes. It is added to fuel, so a night is priced for the whole car."
+                        stringResource(R.string.ui_dialogs_wear_per_mile, Money.format(wear))
                     } else {
-                        "Optional. A year of maintenance, tyres and insurance over the miles it covers " +
-                            "prices a mile of wear on top of fuel."
+                        stringResource(R.string.ui_dialogs_wear_per_mile_hint)
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = if (wear > 0L) {
@@ -2983,7 +3300,10 @@ fun VehicleDialog(
                 )
                 Spacer(Modifier.height(2.dp))
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
-                Text("Rental miles", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    stringResource(R.string.ui_dialogs_rental_miles),
+                    style = MaterialTheme.typography.titleSmall,
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     BudgetField(
                         value = allowanceText,
@@ -2996,15 +3316,14 @@ fun VehicleDialog(
                         modifier = Modifier.weight(1f),
                     )
                     DraftMoneyField(
-                        label = "Per extra mile",
+                        label = stringResource(R.string.ui_dialogs_per_extra_mile),
                         value = overageText,
                         onValueChange = { overageText = it },
                         modifier = Modifier.weight(1f),
                     )
                 }
                 Text(
-                    "Leave the allowance blank when the car is not a rental. It is measured over the " +
-                        "same pay week the rest of the app uses.",
+                    stringResource(R.string.ui_dialogs_rental_note),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -3061,16 +3380,19 @@ fun GoalDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (initial == null) "New goal" else "Edit goal") },
+        title = {
+            Text(
+                if (initial == null) stringResource(R.string.ui_dialogs_new_goal)
+                else stringResource(R.string.ui_dialogs_edit_goal),
+            )
+        },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    "Something you are building toward. Progress is what the nights since you started " +
-                        "kept after gas, food and the night's own costs — nothing is reserved from " +
-                        "your balances.",
+                    stringResource(R.string.ui_dialogs_goal_intro),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -3083,25 +3405,27 @@ fun GoalDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 DraftMoneyField(
-                    label = "Amount",
+                                            label = stringResource(R.string.ui_payoutimportdialog_amount),
                     value = amountText,
                     onValueChange = { amountText = it },
                 )
                 DatePickerRow(
-                    label = "Reach it by",
+                    label = stringResource(R.string.ui_dialogs_reach_it_by),
                     date = date,
                     onDateSelected = { date = it },
-                    supporting = "Optional. The date turns progress into nights left rather than a feeling.",
+                    supporting = stringResource(R.string.ui_dialogs_reach_it_by_note),
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Count it in the nightly number", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            stringResource(R.string.ui_dialogs_count_in_nightly),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
                         Text(
                             if (date == null) {
-                                "Give it a date and the rest is spread over the nights before it."
+                                stringResource(R.string.ui_dialogs_count_in_nightly_no_date)
                             } else {
-                                "Adds the rest of this goal to tonight's target, like a bill that " +
-                                    "can never be late."
+                                stringResource(R.string.ui_dialogs_count_in_nightly_note)
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,

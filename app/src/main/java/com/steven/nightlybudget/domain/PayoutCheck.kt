@@ -15,6 +15,9 @@ data class PlatformPayoutReading(
     val payouts: Int,
     val withheldCents: Long = 0L,
     val withheldCount: Int = 0,
+    /** The four-week window read for this app, which follows the app's own payout day. */
+    val start: LocalDate? = null,
+    val end: LocalDate? = null,
 ) {
     /** Positive when the app's own record owes more than the bank and backup debt have seen. */
     val varianceCents: Long get() = earnedCents - paidCents - withheldCents
@@ -60,9 +63,16 @@ object PayoutCheck {
         // cash and the bank are where the money ends up.
         val platforms = state.gigAccounts()
         val span = weeks.coerceIn(1, 26)
-        val currentStart = Dates.payWeekStart(today, state.settings.payoutDay)
-        val start = currentStart.minusWeeks(span - 1L)
-        val end = currentStart.plusDays(6)
+        // Each app's window ends on its own payout week, falling back to the shared pay-week day.
+        // The budget week itself is not changed by an app's payout day.
+        val windows = platforms.associateWith { platform ->
+            val currentStart = Dates.payWeekStart(today, state.settings.payoutDayFor(platform))
+            currentStart.minusWeeks(span - 1L) to currentStart.plusDays(6)
+        }
+        val start = windows.values.minOfOrNull { it.first }
+            ?: Dates.payWeekStart(today, state.settings.payoutDay).minusWeeks(span - 1L)
+        val end = windows.values.maxOfOrNull { it.second }
+            ?: Dates.payWeekStart(today, state.settings.payoutDay).plusDays(6)
         val inWindow = state.payouts.filter { payout ->
             val day = payout.day ?: return@filter false
             !day.isBefore(start) && !day.isAfter(end)
@@ -72,12 +82,19 @@ object PayoutCheck {
             !day.isBefore(start) && !day.isAfter(end)
         }
         val rows = platforms.map { platform ->
+            val (rowStart, rowEnd) = windows.getValue(platform)
             val shifts = state.shifts.filter { shift ->
                 val day = Dates.parse(shift.date) ?: return@filter false
-                !day.isBefore(start) && !day.isAfter(end) && ownCents(shift, platform) > 0L
+                !day.isBefore(rowStart) && !day.isAfter(rowEnd) && ownCents(shift, platform) > 0L
             }
-            val payouts = inWindow.filter { it.platform == platform }
-            val withheld = withheldInWindow.filter { it.platform == platform }
+            val payouts = inWindow.filter {
+                it.platform == platform &&
+                    it.day?.let { day -> !day.isBefore(rowStart) && !day.isAfter(rowEnd) } == true
+            }
+            val withheld = withheldInWindow.filter {
+                it.platform == platform &&
+                    it.day?.let { day -> !day.isBefore(rowStart) && !day.isAfter(rowEnd) } == true
+            }
             PlatformPayoutReading(
                 platform = platform,
                 earnedCents = shifts.sumOf { ownCents(it, platform) },
@@ -86,6 +103,8 @@ object PayoutCheck {
                 payouts = payouts.size,
                 withheldCents = withheld.sumOf { it.cents },
                 withheldCount = withheld.size,
+                start = rowStart,
+                end = rowEnd,
             )
         }
         return PayoutReading(

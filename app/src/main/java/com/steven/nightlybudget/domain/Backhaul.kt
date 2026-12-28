@@ -54,13 +54,22 @@ data class BackhaulReading(
     /** The one sentence the card leads with. */
     val headline: String
         get() = when {
-            !hasReading -> "No offer has a return leg recorded yet."
-            fallenBelow == 0 ->
-                "The way back cost ${Money.format(lostPerMileCents)} a mile, and still left every one of these above the floor."
-            fallenBelow == 1 ->
-                "One offer cleared the floor until the drive home was counted."
-            else ->
-                "$fallenBelow offers cleared the floor until the drive home was counted."
+            !hasReading -> DomainText.t(
+                "No offer has a return leg recorded yet.",
+                "Aún no hay ninguna oferta con regreso registrado.",
+            )
+            fallenBelow == 0 -> DomainText.t(
+                "The way back cost ${Money.format(lostPerMileCents)} a mile, and still left every one of these above the floor.",
+                "El regreso costó ${Money.format(lostPerMileCents)} por milla y aun así dejó todas estas por encima del umbral.",
+            )
+            fallenBelow == 1 -> DomainText.t(
+                "One offer cleared the floor until the drive home was counted.",
+                "Una oferta superaba el umbral hasta que se contó el regreso a casa.",
+            )
+            else -> DomainText.t(
+                "$fallenBelow offers cleared the floor until the drive home was counted.",
+                "$fallenBelow ofertas superaban el umbral hasta que se contó el regreso a casa.",
+            )
         }
 }
 

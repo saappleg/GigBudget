@@ -82,7 +82,7 @@ bash scripts/cloud/android-emulator-setup.sh
 | `.../data` | JSON store, backups, restore points |
 | `.../ui` | Compose screens, dialogs, theme |
 | `.../reminders` | notification shade card, widget, tile, alarms |
-| `app/src/test` | 546 unit tests over the engine, store and rendered screens |
+| `app/src/test` | 833 unit tests over the engine, store and rendered screens |
 | `CHANGELOG.md` | every release, its versionCode, and what changed |
 | `docs/` | the download page GitHub Pages serves, and the app icon and social preview it uses |
 

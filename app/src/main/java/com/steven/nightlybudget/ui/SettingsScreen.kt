@@ -83,6 +83,8 @@ import com.steven.nightlybudget.data.PlayBillingGateway
 import com.steven.nightlybudget.data.WidgetLog
 import com.steven.nightlybudget.domain.Account
 import com.steven.nightlybudget.domain.AppState
+import com.steven.nightlybudget.domain.AutoTransfer
+import com.steven.nightlybudget.domain.AutoTransfers
 import com.steven.nightlybudget.domain.Coach
 import com.steven.nightlybudget.domain.CsvExport
 import com.steven.nightlybudget.domain.Dates
@@ -98,6 +100,7 @@ import com.steven.nightlybudget.domain.TargetEngine
 import com.steven.nightlybudget.domain.ThemeMode
 import com.steven.nightlybudget.domain.Tier
 import com.steven.nightlybudget.reminders.Reminders
+import java.time.format.TextStyle
 import com.steven.nightlybudget.reminders.TonightTileService
 import com.steven.nightlybudget.widget.WidgetUpdater
 import org.json.JSONObject
@@ -107,7 +110,6 @@ import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.DayOfWeek
-import java.time.format.TextStyle
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -115,7 +117,7 @@ import kotlinx.coroutines.withContext
 import androidx.compose.ui.res.stringResource
 import com.steven.nightlybudget.R
 
-private enum class NotificationSetting { REMINDER, PACE, LIVE, NUDGE }
+private enum class NotificationSetting { REMINDER, PACE, LIVE, NUDGE, PAYOUT, TAX }
 
 /**
  * Everything that used to stretch Plan, Money and the walkthrough into long pages: shift timing,
@@ -133,11 +135,21 @@ fun SettingsScreen(
     chromePadding: PaddingValues = PaddingValues(),
     /** Reports an account change with an Undo action instead of a plain message. */
     onUndo: (String, () -> Unit) -> Unit = { text, _ -> onMessage(text) },
+    /** Bumped by the app when a locked option asks to open Plan & options. */
+    optionsRequest: Int = 0,
 ) {
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0] ?: Locale.ROOT
     val clipboard = LocalClipboard.current
     val clipboardScope = rememberCoroutineScope()
+    val notificationsOffMessage = stringResource(R.string.ui_settingsscreen_notifications_off_message)
+    val csvSavedMessage = stringResource(R.string.ui_settingsscreen_csv_saved)
+    val csvSaveFailedMessage = stringResource(R.string.ui_settingsscreen_could_not_save_csv)
+    val backupSavedMessage = stringResource(R.string.ui_settingsscreen_backup_saved)
+    val backupSaveFailedMessage = stringResource(R.string.ui_settingsscreen_could_not_save_backup)
+    val fileReadFailedMessage = stringResource(R.string.ui_settingsscreen_file_could_not_be_read)
+    val notBackupMessage = stringResource(R.string.ui_settingsscreen_file_not_gig_budget_backup)
+    val sealedBackupSavedMessage = stringResource(R.string.ui_settingsscreen_sealed_backup_saved)
     var showWalkthrough by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     var refresh by remember { mutableStateOf(0) }
@@ -222,6 +234,11 @@ fun SettingsScreen(
         }
     }
 
+    // A locked option elsewhere in the app sends the driver straight to the plans.
+    LaunchedEffect(optionsRequest) {
+        if (optionsRequest > 0) jumpToSection("options")
+    }
+
     // Turning an alert on is the moment the driver expects it to work. The permission used to be
     // asked for only at launch, and only if a setting was already on — so switching the reminder on
     // later armed the alarm and then posted nothing at all, because Android drops a notification
@@ -251,12 +268,12 @@ fun SettingsScreen(
                 NotificationSetting.PACE -> actions.setPaceAlertEnabled(true)
                 NotificationSetting.LIVE -> actions.setLiveNotificationEnabled(true)
                 NotificationSetting.NUDGE -> actions.setLogNudgeEnabled(true)
+                NotificationSetting.PAYOUT -> actions.setPayoutReminderEnabled(true)
+                NotificationSetting.TAX -> actions.setTaxReminderEnabled(true)
                 null -> Unit
             }
         } else if (setting != null) {
-            onMessage(
-                "Notifications are off for Gig Budget. Allow them in Android settings to turn this on.",
-            )
+            onMessage(notificationsOffMessage)
         }
     }
     val notificationSettings = rememberLauncherForActivityResult(
@@ -272,6 +289,8 @@ fun SettingsScreen(
                 NotificationSetting.PACE -> actions.setPaceAlertEnabled(true)
                 NotificationSetting.LIVE -> actions.setLiveNotificationEnabled(true)
                 NotificationSetting.NUDGE -> actions.setLogNudgeEnabled(true)
+                NotificationSetting.PAYOUT -> actions.setPayoutReminderEnabled(true)
+                NotificationSetting.TAX -> actions.setTaxReminderEnabled(true)
             }
         } else {
             settingAfterPermission = setting
@@ -279,11 +298,15 @@ fun SettingsScreen(
         }
     }
 
+    val shiftEndInvalidLengthMessage = stringResource(
+        R.string.ui_settingsscreen_shift_end_invalid_length,
+    )
+    val shiftEndSavedTemplate = stringResource(R.string.ui_settingsscreen_shift_end_saved)
     fun requestShiftEndChange(minuteOfDay: Int) {
         val minute = minuteOfDay.coerceIn(0, 1_439)
         val length = (minute - state.settings.startMinuteOfDay + 1_440) % 1_440
         if (length !in 60..720) {
-            shiftWindowError = "That end creates a shift shorter than 1 hour or longer than 12 hours. The saved time was left unchanged."
+            shiftWindowError = shiftEndInvalidLengthMessage
             return
         }
         shiftWindowError = null
@@ -292,7 +315,13 @@ fun SettingsScreen(
             confirmingShiftEndChange = true
         } else {
             actions.setShiftEndTime(minute)
-            onMessage("Shift end saved · ${Dates.clockLabel(java.time.LocalTime.of(minute / 60, minute % 60))}")
+            onMessage(
+                String.format(
+                    Locale.getDefault(),
+                    shiftEndSavedTemplate,
+                    Dates.clockLabel(java.time.LocalTime.of(minute / 60, minute % 60)),
+                ),
+            )
         }
     }
 
@@ -321,7 +350,7 @@ fun SettingsScreen(
                 it.write(CsvExport.all(state).toByteArray())
             } ?: error("no stream")
         }.isSuccess
-        onMessage(if (ok) "CSV saved" else "Could not save that CSV")
+        onMessage(if (ok) csvSavedMessage else csvSaveFailedMessage)
     }
     val backupLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json"),
@@ -332,7 +361,7 @@ fun SettingsScreen(
                 it.write(BudgetStore.encode(state).toString().toByteArray())
             } ?: error("no stream")
         }.isSuccess
-        onMessage(if (ok) "Backup saved" else "Could not save that backup")
+        onMessage(if (ok) backupSavedMessage else backupSaveFailedMessage)
     }
     val restoreLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
@@ -342,7 +371,7 @@ fun SettingsScreen(
             context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
         }.getOrNull()
         if (text == null) {
-            onMessage("That file could not be read")
+            onMessage(fileReadFailedMessage)
             return@rememberLauncherForActivityResult
         }
         // A sealed export is still a JSON file, so Restore opens it and asks for the passphrase.
@@ -353,7 +382,7 @@ fun SettingsScreen(
         }
         val restored = runCatching { BudgetStore.decodeBackup(JSONObject(text)) }.getOrNull()
         if (restored == null) {
-            onMessage("That file is not a Gig Budget backup")
+            onMessage(notBackupMessage)
             return@rememberLauncherForActivityResult
         }
         importDiff = BackupDiff.between(state, restored)
@@ -369,7 +398,7 @@ fun SettingsScreen(
             context.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) }
                 ?: error("no stream")
         }.isSuccess
-        onMessage(if (ok) "Sealed backup saved" else "Could not save that backup")
+        onMessage(if (ok) sealedBackupSavedMessage else backupSaveFailedMessage)
     }
 
     LazyColumn(
@@ -410,11 +439,18 @@ fun SettingsScreen(
         }
         if (searchQuery.isNotBlank()) {
             item(key = "settings-search-results") {
+                val noSettingMatchesTemplate = stringResource(
+                    R.string.ui_settingsscreen_no_setting_matches,
+                )
                 PanelCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
                         if (searchResults.isEmpty()) {
                             Text(
-                                "No setting matches \"${searchQuery.trim()}\".",
+                                String.format(
+                                    locale,
+                                    noSettingMatchesTemplate,
+                                    searchQuery.trim(),
+                                ),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -448,11 +484,18 @@ fun SettingsScreen(
 
         item(key = "shift-header") {
             CollapsibleHeader(
-                title = "Shift schedule",
+                title = stringResource(R.string.ui_settingsscreen_shift_schedule_title),
                 summary = if (state.settings.nightCutoffFollowsShiftEnd) {
-                    "Cutoff follows each night's shift end · default ${state.settings.shiftWindowLabel}"
+                    stringResource(
+                        R.string.ui_settingsscreen_cutoff_follows_shift_end_summary,
+                        state.settings.shiftWindowLabel,
+                    )
                 } else {
-                    "Budget night ends ${Dates.clockLabel(state.settings.cutoffTime)} · default ${state.settings.shiftWindowLabel}"
+                    stringResource(
+                        R.string.ui_settingsscreen_budget_night_ends_summary,
+                        Dates.clockLabel(state.settings.cutoffTime),
+                        state.settings.shiftWindowLabel,
+                    )
                 },
                 open = openSection == "shift",
                 onToggle = { openSection = if (openSection == "shift") null else "shift" },
@@ -463,10 +506,12 @@ fun SettingsScreen(
         item(key = "shift") {
             PanelCard(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text("Default shift window", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "The shift stops automatically at Ends. Day cut-off decides which budget night " +
-                            "receives earnings and bills. They can match or use separate times.",
+                        stringResource(R.string.ui_settingsscreen_default_shift_window),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        stringResource(R.string.ui_settingsscreen_shift_window_help),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -477,7 +522,10 @@ fun SettingsScreen(
                             modifier = Modifier.weight(1f),
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("Starts", style = MaterialTheme.typography.labelSmall)
+                                Text(
+                                    stringResource(R.string.ui_settingsscreen_starts),
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
                                 Text(Dates.clockLabel(state.settings.shiftStartTime))
                             }
                         }
@@ -486,26 +534,38 @@ fun SettingsScreen(
                             modifier = Modifier.weight(1f),
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("Ends", style = MaterialTheme.typography.labelSmall)
+                                Text(
+                                    stringResource(R.string.ui_settingsscreen_ends),
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
                                 Text(Dates.clockLabel(state.settings.shiftEndTime))
                             }
                         }
                     }
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "${state.settings.shiftWindowLabel} · " +
-                            "${Coach.shiftHoursLabel(state.settings.shiftWindowMinutes)} hours",
+                        stringResource(
+                            R.string.ui_settingsscreen_shift_window_summary,
+                            state.settings.shiftWindowLabel,
+                            Coach.shiftHoursLabel(state.settings.shiftWindowMinutes),
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary,
                     )
                     Spacer(Modifier.height(12.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("Day cut-off", style = MaterialTheme.typography.labelMedium)
                             Text(
-                                "Next budget night starts " + settingsDateTime(
-                                    ShiftSchedule.nextBudgetBoundaryAfterMillis(settings = state.settings),
-                                ) + ".",
+                                stringResource(R.string.ui_settingsscreen_day_cutoff),
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                            Text(
+                                stringResource(
+                                    R.string.ui_settingsscreen_next_budget_night_starts,
+                                    settingsDateTime(
+                                        ShiftSchedule.nextBudgetBoundaryAfterMillis(settings = state.settings),
+                                    ),
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -516,29 +576,32 @@ fun SettingsScreen(
                         ) { Text(Dates.clockLabel(state.settings.cutoffTime)) }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Use shift end as day cut-off", modifier = Modifier.weight(1f))
+                        Text(
+                            stringResource(R.string.ui_settingsscreen_use_shift_end_as_cutoff),
+                            modifier = Modifier.weight(1f),
+                        )
                         Switch(
                             checked = state.settings.nightCutoffFollowsShiftEnd,
                             onCheckedChange = actions::setCutoffFollowsShiftEnd,
                         )
                     }
                     Text(
-                        "The cutoff assigns this night’s earnings. It does not stop the timer unless it matches Ends.",
+                        stringResource(R.string.ui_settingsscreen_cutoff_assigns_note),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(12.dp))
                     FormSection(
-                        title = "Per-night hours",
+                        title = stringResource(R.string.ui_settingsscreen_per_night_hours),
                         summary = if (shiftWindowError != null) {
-                            "Shift time needs to be 1–12 hours"
+                            stringResource(R.string.ui_settingsscreen_shift_time_range_summary)
                         } else {
-                            "Different start and end times for each weekday"
+                            stringResource(R.string.ui_settingsscreen_per_night_hours_summary)
                         },
                         initiallyExpanded = false,
                     ) {
                         Text(
-                            "Times repeat each week. Each day can have its own start and end; an earlier end is the next morning. Days without an override use the default above.",
+                            stringResource(R.string.ui_settingsscreen_per_night_hours_help),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -569,7 +632,10 @@ fun SettingsScreen(
                                     },
                                     modifier = Modifier.weight(1.35f),
                                 ) { Text(Dates.clockLabel(LocalTime.of(window.startMinuteOfDay / 60, window.startMinuteOfDay % 60))) }
-                                Text("to", style = MaterialTheme.typography.bodySmall)
+                                Text(
+                                    stringResource(R.string.ui_settingsscreen_to),
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
                                 OutlinedButton(
                                     onClick = {
                                         pendingShiftEndMinute = null
@@ -585,8 +651,14 @@ fun SettingsScreen(
                         state.activeShiftStartedAt != null && it > 0L
                     } ?: ShiftSchedule.nextEndAtMillis(System.currentTimeMillis(), state.settings)
                     Text(
-                        (if (state.activeShiftStartedAt != null) "This shift ends " else "Next shift ends ") +
+                        stringResource(
+                            if (state.activeShiftStartedAt != null) {
+                                R.string.ui_settingsscreen_shift_ends_now
+                            } else {
+                                R.string.ui_settingsscreen_next_shift_ends
+                            },
                             settingsDateTime(shownEndAt),
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -594,7 +666,10 @@ fun SettingsScreen(
                     val windowMinutes = state.settings.shiftMinutesFor(upcomingNight)
                     if (windowMinutes !in 60..720) {
                         Text(
-                            "Choose shift times for ${upcomingNight.dayOfWeek.getDisplayName(TextStyle.FULL, locale)} between 1 and 12 hours apart before starting a shift.",
+                            stringResource(
+                                R.string.ui_settingsscreen_choose_shift_times_for_day,
+                                upcomingNight.dayOfWeek.getDisplayName(TextStyle.FULL, locale),
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                         )
@@ -605,8 +680,11 @@ fun SettingsScreen(
                     val exactAlarmsAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
                         context.getSystemService(android.app.AlarmManager::class.java)?.canScheduleExactAlarms() == true
                     if (!exactAlarmsAllowed) {
+                        val openAlarmSettingsMessage = stringResource(
+                            R.string.ui_settingsscreen_open_alarm_settings_message,
+                        )
                         Text(
-                            "Android may delay automatic stopping while this app is closed until exact alarms are allowed.",
+                            stringResource(R.string.ui_settingsscreen_exact_alarm_delay_note),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -616,16 +694,16 @@ fun SettingsScreen(
                                     Intent(AndroidSettings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
                                         .setData(android.net.Uri.parse("package:${context.packageName}")),
                                 )
-                            }.onFailure { onMessage("Open Android settings and allow alarms and reminders for Gig Budget.") }
+                            }.onFailure { onMessage(openAlarmSettingsMessage) }
                         }) { Text(stringResource(R.string.ui_settingsscreen_allow_exact_alarms)) }
                     }
                     FormSection(
-                        title = "Quick shift length",
-                        summary = "Adjusts the default shift end",
+                        title = stringResource(R.string.ui_settingsscreen_quick_shift_length),
+                        summary = stringResource(R.string.ui_settingsscreen_quick_shift_length_summary),
                         initiallyExpanded = false,
                     ) {
                         Text(
-                            "Choosing a length changes Ends. The new time is confirmed before it is saved.",
+                            stringResource(R.string.ui_settingsscreen_quick_shift_length_help),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -636,7 +714,14 @@ fun SettingsScreen(
                                 FilterChip(
                                     selected = state.settings.shiftMinutes == minutes,
                                     onClick = { requestShiftEndChange(suggestedEnd) },
-                                    label = { Text("${Coach.shiftHoursLabel(minutes)} hr") },
+                                    label = {
+                                        Text(
+                                            stringResource(
+                                                R.string.ui_settingsscreen_hours_short,
+                                                Coach.shiftHoursLabel(minutes),
+                                            ),
+                                        )
+                                    },
                                 )
                             }
                         }
@@ -650,11 +735,14 @@ fun SettingsScreen(
 
         item(key = "floor-header") {
             CollapsibleHeader(
-                title = "Hourly earning floor",
+                title = stringResource(R.string.ui_settingsscreen_hourly_earning_floor),
                 summary = if (state.settings.nightFloorCents > 0L) {
-                    "${Money.format(state.settings.nightFloorCents)} per hour"
+                    stringResource(
+                        R.string.ui_settingsscreen_per_hour,
+                        Money.format(state.settings.nightFloorCents),
+                    )
                 } else {
-                    "No hourly floor set"
+                    stringResource(R.string.ui_settingsscreen_no_hourly_floor)
                 },
                 open = openSection == "floor",
                 onToggle = { openSection = if (openSection == "floor") null else "floor" },
@@ -667,27 +755,28 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text("What an hour is worth", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "The nightly number comes from your bills, so a week with small bills can " +
-                            "read as covered at any rate at all. Your own floor grades the night " +
-                            "itself: the close-out and the night list say when an hour paid less than " +
-                            "this, whatever the rent happened to be.",
+                        stringResource(R.string.ui_settingsscreen_what_an_hour_is_worth),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        stringResource(R.string.ui_settingsscreen_floor_help),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     EditableMoneyField(
-                        label = "Your floor per hour",
+                        label = stringResource(R.string.ui_settingsscreen_your_floor_per_hour),
                         cents = state.settings.nightFloorCents,
                         onCommit = { actions.setNightFloor(it) },
                     )
                     Text(
-                        if (state.settings.nightFloorCents > 0L) {
-                            "A thin night is named on the close-out and marked in the night list. " +
-                                "Zero turns the grade off."
-                        } else {
-                            "No floor set, so nights are read only against their bills."
-                        },
+                        stringResource(
+                            if (state.settings.nightFloorCents > 0L) {
+                                R.string.ui_settingsscreen_floor_on_note
+                            } else {
+                                R.string.ui_settingsscreen_floor_off_note
+                            },
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -698,16 +787,24 @@ fun SettingsScreen(
         }
 
         item(key = "alerts-header") {
+            val payoutDayAlert = stringResource(R.string.ui_settingsscreen_payout_day)
+            val taxDeadlineAlert = stringResource(R.string.ui_settingsscreen_tax_deadline)
+            val shiftReminderAlert = stringResource(R.string.ui_settingsscreen_shift_reminder)
+            val paceWarningAlert = stringResource(R.string.ui_settingsscreen_pace_warning)
+            val liveNumberAlert = stringResource(R.string.ui_settingsscreen_live_number)
+            val allAlertsOff = stringResource(R.string.ui_settingsscreen_all_alerts_off)
             CollapsibleHeader(
-                title = "Alerts & live display",
+                title = stringResource(R.string.ui_settingsscreen_alerts_live_title),
                 summary = if (!notificationsAllowed) {
-                    "Android notifications are blocked"
+                    stringResource(R.string.ui_settingsscreen_notifications_blocked)
                 } else {
                     listOfNotNull(
-                        "Shift reminder".takeIf { state.settings.remindersEnabled },
-                        "Pace warning".takeIf { state.settings.paceAlertEnabled },
-                        "Live number".takeIf { state.settings.liveNotificationEnabled },
-                    ).ifEmpty { listOf("All alerts off") }.joinToString(" · ")
+                        shiftReminderAlert.takeIf { state.settings.remindersEnabled },
+                        paceWarningAlert.takeIf { state.settings.paceAlertEnabled },
+                        liveNumberAlert.takeIf { state.settings.liveNotificationEnabled },
+                        payoutDayAlert.takeIf { state.settings.payoutReminderEnabled },
+                        taxDeadlineAlert.takeIf { state.settings.taxReminderEnabled },
+                    ).ifEmpty { listOf(allAlertsOff) }.joinToString(" · ")
                 },
                 open = openSection == "alerts",
                 onToggle = { openSection = if (openSection == "alerts") null else "alerts" },
@@ -718,10 +815,12 @@ fun SettingsScreen(
             item(key = "notification-permission") {
                 PanelCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                        Text("Android notifications are off", style = MaterialTheme.typography.titleSmall)
                         Text(
-                            "Reminders and live updates cannot appear until notifications are " +
-                                "allowed for Gig Budget.",
+                            stringResource(R.string.ui_settingsscreen_notifications_off_title),
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Text(
+                            stringResource(R.string.ui_settingsscreen_notifications_off_help),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -737,16 +836,16 @@ fun SettingsScreen(
         }
 
         item(key = "reminder") {
+            val shiftReminderLabel = stringResource(R.string.ui_settingsscreen_shift_reminder)
             PanelCard(Modifier.fillMaxWidth()) {
                 Row(
                     Modifier.fillMaxWidth().padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("Shift reminder", style = MaterialTheme.typography.titleMedium)
+                        Text(shiftReminderLabel, style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "One hour before each scheduled shift, with that night's target and actions to " +
-                                "log earnings or skip the night.",
+                            stringResource(R.string.ui_settingsscreen_shift_reminder_help),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -754,7 +853,7 @@ fun SettingsScreen(
                     Spacer(Modifier.width(12.dp))
                     Switch(
                         checked = state.settings.remindersEnabled,
-                        modifier = Modifier.semantics { contentDescription = "Shift reminder" },
+                        modifier = Modifier.semantics { contentDescription = shiftReminderLabel },
                         onCheckedChange = { enabled ->
                             if (enabled) enableNotification(NotificationSetting.REMINDER)
                             else actions.setRemindersEnabled(false)
@@ -765,15 +864,16 @@ fun SettingsScreen(
         }
 
         item(key = "pace") {
+            val midShiftWarningLabel = stringResource(R.string.ui_settingsscreen_mid_shift_warning)
             PanelCard(Modifier.fillMaxWidth()) {
                 Row(
                     Modifier.fillMaxWidth().padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("Mid-shift warning", style = MaterialTheme.typography.titleMedium)
+                        Text(midShiftWarningLabel, style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "One notification, only when the night is behind pace.",
+                            stringResource(R.string.ui_settingsscreen_mid_shift_warning_help),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -781,7 +881,7 @@ fun SettingsScreen(
                     Spacer(Modifier.width(12.dp))
                     Switch(
                         checked = state.settings.paceAlertEnabled,
-                        modifier = Modifier.semantics { contentDescription = "Mid-shift warning" },
+                        modifier = Modifier.semantics { contentDescription = midShiftWarningLabel },
                         onCheckedChange = { enabled ->
                             if (enabled) enableNotification(NotificationSetting.PACE)
                             else actions.setPaceAlertEnabled(false)
@@ -806,15 +906,19 @@ fun SettingsScreen(
         }
 
         item(key = "live") {
+            val liveNumberTitle = stringResource(R.string.ui_settingsscreen_live_number_title)
+            val liveNumberNotification = stringResource(
+                R.string.ui_settingsscreen_live_number_notification,
+            )
             PanelCard(Modifier.fillMaxWidth()) {
                 Row(
                     Modifier.fillMaxWidth().padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("Tonight's number, always visible", style = MaterialTheme.typography.titleMedium)
+                        Text(liveNumberTitle, style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "A silent ongoing notification with what is left and the hourly rate it means. More reliable than the widget while you drive.",
+                            stringResource(R.string.ui_settingsscreen_live_number_help),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -822,7 +926,7 @@ fun SettingsScreen(
                     Spacer(Modifier.width(12.dp))
                     Switch(
                         checked = state.settings.liveNotificationEnabled,
-                        modifier = Modifier.semantics { contentDescription = "Tonight's number notification" },
+                        modifier = Modifier.semantics { contentDescription = liveNumberNotification },
                         onCheckedChange = { enabled ->
                             if (enabled) enableNotification(NotificationSetting.LIVE)
                             else actions.setLiveNotificationEnabled(false)
@@ -833,16 +937,16 @@ fun SettingsScreen(
         }
 
         item(key = "log-nudge") {
+            val logMissingNightLabel = stringResource(R.string.ui_settingsscreen_log_missing_night)
             PanelCard(Modifier.fillMaxWidth()) {
                 Row(
                     Modifier.fillMaxWidth().padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("Remind me to log a missing night", style = MaterialTheme.typography.titleMedium)
+                        Text(logMissingNightLabel, style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "One notification 30 minutes after a scheduled shift ends, only when no " +
-                                "shift is saved for that date.",
+                            stringResource(R.string.ui_settingsscreen_log_missing_night_help),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -851,7 +955,7 @@ fun SettingsScreen(
                     Switch(
                         checked = state.settings.logNudgeEnabled,
                         modifier = Modifier.semantics {
-                            contentDescription = "Remind me to log a missing night"
+                            contentDescription = logMissingNightLabel
                         },
                         onCheckedChange = { enabled ->
                             if (enabled) enableNotification(NotificationSetting.NUDGE)
@@ -862,14 +966,88 @@ fun SettingsScreen(
             }
         }
 
-        if (state.settings.remindersEnabled || state.settings.logNudgeEnabled) {
+        item(key = "payout-reminder") {
+            val reminderLabel = stringResource(R.string.ui_settingsscreen_payout_day_reminder)
+            PanelCard(Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(reminderLabel, style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            stringResource(R.string.ui_settingsscreen_payout_day_reminder_detail),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(
+                        checked = state.settings.payoutReminderEnabled,
+                        modifier = Modifier.semantics {
+                            contentDescription = reminderLabel
+                        },
+                        onCheckedChange = { enabled ->
+                            if (enabled) enableNotification(NotificationSetting.PAYOUT)
+                            else actions.setPayoutReminderEnabled(false)
+                        },
+                    )
+                }
+            }
+        }
+
+        item(key = "tax-reminder") {
+            val reminderLabel = stringResource(R.string.ui_settingsscreen_tax_deadline_reminder)
+            PanelCard(Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(reminderLabel, style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            if (state.settings.taxPercent > 0) {
+                                stringResource(R.string.ui_settingsscreen_tax_deadline_reminder_detail)
+                            } else {
+                                stringResource(
+                                    R.string.ui_settingsscreen_tax_deadline_reminder_needs_rate,
+                                )
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(
+                        checked = state.settings.taxReminderEnabled,
+                        enabled = state.settings.taxPercent > 0,
+                        modifier = Modifier.semantics {
+                            contentDescription = reminderLabel
+                        },
+                        onCheckedChange = { enabled ->
+                            if (enabled) enableNotification(NotificationSetting.TAX)
+                            else actions.setTaxReminderEnabled(false)
+                        },
+                    )
+                }
+            }
+        }
+
+        if (state.settings.remindersEnabled || state.settings.logNudgeEnabled ||
+            state.settings.payoutReminderEnabled || state.settings.taxReminderEnabled
+        ) {
             item(key = "battery-hint") {
+                val openBatterySettingsMessage = stringResource(
+                    R.string.ui_settingsscreen_open_battery_settings_message,
+                )
                 PanelCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                        Text("Battery optimisation may delay reminders", style = MaterialTheme.typography.titleSmall)
                         Text(
-                            "Some phones hold back alarms for apps they think are idle. Allow Gig " +
-                                "Budget to run without restrictions if a reminder arrives late.",
+                            stringResource(R.string.ui_settingsscreen_battery_optimisation_title),
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Text(
+                            stringResource(R.string.ui_settingsscreen_battery_optimisation_help),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -882,7 +1060,7 @@ fun SettingsScreen(
                                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                                     )
                                 }.onFailure {
-                                    onMessage("Open Android settings and allow Gig Budget to run in the background.")
+                                    onMessage(openBatterySettingsMessage)
                                 }
                             },
                             modifier = Modifier.heightIn(min = 48.dp),
@@ -895,11 +1073,11 @@ fun SettingsScreen(
 
         item(key = "look-header") {
             CollapsibleHeader(
-                title = "Appearance",
+                title = stringResource(R.string.ui_settingsscreen_appearance),
                 summary = when (state.settings.themeMode) {
-                    ThemeMode.SYSTEM -> "Follows the phone"
-                    ThemeMode.LIGHT -> "Always light"
-                    ThemeMode.DARK -> "Always dark"
+                    ThemeMode.SYSTEM -> stringResource(R.string.ui_settingsscreen_follows_phone)
+                    ThemeMode.LIGHT -> stringResource(R.string.ui_settingsscreen_always_light)
+                    ThemeMode.DARK -> stringResource(R.string.ui_settingsscreen_always_dark)
                 },
                 open = openSection == "look",
                 onToggle = { openSection = if (openSection == "look") null else "look" },
@@ -912,11 +1090,12 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth().padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Text("Light or dark", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "The app follows the phone unless you choose one here. A fixed choice " +
-                                "keeps the screen in the mode that suits the cab, whatever the " +
-                                "phone switches to at sunset.",
+                            stringResource(R.string.ui_settingsscreen_light_or_dark),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Text(
+                            stringResource(R.string.ui_settingsscreen_appearance_help),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -928,9 +1107,15 @@ fun SettingsScreen(
                                     label = {
                                         Text(
                                             when (mode) {
-                                                ThemeMode.SYSTEM -> "Phone"
-                                                ThemeMode.LIGHT -> "Light"
-                                                ThemeMode.DARK -> "Dark"
+                                                ThemeMode.SYSTEM -> stringResource(
+                                                    R.string.ui_settingsscreen_theme_phone,
+                                                )
+                                                ThemeMode.LIGHT -> stringResource(
+                                                    R.string.ui_settingsscreen_theme_light,
+                                                )
+                                                ThemeMode.DARK -> stringResource(
+                                                    R.string.ui_settingsscreen_theme_dark,
+                                                )
                                             },
                                         )
                                     },
@@ -943,13 +1128,19 @@ fun SettingsScreen(
         }
 
         item(key = "options-header") {
+            val freeOptionsSummary = stringResource(
+                R.string.ui_settingsscreen_free_options_to_unlock,
+                ProFeature.entries.size,
+            )
             CollapsibleHeader(
-                title = "Plan & options",
+                title = stringResource(R.string.ui_settingsscreen_plan_and_options),
                 summary = when {
-                    state.settings.tier == Tier.PRO -> "Pro · every option included"
+                    state.settings.tier == Tier.PRO -> stringResource(
+                        R.string.ui_settingsscreen_pro_every_option_included,
+                    )
                     state.settings.entitlements.trialEndsAtMillis > System.currentTimeMillis() ->
-                        "Pro trial"
-                    else -> "Free · ${ProFeature.entries.size} options to unlock"
+                        stringResource(R.string.ui_settingsscreen_pro_trial)
+                    else -> freeOptionsSummary
                 },
                 open = openSection == "options",
                 onToggle = { openSection = if (openSection == "options") null else "options" },
@@ -959,6 +1150,9 @@ fun SettingsScreen(
         // switch, which writes the same tier field the purchase path writes.
         if (openSection == "options") {
             item(key = "options") {
+                val buyProOnPhoneMessage = stringResource(
+                    R.string.ui_settingsscreen_open_phone_to_buy_pro,
+                )
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -969,7 +1163,7 @@ fun SettingsScreen(
                         onBuy = { plan: ProPlan ->
                             val activity = context.findActivity()
                             if (activity == null) {
-                                onMessage("Open Gig Budget on the phone to buy Pro.")
+                                onMessage(buyProOnPhoneMessage)
                             } else {
                                 billingGateway.buy(activity, plan)
                             }
@@ -978,16 +1172,16 @@ fun SettingsScreen(
                         onRetry = { billingGateway.start() },
                     )
                     if (BuildConfig.DEBUG) {
+                        val previewProLabel = stringResource(R.string.ui_settingsscreen_preview_pro)
                         PanelCard(Modifier.fillMaxWidth()) {
                             Row(
                                 Modifier.fillMaxWidth().padding(16.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Column(Modifier.weight(1f)) {
-                                    Text("Preview Pro", style = MaterialTheme.typography.bodyLarge)
+                                    Text(previewProLabel, style = MaterialTheme.typography.bodyLarge)
                                     Text(
-                                        "Debug builds only: stands in for a purchase on this " +
-                                            "device until a real Play purchase replaces it.",
+                                        stringResource(R.string.ui_settingsscreen_preview_pro_help),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -995,7 +1189,7 @@ fun SettingsScreen(
                                 Switch(
                                     checked = state.settings.tier == Tier.PRO,
                                     modifier = Modifier.semantics {
-                                        contentDescription = "Preview Pro"
+                                        contentDescription = previewProLabel
                                     },
                                     onCheckedChange = { pro ->
                                         actions.setTier(if (pro) Tier.PRO else Tier.FREE)
@@ -1010,13 +1204,30 @@ fun SettingsScreen(
 
         item(key = "gigs-header") {
             val added = state.settings.customAccounts.size
-            CollapsibleHeader(
-                title = "Accounts & apps",
-                summary = buildString {
-                    val apps = state.platforms()
-                    append("${apps.size} gig app${if (apps.size == 1) "" else "s"} on")
-                    if (added > 0) append(" · $added added account${if (added == 1) "" else "s"}")
+            val apps = state.platforms()
+            val appsSummary = stringResource(
+                if (apps.size == 1) {
+                    R.string.ui_settingsscreen_gig_apps_on_one
+                } else {
+                    R.string.ui_settingsscreen_gig_apps_on_many
                 },
+                apps.size,
+            )
+            val addedSummary = if (added > 0) {
+                " · " + stringResource(
+                    if (added == 1) {
+                        R.string.ui_settingsscreen_added_account_one
+                    } else {
+                        R.string.ui_settingsscreen_added_account_many
+                    },
+                    added,
+                )
+            } else {
+                ""
+            }
+            CollapsibleHeader(
+                title = stringResource(R.string.ui_settingsscreen_accounts_and_apps),
+                summary = appsSummary + addedSummary,
                 open = openSection == "gigs",
                 onToggle = { openSection = if (openSection == "gigs") null else "gigs" },
             )
@@ -1025,10 +1236,26 @@ fun SettingsScreen(
         if (openSection == "gigs") {
 
         item(key = "gigs") {
+            val accountRemovedTemplate = stringResource(R.string.ui_settingsscreen_account_removed)
+            val accountRemovedUndoTemplate = stringResource(
+                R.string.ui_settingsscreen_account_removed_undo,
+            )
+            val couldNotRemoveTemplate = stringResource(
+                R.string.ui_settingsscreen_could_not_remove_account,
+            )
+            val accountAddedTemplate = stringResource(R.string.ui_settingsscreen_account_added)
+            val accountRenamedTemplate = stringResource(R.string.ui_settingsscreen_account_renamed)
+            val accountRemovedMovedTemplate = stringResource(
+                R.string.ui_settingsscreen_account_removed_moved,
+            )
+            val accountRemovedMovedUndoTemplate = stringResource(
+                R.string.ui_settingsscreen_account_removed_moved_undo,
+            )
             var addingAccount by remember { mutableStateOf(false) }
             var renamingAccount by remember { mutableStateOf<Account?>(null) }
             var closingAccount by remember { mutableStateOf<Account?>(null) }
-            var editingAutoTransfer by remember { mutableStateOf(false) }
+            var autoRuleBeingEdited by remember { mutableStateOf<AutoTransfer?>(null) }
+            var addingAutoTransfer by remember { mutableStateOf(false) }
             fun removeAccount(account: Account) {
                 val blocker = state.accountRemovalBlocker(account)
                 val held = state.balance(account)
@@ -1040,10 +1267,20 @@ fun SettingsScreen(
                 }
                 when {
                     blocker != null -> onMessage(blocker)
-                    actions.removeAccount(account) -> onUndo("${account.label} removed") {
-                        actions.undoMoneyMove("Removed ${account.label}")
+                    actions.removeAccount(account) -> onUndo(
+                        String.format(Locale.getDefault(), accountRemovedTemplate, account.label),
+                    ) {
+                        actions.undoMoneyMove(
+                            String.format(
+                                Locale.getDefault(),
+                                accountRemovedUndoTemplate,
+                                account.label,
+                            ),
+                        )
                     }
-                    else -> onMessage("Could not remove ${account.label}.")
+                    else -> onMessage(
+                        String.format(Locale.getDefault(), couldNotRemoveTemplate, account.label),
+                    )
                 }
             }
             PanelCard(modifier = Modifier.fillMaxWidth()) {
@@ -1051,11 +1288,12 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Text("Accounts", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Add a second bank account, a cash stash or an app you drive for. Added " +
-                            "accounts show up in every picker, balance list and bank connection. An " +
-                            "added account can be removed once it is empty and pays no open bill.",
+                        stringResource(R.string.ui_settingsscreen_accounts_title),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        stringResource(R.string.ui_settingsscreen_accounts_help),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1074,8 +1312,12 @@ fun SettingsScreen(
                                 )
                             }
                             if (!account.builtIn) {
-                                TextButton(onClick = { renamingAccount = account }) { Text("Rename") }
-                                TextButton(onClick = { removeAccount(account) }) { Text("Remove") }
+                                TextButton(onClick = { renamingAccount = account }) {
+                                    Text(stringResource(R.string.ui_settingsscreen_rename))
+                                }
+                                TextButton(onClick = { removeAccount(account) }) {
+                                    Text(stringResource(R.string.ui_dialogs_remove))
+                                }
                             }
                         }
                     }
@@ -1084,11 +1326,13 @@ fun SettingsScreen(
                         onClick = { addingAccount = true },
                         enabled = state.settings.customAccounts.size < Account.MAX_CUSTOM_ACCOUNTS,
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text("Add account") }
+                    ) { Text(stringResource(R.string.ui_accountmanager_add_account)) }
                     if (state.settings.customAccounts.size >= Account.MAX_CUSTOM_ACCOUNTS) {
                         Text(
-                            "This app holds ${Account.MAX_CUSTOM_ACCOUNTS} added accounts at most. " +
-                                "Remove one to add another.",
+                            stringResource(
+                                R.string.ui_settingsscreen_add_accounts_at_most,
+                                Account.MAX_CUSTOM_ACCOUNTS,
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                         )
@@ -1096,11 +1340,12 @@ fun SettingsScreen(
                     Spacer(Modifier.height(10.dp))
                     HorizontalDivider()
                     Spacer(Modifier.height(10.dp))
-                    Text("Which apps you work", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Only the apps switched on are offered when you log income, tips, offers " +
-                            "or a payout. Switching one off hides it without touching the nights, " +
-                            "balances or payouts already saved on it.",
+                        stringResource(R.string.ui_settingsscreen_which_apps_you_work),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        stringResource(R.string.ui_settingsscreen_which_apps_help),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1110,14 +1355,26 @@ fun SettingsScreen(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            val gigAppContentDescription = stringResource(
+                                R.string.ui_settingsscreen_gig_app_content_desc,
+                                account.label,
+                            )
                             Column(Modifier.weight(1f)) {
                                 Text(account.label, style = MaterialTheme.typography.bodyLarge)
                                 Text(
                                     when (account) {
-                                        Account.UBER, Account.LYFT -> "Rides"
-                                        Account.DOORDASH -> "Food and grocery delivery"
-                                        Account.SPARK -> "Walmart delivery shifts"
-                                        Account.FLEX -> "Amazon delivery blocks"
+                                        Account.UBER, Account.LYFT -> stringResource(
+                                            R.string.ui_settingsscreen_rides,
+                                        )
+                                        Account.DOORDASH -> stringResource(
+                                            R.string.ui_settingsscreen_food_and_grocery_delivery,
+                                        )
+                                        Account.SPARK -> stringResource(
+                                            R.string.ui_settingsscreen_walmart_delivery_shifts,
+                                        )
+                                        Account.FLEX -> stringResource(
+                                            R.string.ui_settingsscreen_amazon_delivery_blocks,
+                                        )
                                         else -> ""
                                     },
                                     style = MaterialTheme.typography.bodySmall,
@@ -1127,7 +1384,7 @@ fun SettingsScreen(
                             Switch(
                                 checked = account in state.settings.enabledPlatforms,
                                 modifier = Modifier.semantics {
-                                    contentDescription = "${account.label} gig app"
+                                    contentDescription = gigAppContentDescription
                                 },
                                 onCheckedChange = { enabled ->
                                     actions.setPlatformEnabled(account, enabled)
@@ -1148,16 +1405,19 @@ fun SettingsScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            TextButton(onClick = { renamingAccount = account }) { Text("Rename") }
-                            TextButton(onClick = { removeAccount(account) }) { Text("Remove") }
+                            TextButton(onClick = { renamingAccount = account }) {
+                                Text(stringResource(R.string.ui_settingsscreen_rename))
+                            }
+                            TextButton(onClick = { removeAccount(account) }) {
+                                Text(stringResource(R.string.ui_dialogs_remove))
+                            }
                         }
                     }
                     if (state.settings.enabledPlatforms.isEmpty() &&
                         state.settings.customAccounts.none { it.gig }
                     ) {
                         Text(
-                            "No gig app is on, so there is nothing to log income against. " +
-                                "Switch one back on whenever you need it.",
+                            stringResource(R.string.ui_settingsscreen_no_gig_app_on),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                         )
@@ -1165,36 +1425,116 @@ fun SettingsScreen(
                     Spacer(Modifier.height(10.dp))
                     HorizontalDivider()
                     Spacer(Modifier.height(10.dp))
-                    Text("Auto-transfer payouts", style = MaterialTheme.typography.titleMedium)
-                    val autoRule = state.settings.autoTransfer?.takeIf {
+                    Text(
+                        stringResource(R.string.ui_settingsscreen_auto_transfer_payouts),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    val autoRules = state.settings.autoTransfers.filter {
                         it.from in state.allAccounts() && it.to in state.allAccounts()
                     }
+                    // Read the templates once in composition; the click handlers format them so a
+                    // locale change while Settings is open still uses the current resources.
+                    val autoTransferRemovedTemplate = stringResource(
+                        R.string.ui_settingsscreen_auto_transfer_removed,
+                    )
+                    val autoTransferTurnedOff = stringResource(
+                        R.string.ui_settingsscreen_auto_transfer_turned_off,
+                    )
                     Text(
-                        if (autoRule != null) {
-                            "When ${autoRule.from.label} pays out, ${autoRule.percent}% moves to ${autoRule.to.label}."
+                        if (autoRules.isNotEmpty()) {
+                            if (autoRules.size == 1) {
+                                stringResource(R.string.ui_settingsscreen_auto_transfer_rules_one)
+                            } else {
+                                stringResource(
+                                    R.string.ui_settingsscreen_auto_transfer_rules_many,
+                                    autoRules.size,
+                                )
+                            }
                         } else {
-                            "Off. Optionally move a share of each payout to another account in the same step when it lands."
+                            stringResource(R.string.ui_settingsscreen_auto_transfer_off)
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    autoRules.forEach { rule ->
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    stringResource(
+                                        R.string.ui_settingsscreen_auto_transfer_arrow,
+                                        rule.from.label,
+                                        rule.to.label,
+                                    ),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                )
+                                Text(
+                                    stringResource(
+                                        R.string.ui_settingsscreen_auto_transfer_percent,
+                                        rule.percent,
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            TextButton(onClick = { autoRuleBeingEdited = rule }) {
+                                Text(stringResource(R.string.ui_settingsscreen_edit))
+                            }
+                            TextButton(onClick = {
+                                val before = state.settings.autoTransfers
+                                actions.setAutoTransfers(before.filterNot { it == rule })
+                                onUndo(
+                                    String.format(
+                                        Locale.getDefault(),
+                                        autoTransferRemovedTemplate,
+                                        rule.from.label,
+                                        rule.to.label,
+                                    ),
+                                ) {
+                                    actions.setAutoTransfers(before)
+                                }
+                            }) { Text(stringResource(R.string.ui_dialogs_remove)) }
+                        }
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         OutlinedButton(
-                            onClick = { editingAutoTransfer = true },
-                            enabled = state.gigAccounts().isNotEmpty(),
-                        ) { Text(if (autoRule != null) "Edit rule" else "Set up auto-transfer") }
-                        if (autoRule != null) {
-                            TextButton(onClick = {
-                                actions.setAutoTransfer(null, null, 0)
-                                onUndo("Auto-transfer turned off") {
-                                    actions.setAutoTransfer(autoRule.from, autoRule.to, autoRule.percent)
-                                }
-                            }) { Text("Turn off") }
+                            onClick = { addingAutoTransfer = true },
+                            enabled = state.gigAccounts().isNotEmpty() &&
+                                autoRules.size < AutoTransfers.MAX_RULES,
+                        ) {
+                            Text(
+                                if (autoRules.isEmpty()) {
+                                    stringResource(R.string.ui_settingsscreen_auto_transfer_set_up)
+                                } else {
+                                    stringResource(R.string.ui_settingsscreen_auto_transfer_add_rule)
+                                },
+                            )
                         }
+                        if (autoRules.isNotEmpty()) {
+                            TextButton(onClick = {
+                                val before = state.settings.autoTransfers
+                                actions.setAutoTransfers(emptyList())
+                                onUndo(autoTransferTurnedOff) {
+                                    actions.setAutoTransfers(before)
+                                }
+                            }) { Text(stringResource(R.string.ui_settingsscreen_auto_transfer_turn_off)) }
+                        }
+                    }
+                    if (autoRules.size >= AutoTransfers.MAX_RULES) {
+                        Text(
+                            stringResource(
+                                R.string.ui_settingsscreen_auto_transfer_limit,
+                                AutoTransfers.MAX_RULES,
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }
@@ -1206,7 +1546,15 @@ fun SettingsScreen(
                     onDismiss = { addingAccount = false },
                     onAdd = { label, kind ->
                         actions.addAccount(label, kind).also { added ->
-                            if (added) onMessage("$label added")
+                            if (added) {
+                                onMessage(
+                                    String.format(
+                                        Locale.getDefault(),
+                                        accountAddedTemplate,
+                                        label,
+                                    ),
+                                )
+                            }
                         }
                     },
                 )
@@ -1218,7 +1566,15 @@ fun SettingsScreen(
                     onDismiss = { renamingAccount = null },
                     onRename = { label ->
                         actions.renameAccount(account, label).also { renamed ->
-                            if (renamed) onMessage("Renamed to $label")
+                            if (renamed) {
+                                onMessage(
+                                    String.format(
+                                        Locale.getDefault(),
+                                        accountRenamedTemplate,
+                                        label,
+                                    ),
+                                )
+                            }
                         }
                     },
                 )
@@ -1233,25 +1589,99 @@ fun SettingsScreen(
                         val held = state.balance(account)
                         closingAccount = null
                         if (actions.removeAccount(account, destination)) {
-                            onUndo("${account.label} removed · ${Money.format(held)} moved to ${destination.label}") {
+                            onUndo(
+                                String.format(
+                                    Locale.getDefault(),
+                                    accountRemovedMovedTemplate,
+                                    account.label,
+                                    Money.format(held),
+                                    destination.label,
+                                ),
+                            ) {
                                 actions.undoMoneyMove(
-                                    "Removed ${account.label} · ${Money.format(held)} → ${destination.label}",
+                                    String.format(
+                                        Locale.getDefault(),
+                                        accountRemovedMovedUndoTemplate,
+                                        account.label,
+                                        Money.format(held),
+                                        destination.label,
+                                    ),
                                 )
                             }
                         } else {
-                            onMessage("Could not remove ${account.label}.")
+                            onMessage(
+                                String.format(
+                                    Locale.getDefault(),
+                                    couldNotRemoveTemplate,
+                                    account.label,
+                                ),
+                            )
                         }
                     },
                 )
             }
-            if (editingAutoTransfer) {
+            val editingRule = autoRuleBeingEdited
+            if (addingAutoTransfer || editingRule != null) {
+                val autoTransferOver100Template = stringResource(
+                    R.string.ui_settingsscreen_auto_transfer_over_100,
+                )
+                val autoTransferSavedTemplate = stringResource(
+                    R.string.ui_settingsscreen_auto_transfer_saved,
+                )
+                val autoTransferUpdatedTemplate = stringResource(
+                    R.string.ui_settingsscreen_auto_transfer_updated,
+                )
                 AutoTransferDialog(
                     accounts = state.allAccounts(),
-                    rule = state.settings.autoTransfer,
-                    onDismiss = { editingAutoTransfer = false },
+                    rule = editingRule,
+                    onDismiss = {
+                        addingAutoTransfer = false
+                        autoRuleBeingEdited = null
+                    },
                     onSave = { from, to, percent ->
-                        actions.setAutoTransfer(from, to, percent).also { saved ->
-                            if (saved) onMessage("Auto-transfer saved · $percent% of ${from.label} → ${to.label}")
+                        val next = if (editingRule == null) {
+                            state.settings.autoTransfers + AutoTransfer(from, to, percent)
+                        } else {
+                            state.settings.autoTransfers.map {
+                                if (it == editingRule) AutoTransfer(from, to, percent) else it
+                            }
+                        }
+                        // Six rules may now add to more than 100% for one app; say why instead of
+                        // silently dropping the new share.
+                        val exceeds = next.filter { it.from.id == from.id }.sumOf { it.percent } > 100
+                        if (exceeds) {
+                            onMessage(
+                                String.format(
+                                    Locale.getDefault(),
+                                    autoTransferOver100Template,
+                                    from.label,
+                                ),
+                            )
+                            false
+                        } else {
+                            actions.setAutoTransfers(next).also { saved ->
+                                if (saved) {
+                                    onMessage(
+                                        if (editingRule == null) {
+                                            String.format(
+                                                Locale.getDefault(),
+                                                autoTransferSavedTemplate,
+                                                percent,
+                                                from.label,
+                                                to.label,
+                                            )
+                                        } else {
+                                            String.format(
+                                                Locale.getDefault(),
+                                                autoTransferUpdatedTemplate,
+                                                percent,
+                                                from.label,
+                                                to.label,
+                                            )
+                                        },
+                                    )
+                                }
+                            }
                         }
                     },
                 )
@@ -1261,8 +1691,8 @@ fun SettingsScreen(
         }
         item(key = "bills-header") {
             CollapsibleHeader(
-                title = "Bills",
-                summary = "Money set aside each night, and how each app pays",
+                title = stringResource(R.string.ui_settingsscreen_bills_title),
+                summary = stringResource(R.string.ui_settingsscreen_bills_summary),
                 open = openSection == "bills",
                 onToggle = { openSection = if (openSection == "bills") null else "bills" },
             )
@@ -1271,22 +1701,22 @@ fun SettingsScreen(
         if (openSection == "bills") {
 
         item(key = "set-aside") {
+            val setAsideLabel = stringResource(R.string.ui_settingsscreen_set_aside_first)
             PanelCard(Modifier.fillMaxWidth()) {
                 Row(
                     Modifier.fillMaxWidth().padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("Set money aside first", style = MaterialTheme.typography.titleMedium)
+                        Text(setAsideLabel, style = MaterialTheme.typography.titleMedium)
                         Text(
-                            if (state.settings.setAsideEnabled) {
-                                "On: reserving money for a bill lowers what the night has to earn, " +
-                                    "and Mark paid unlocks once the bill is fully set aside."
-                            } else {
-                                "Off: the nightly number asks for the whole bill and Mark paid pays it " +
-                                    "straight from your balances. Anything already set aside is kept and " +
-                                    "comes back if you turn this on."
-                            },
+                            stringResource(
+                                if (state.settings.setAsideEnabled) {
+                                    R.string.ui_settingsscreen_set_aside_on
+                                } else {
+                                    R.string.ui_settingsscreen_set_aside_off
+                                },
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1294,7 +1724,7 @@ fun SettingsScreen(
                     Spacer(Modifier.width(12.dp))
                     Switch(
                         checked = state.settings.setAsideEnabled,
-                        modifier = Modifier.semantics { contentDescription = "Set money aside first" },
+                        modifier = Modifier.semantics { contentDescription = setAsideLabel },
                         onCheckedChange = { actions.setSetAsideEnabled(it) },
                     )
                 }
@@ -1307,13 +1737,12 @@ fun SettingsScreen(
                     Modifier.fillMaxWidth().padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text("Payout timing by app", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Instant earnings are available in that app's balance as soon as you log " +
-                            "them. Weekly earnings stay pending until you record each payout. " +
-                            "Changing timing applies to new earnings; weekly apps use the pay-week " +
-                            "start day set on Plan. When you cash out an instant app in Move money, " +
-                            "enter its instant payout fee there so the fee counts as a cost.",
+                        stringResource(R.string.ui_settingsscreen_payout_timing_by_app),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        stringResource(R.string.ui_settingsscreen_payout_timing_help),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1335,12 +1764,68 @@ fun SettingsScreen(
                                     label = { Text(stringResource(R.string.ui_settingsscreen_weekly)) },
                                 )
                             }
+                            if (state.payoutTiming(platform) == PayoutTiming.WEEKLY) {
+                                val ownDay = state.settings.payoutDays[platform]
+                                val effectiveDay = state.settings.payoutDayFor(platform)
+                                val dayName = effectiveDay.getDisplayName(TextStyle.FULL, locale)
+                                val followsBudget = stringResource(
+                                    R.string.ui_settingsscreen_payout_day_follows_budget,
+                                    platform.label,
+                                )
+                                Text(
+                                    if (ownDay == null) {
+                                        stringResource(
+                                            R.string.ui_settingsscreen_payout_day_budget,
+                                            dayName,
+                                        )
+                                    } else {
+                                        stringResource(
+                                            R.string.ui_settingsscreen_payout_day_value,
+                                            dayName,
+                                        )
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    FilterChip(
+                                        selected = ownDay == null,
+                                        onClick = { actions.setPayoutDayFor(platform, null) },
+                                        label = {
+                                            Text(
+                                                stringResource(R.string.ui_settingsscreen_budget_day),
+                                            )
+                                        },
+                                        modifier = Modifier.semantics {
+                                            contentDescription = followsBudget
+                                        },
+                                    )
+                                    DayOfWeek.entries.forEach { option ->
+                                        val full = option.getDisplayName(TextStyle.FULL, locale)
+                                        val paysOn = stringResource(
+                                            R.string.ui_settingsscreen_payout_day_pays_on,
+                                            platform.label,
+                                            full,
+                                        )
+                                        FilterChip(
+                                            selected = ownDay == option,
+                                            onClick = { actions.setPayoutDayFor(platform, option) },
+                                            label = { Text(option.getDisplayName(TextStyle.SHORT, locale)) },
+                                            modifier = Modifier.semantics {
+                                                contentDescription = paysOn
+                                            },
+                                        )
+                                    }
+                                }
+                            }
                             if (state.payoutTiming(platform) == PayoutTiming.WEEKLY &&
                                 state.pendingBalance(platform) > 0L
                             ) {
                                 Text(
-                                    "Record ${Money.format(state.pendingBalance(platform))} as received " +
-                                        "before switching to Instant.",
+                                    stringResource(
+                                        R.string.ui_settingsscreen_record_pending_before_instant,
+                                        Money.format(state.pendingBalance(platform)),
+                                    ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -1349,11 +1834,12 @@ fun SettingsScreen(
                                 val fee = state.instantPayoutFee(platform)
                                 Text(
                                     if (fee > 0L) {
-                                        "Instant cash-out fee ${Money.format(fee)} per payout, " +
-                                            "pre-filled in Move money."
+                                        stringResource(
+                                            R.string.ui_settingsscreen_instant_fee_saved,
+                                            Money.format(fee),
+                                        )
                                     } else {
-                                        "No instant cash-out fee saved yet. Add it in Move money " +
-                                            "when you cash out."
+                                        stringResource(R.string.ui_settingsscreen_instant_fee_none)
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1368,8 +1854,8 @@ fun SettingsScreen(
         }
         item(key = "car-header") {
             CollapsibleHeader(
-                title = "The car",
-                summary = "Service due and measured cost per mile",
+                title = stringResource(R.string.ui_settingsscreen_the_car),
+                summary = stringResource(R.string.ui_settingsscreen_the_car_summary),
                 open = openSection == "car",
                 onToggle = { openSection = if (openSection == "car") null else "car" },
             )
@@ -1389,8 +1875,8 @@ fun SettingsScreen(
 
         item(key = "security-header") {
             CollapsibleHeader(
-                title = "Privacy & security",
-                summary = "App lock, the Gemini key and what leaves the phone",
+                title = stringResource(R.string.ui_settingsscreen_privacy_security),
+                summary = stringResource(R.string.ui_settingsscreen_privacy_security_summary),
                 open = openSection == "security",
                 onToggle = { openSection = if (openSection == "security") null else "security" },
             )
@@ -1399,15 +1885,22 @@ fun SettingsScreen(
         if (openSection == "security") {
 
         item(key = "lock") {
+            val requireUnlockLabel = stringResource(R.string.ui_settingsscreen_require_phone_unlock)
+            val lockOptions = listOf(
+                0 to stringResource(R.string.ui_settingsscreen_lock_immediately),
+                1 to stringResource(R.string.ui_settingsscreen_lock_1_min),
+                5 to stringResource(R.string.ui_settingsscreen_lock_5_min),
+                15 to stringResource(R.string.ui_settingsscreen_lock_15_min),
+            )
             PanelCard(Modifier.fillMaxWidth()) {
                 Row(
                     Modifier.fillMaxWidth().padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("Require phone unlock", style = MaterialTheme.typography.titleMedium)
+                        Text(requireUnlockLabel, style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "Ask for your PIN, pattern or fingerprint before showing balances.",
+                            stringResource(R.string.ui_settingsscreen_require_unlock_help),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1415,20 +1908,20 @@ fun SettingsScreen(
                     Spacer(Modifier.width(12.dp))
                     Switch(
                         checked = state.settings.securityLockEnabled,
-                        modifier = Modifier.semantics { contentDescription = "Require phone unlock" },
+                        modifier = Modifier.semantics { contentDescription = requireUnlockLabel },
                         onCheckedChange = { actions.setSecurityLockEnabled(it) },
                     )
                 }
                 if (state.settings.securityLockEnabled) {
                     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
                         Text(
-                            "Lock again after",
+                            stringResource(R.string.ui_settingsscreen_lock_again_after),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Spacer(Modifier.height(4.dp))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(0 to "Immediately", 1 to "1 min", 5 to "5 min", 15 to "15 min").forEach { (minutes, label) ->
+                            lockOptions.forEach { (minutes, label) ->
                                 FilterChip(
                                     selected = state.settings.autoLockMinutes == minutes,
                                     onClick = { actions.setAutoLockMinutes(minutes) },
@@ -1438,8 +1931,7 @@ fun SettingsScreen(
                         }
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "While the lock is on, the recent-apps preview is blanked so the " +
-                                "balances do not show in the app switcher.",
+                            stringResource(R.string.ui_settingsscreen_lock_preview_note),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1449,15 +1941,21 @@ fun SettingsScreen(
         }
 
         item(key = "key") {
+            val geminiKeyRemovedMessage = stringResource(R.string.ui_settingsscreen_gemini_key_removed)
             PanelCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text("Gemini key", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        if (keyPresent) {
-                            "Stored encrypted with a key held by Android Keystore. It is never part of a backup or a CSV."
-                        } else {
-                            "No key saved. The coach stays off until you add one from the Coach tab."
-                        },
+                        stringResource(R.string.ui_settingsscreen_gemini_key),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        stringResource(
+                            if (keyPresent) {
+                                R.string.ui_settingsscreen_gemini_key_present
+                            } else {
+                                R.string.ui_settingsscreen_gemini_key_absent
+                            },
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1467,7 +1965,7 @@ fun SettingsScreen(
                             onClick = {
                                 GeminiKey.clear(context)
                                 refresh++
-                                onMessage("Gemini key removed")
+                                onMessage(geminiKeyRemovedMessage)
                             },
                             modifier = Modifier.fillMaxWidth(),
                         ) { Text(stringResource(R.string.ui_settingsscreen_remove_key)) }
@@ -1477,16 +1975,20 @@ fun SettingsScreen(
         }
 
         item(key = "privacy") {
+            val privacyLines = listOf(
+                stringResource(R.string.ui_settingsscreen_privacy_line_storage),
+                stringResource(R.string.ui_settingsscreen_privacy_line_backup),
+                stringResource(R.string.ui_settingsscreen_privacy_line_gemini),
+                stringResource(R.string.ui_settingsscreen_privacy_line_plaid),
+                stringResource(R.string.ui_settingsscreen_privacy_line_exports),
+            )
             PanelCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text("What leaves this phone", style = MaterialTheme.typography.titleMedium)
-                    listOf(
-                        "Budgets, bills, shifts and balances stay in this app's private storage.",
-                        "Android backup is turned off, so the budget file is not copied to Google.",
-                        "With a Gemini key, only the derived figures in the coach card are sent.",
-                        "With Plaid set up on Money, account balances are fetched through your own Worker until you disconnect the bank link.",
-                        "The CSV and backup files you export go wherever you save them.",
-                    ).forEach { line ->
+                    Text(
+                        stringResource(R.string.ui_settingsscreen_what_leaves_phone),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    privacyLines.forEach { line ->
                         Text(
                             "· $line",
                             style = MaterialTheme.typography.bodySmall,
@@ -1500,8 +2002,8 @@ fun SettingsScreen(
         }
         item(key = "health-header") {
             CollapsibleHeader(
-                title = "Health check",
-                summary = "Every surface checked against this phone",
+                title = stringResource(R.string.ui_settingsscreen_health_check),
+                summary = stringResource(R.string.ui_settingsscreen_health_check_summary),
                 open = openSection == "health",
                 onToggle = { openSection = if (openSection == "health") null else "health" },
             )
@@ -1516,8 +2018,8 @@ fun SettingsScreen(
         }
         item(key = "reports-header") {
             CollapsibleHeader(
-                title = "Reports",
-                summary = "CSV export and the quarterly tax pack",
+                title = stringResource(R.string.ui_settingsscreen_reports),
+                summary = stringResource(R.string.ui_settingsscreen_reports_summary),
                 open = openSection == "reports",
                 onToggle = { openSection = if (openSection == "reports") null else "reports" },
             )
@@ -1528,10 +2030,12 @@ fun SettingsScreen(
         item(key = "export") {
             PanelCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text("CSV export", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "One spreadsheet of the logged data: shifts, fuel and money moves, with " +
-                            "amounts in cents. It opens in any spreadsheet app.",
+                        stringResource(R.string.ui_settingsscreen_csv_export),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        stringResource(R.string.ui_settingsscreen_csv_export_help),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1539,7 +2043,7 @@ fun SettingsScreen(
                     OutlinedButton(
                         onClick = { csvLauncher.launch("nightly-budget-${Dates.key(java.time.LocalDate.now())}.csv") },
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text("Save CSV", maxLines = 1) }
+                    ) { Text(stringResource(R.string.ui_settingsscreen_save_csv), maxLines = 1) }
                 }
             }
         }
@@ -1549,6 +2053,8 @@ fun SettingsScreen(
                 state = state,
                 today = today,
                 onRecordTaxPayment = actions::recordTaxPayment,
+                entitlements = state.settings.entitlements,
+                onUpgrade = { jumpToSection("options") },
             )
         }
 
@@ -1556,8 +2062,8 @@ fun SettingsScreen(
 
         item(key = "data-header") {
             CollapsibleHeader(
-                title = "Data",
-                summary = "Backups, restore points and demo data",
+                title = stringResource(R.string.ui_settingsscreen_data_title),
+                summary = stringResource(R.string.ui_settingsscreen_data_summary),
                 open = openSection == "data",
                 onToggle = { openSection = if (openSection == "data") null else "data" },
             )
@@ -1568,11 +2074,12 @@ fun SettingsScreen(
         item(key = "backup-restore") {
             PanelCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text("Backup & restore", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "The JSON backup can be restored on this or another phone. A sealed backup " +
-                            "is the same JSON, locked with a passphrase you choose. The plain backup " +
-                            "and the CSV are readable by anyone who opens the file.",
+                        stringResource(R.string.ui_settingsscreen_backup_restore),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        stringResource(R.string.ui_settingsscreen_backup_restore_help),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1581,46 +2088,53 @@ fun SettingsScreen(
                         OutlinedButton(
                             onClick = { backupLauncher.launch("nightly-budget-backup.json") },
                             modifier = Modifier.weight(1f),
-                        ) { Text("Backup", maxLines = 1) }
+                        ) { Text(stringResource(R.string.ui_settingsscreen_backup), maxLines = 1) }
                         OutlinedButton(
                             onClick = {
                                 passphraseError = null
                                 sealingExport = true
                             },
                             modifier = Modifier.weight(1f),
-                        ) { Text("Sealed", maxLines = 1) }
+                        ) { Text(stringResource(R.string.ui_settingsscreen_sealed), maxLines = 1) }
                     }
                     Spacer(Modifier.height(8.dp))
                     OutlinedButton(
                         onClick = { restoreLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text("Restore", maxLines = 1) }
+                    ) { Text(stringResource(R.string.ui_ideacards_restore), maxLines = 1) }
                 }
             }
         }
 
         item(key = "weekly-copy") {
+            ProGate(
+                entitlements = state.settings.entitlements,
+                feature = ProFeature.ENCRYPTED_SYNC,
+                onUpgrade = { jumpToSection("options") },
+            ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 PanelCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                        Text("Backup folder", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "Pick a folder — a cloud drive works, because the file is sealed. A sealed " +
-                                "copy is written once a week, and the daily background check catches up " +
-                                "if a week passes without opening the app. The passphrase is kept on this " +
-                                "phone so it can write without asking; remember it, or the copy stays " +
-                                "closed to everyone, including you.",
+                            stringResource(R.string.ui_settingsscreen_backup_folder),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Text(
+                            stringResource(R.string.ui_settingsscreen_backup_folder_help),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         val folder = remember(refresh, folderPassphrase) { BackupFolder.folder(context) }
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            text = if (folder == null) "No folder chosen yet."
-                            else "Folder chosen. The copy is sealed before it leaves the app.",
+                            text = if (folder == null) {
+                                stringResource(R.string.ui_settingsscreen_no_folder_yet)
+                            } else {
+                                stringResource(R.string.ui_settingsscreen_folder_chosen)
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1629,15 +2143,37 @@ fun SettingsScreen(
                             OutlinedButton(
                                 onClick = { folderLauncher.launch(null) },
                                 modifier = Modifier.weight(1f),
-                            ) { Text(if (folder == null) "Choose folder" else "Change", maxLines = 1) }
+                            ) {
+                                Text(
+                                    stringResource(
+                                        if (folder == null) {
+                                            R.string.ui_settingsscreen_choose_folder
+                                        } else {
+                                            R.string.ui_settingsscreen_change
+                                        },
+                                    ),
+                                    maxLines = 1,
+                                )
+                            }
                             OutlinedButton(
                                 onClick = { folderPassphrase = true },
                                 modifier = Modifier.weight(1f),
-                            ) { Text("Passphrase", maxLines = 1) }
+                            ) {
+                                Text(
+                                    stringResource(R.string.ui_passphrasedialog_passphrase),
+                                    maxLines = 1,
+                                )
+                            }
                         }
                     }
                 }
                 val backupStatus = remember(refresh, folderPassphrase) { BackupFolder.readStatus(context) }
+                val newSealedCopyMessage = stringResource(
+                    R.string.ui_settingsscreen_new_sealed_copy_written,
+                )
+                val folderWriteFailedMessage = stringResource(
+                    R.string.ui_settingsscreen_could_not_write_folder,
+                )
                 BackupHealthCard(
                     status = backupStatus,
                     lastWrittenLabel = remember(refresh, folderPassphrase) {
@@ -1671,9 +2207,9 @@ fun SettingsScreen(
                                     BackupFolder.write(context, state)
                                 }
                                 backupMessage = if (ok) {
-                                    "New sealed copy written to the folder."
+                                    newSealedCopyMessage
                                 } else {
-                                    "Could not write to that folder. Check the folder, then try again."
+                                    folderWriteFailedMessage
                                 }
                                 backupBusy = false
                                 refresh++
@@ -1682,15 +2218,27 @@ fun SettingsScreen(
                     },
                 )
             }
+            }
         }
 
         item(key = "snapshots") {
+            val budgetPutBackMessage = stringResource(R.string.ui_settingsscreen_budget_put_back)
+            val copyReadFailedMessage = stringResource(
+                R.string.ui_settingsscreen_copy_could_not_be_read,
+            )
+            val pruneAgainMessage = stringResource(R.string.ui_settingsscreen_prune_again)
+            val keptNoPruneMessage = stringResource(R.string.ui_settingsscreen_kept_no_prune)
+            val restorePointUnreadableMessage = stringResource(
+                R.string.ui_settingsscreen_restore_point_unreadable,
+            )
             PanelCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text("Restore points", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "One automatic copy a day, plus one before a restore, a demo load or a wipe. " +
-                            "The last fourteen are kept, sealed with a key only this phone holds.",
+                        stringResource(R.string.ui_settingsscreen_restore_points),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        stringResource(R.string.ui_settingsscreen_restore_points_help),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1699,7 +2247,7 @@ fun SettingsScreen(
                         Spacer(Modifier.height(6.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                "The last restore or import kept what was there before it.",
+                                stringResource(R.string.ui_settingsscreen_last_restore_kept),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.weight(1f),
@@ -1708,9 +2256,9 @@ fun SettingsScreen(
                                 if (actions.undoLastRestore()) {
                                     undoPoint = BudgetStore.undoPoint(context)
                                     refresh++
-                                    onMessage("Put back the budget from before")
+                                    onMessage(budgetPutBackMessage)
                                 } else {
-                                    onMessage("That copy could not be read")
+                                    onMessage(copyReadFailedMessage)
                                 }
                             }) { Text(stringResource(R.string.ui_settingsscreen_put_it_back)) }
                         }
@@ -1718,7 +2266,7 @@ fun SettingsScreen(
                     Spacer(Modifier.height(6.dp))
                     if (snapshots.isEmpty()) {
                         Text(
-                            "None yet.",
+                            stringResource(R.string.ui_settingsscreen_none_yet),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1729,8 +2277,14 @@ fun SettingsScreen(
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    text = BudgetStore.snapshotLabel(file.name) +
-                                        if (pinned) " · kept" else "",
+                                    text = if (pinned) {
+                                        stringResource(
+                                            R.string.ui_settingsscreen_snapshot_kept,
+                                            BudgetStore.snapshotLabel(file.name),
+                                        )
+                                    } else {
+                                        BudgetStore.snapshotLabel(file.name)
+                                    },
                                     style = MaterialTheme.typography.bodyMedium,
                                     modifier = Modifier.weight(1f),
                                 )
@@ -1738,14 +2292,23 @@ fun SettingsScreen(
                                     BudgetStore.setPinned(context, file.name, !pinned)
                                     pinTick++
                                     onMessage(
-                                        if (pinned) "That point can be pruned again"
-                                        else "Kept: this point will not be pruned",
+                                        if (pinned) pruneAgainMessage else keptNoPruneMessage,
                                     )
-                                }) { Text(if (pinned) "Unkeep" else "Keep") }
+                                }) {
+                                    Text(
+                                        stringResource(
+                                            if (pinned) {
+                                                R.string.ui_settingsscreen_unkeep
+                                            } else {
+                                                R.string.ui_settingsscreen_keep
+                                            },
+                                        ),
+                                    )
+                                }
                                 TextButton(onClick = {
                                     val preview = BudgetStore.previewSnapshot(context, file.name)
                                     if (preview == null) {
-                                        onMessage("That restore point could not be read")
+                                        onMessage(restorePointUnreadableMessage)
                                     } else {
                                         previewing = preview
                                     }
@@ -1759,12 +2322,27 @@ fun SettingsScreen(
 
         if (quarantined.isNotEmpty()) {
             item(key = "quarantine") {
+                val quarantineUnreadableTemplate = stringResource(
+                    R.string.ui_settingsscreen_quarantine_unreadable,
+                )
+                val quarantineCountsTemplate = stringResource(
+                    R.string.ui_settingsscreen_quarantine_counts,
+                )
+                val recoveredFileTemplate = stringResource(R.string.ui_settingsscreen_recovered_file)
+                val copyNotRestoredMessage = stringResource(
+                    R.string.ui_settingsscreen_copy_could_not_be_restored,
+                )
+                val discardedFileTemplate = stringResource(
+                    R.string.ui_settingsscreen_discarded_file,
+                )
                 PanelCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                        Text("Unreadable copies", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "A document that could not be read is kept here instead of being overwritten. " +
-                                "Try to open it, or take a restore point from above.",
+                            stringResource(R.string.ui_settingsscreen_unreadable_copies),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Text(
+                            stringResource(R.string.ui_settingsscreen_unreadable_copies_help),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1774,8 +2352,21 @@ fun SettingsScreen(
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    text = file.name + if (parsed == null) " · cannot be read" else
-                                        " · ${parsed.items.size} bills · ${parsed.shifts.size} nights",
+                                    text = if (parsed == null) {
+                                        String.format(
+                                            locale,
+                                            quarantineUnreadableTemplate,
+                                            file.name,
+                                        )
+                                    } else {
+                                        String.format(
+                                            locale,
+                                            quarantineCountsTemplate,
+                                            file.name,
+                                            parsed.items.size,
+                                            parsed.shifts.size,
+                                        )
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     modifier = Modifier.weight(1f),
                                 )
@@ -1783,16 +2374,28 @@ fun SettingsScreen(
                                     TextButton(onClick = {
                                         if (actions.replaceAll(parsed)) {
                                             refresh++
-                                            onMessage("Recovered ${file.name}")
+                                            onMessage(
+                                                String.format(
+                                                    Locale.getDefault(),
+                                                    recoveredFileTemplate,
+                                                    file.name,
+                                                ),
+                                            )
                                         } else {
-                                            onMessage("That copy could not be restored")
+                                            onMessage(copyNotRestoredMessage)
                                         }
                                     }) { Text(stringResource(R.string.ui_settingsscreen_recover)) }
                                 }
                                 TextButton(onClick = {
                                     BudgetStore.discardQuarantined(file)
                                     refresh++
-                                    onMessage("Discarded ${file.name}")
+                                    onMessage(
+                                        String.format(
+                                            Locale.getDefault(),
+                                            discardedFileTemplate,
+                                            file.name,
+                                        ),
+                                    )
                                 }) { Text(stringResource(R.string.ui_settingsscreen_discard)) }
                             }
                         }
@@ -1802,11 +2405,16 @@ fun SettingsScreen(
         }
 
         item(key = "demo") {
+            val demoLoadedMessage = stringResource(R.string.ui_settingsscreen_demo_week_loaded)
+            val demoFailedMessage = stringResource(R.string.ui_settingsscreen_demo_load_failed)
             PanelCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text("Demonstration data", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Fill the app with a made-up week to show someone how it works, then clear it. Your own budget is snapshotted first.",
+                        stringResource(R.string.ui_settingsscreen_demonstration_data),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        stringResource(R.string.ui_settingsscreen_demonstration_help),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1816,17 +2424,27 @@ fun SettingsScreen(
                             onClick = {
                                 if (actions.loadDemo()) {
                                     refresh++
-                                    onMessage("Demo week loaded")
+                                    onMessage(demoLoadedMessage)
                                 } else {
-                                    onMessage("Could not load the demo")
+                                    onMessage(demoFailedMessage)
                                 }
                             },
                             modifier = Modifier.weight(1f),
-                        ) { Text("Load demo", maxLines = 1) }
+                        ) {
+                            Text(
+                                stringResource(R.string.ui_settingsscreen_load_demo),
+                                maxLines = 1,
+                            )
+                        }
                         OutlinedButton(
                             onClick = { confirmClear = true },
                             modifier = Modifier.weight(1f),
-                        ) { Text("Clear all", maxLines = 1) }
+                        ) {
+                            Text(
+                                stringResource(R.string.ui_settingsscreen_clear_all),
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
             }
@@ -1835,9 +2453,12 @@ fun SettingsScreen(
         item(key = "walkthrough") {
             PanelCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text("Setup walkthrough", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "A short tour of the six steps from an empty install to tonight's number.",
+                        stringResource(R.string.ui_settingsscreen_setup_walkthrough),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        stringResource(R.string.ui_settingsscreen_setup_walkthrough_help),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1853,8 +2474,8 @@ fun SettingsScreen(
         }
         item(key = "widget-header") {
             CollapsibleHeader(
-                title = "Home screen",
-                summary = "Widget, diagnostics and the numbers on Tonight",
+                title = stringResource(R.string.ui_settingsscreen_home_screen),
+                summary = stringResource(R.string.ui_settingsscreen_home_screen_summary),
                 open = openSection == "widget",
                 onToggle = { openSection = if (openSection == "widget") null else "widget" },
             )
@@ -1863,13 +2484,28 @@ fun SettingsScreen(
         if (openSection == "widget") {
 
         item(key = "widget") {
+            val widgetLogLabel = stringResource(R.string.ui_settingsscreen_widget_log)
+            val widgetLastDidTemplate = stringResource(R.string.ui_settingsscreen_widget_last_did)
+            val widgetNoAttemptMessage = stringResource(R.string.ui_settingsscreen_widget_no_attempt)
+            val widgetRedrawMessage = stringResource(
+                R.string.ui_settingsscreen_widget_redraw_requested,
+            )
+            val noWidgetLogMessage = stringResource(R.string.ui_settingsscreen_no_widget_log)
+            val widgetLogCopiedMessage = stringResource(
+                R.string.ui_settingsscreen_widget_log_copied,
+            )
+            val tileAddPromptMessage = stringResource(R.string.ui_settingsscreen_tile_add_prompt)
             val status = WidgetLog.last(context)
             PanelCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text("Widget", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        text = status?.let { "What it last did:\n$it" }
-                            ?: "No attempt recorded yet. Add it from your launcher's widget picker.",
+                        stringResource(R.string.ui_settingsscreen_widget),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        text = status?.let {
+                            String.format(Locale.getDefault(), widgetLastDidTemplate, it)
+                        } ?: widgetNoAttemptMessage,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1879,18 +2515,18 @@ fun SettingsScreen(
                             onClick = {
                                 WidgetUpdater.request(context)
                                 refresh++
-                                onMessage("Asked the widget to redraw")
+                                onMessage(widgetRedrawMessage)
                             },
                             modifier = Modifier.weight(1f),
                         ) { Text(stringResource(R.string.ui_settingsscreen_redraw)) }
                         OutlinedButton(
                             onClick = {
                                 val history = WidgetLog.full(context)
-                                if (history == null) onMessage("No widget log yet")
+                                if (history == null) onMessage(noWidgetLogMessage)
                                 else {
                                     clipboardScope.launch {
-                                        clipboard.setClipEntry(textEntry("Widget log", history))
-                                        onMessage("Widget log copied")
+                                        clipboard.setClipEntry(textEntry(widgetLogLabel, history))
+                                        onMessage(widgetLogCopiedMessage)
                                     }
                                 }
                             },
@@ -1901,7 +2537,7 @@ fun SettingsScreen(
                     OutlinedButton(
                         onClick = {
                             TonightTileService.requestAdd(context)
-                            onMessage("Android will ask before adding the tile")
+                            onMessage(tileAddPromptMessage)
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text(stringResource(R.string.ui_settingsscreen_add_quick_settings_tile)) }
@@ -1910,12 +2546,30 @@ fun SettingsScreen(
         }
 
         item(key = "diagnostics") {
+            val problemLogLabel = stringResource(R.string.ui_settingsscreen_problem_log)
+            val problemLogNewestTemplate = stringResource(
+                R.string.ui_settingsscreen_problem_log_newest_last,
+            )
+            val problemLogEmptyMessage = stringResource(
+                R.string.ui_settingsscreen_problem_log_empty,
+            )
+            val nothingInLogMessage = stringResource(R.string.ui_settingsscreen_nothing_in_log)
+            val problemLogCopiedMessage = stringResource(
+                R.string.ui_settingsscreen_problem_log_copied,
+            )
+            val problemLogClearedMessage = stringResource(
+                R.string.ui_settingsscreen_problem_log_cleared,
+            )
             PanelCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text("Problem log", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        text = logTail?.let { "Newest last:\n$it" }
-                            ?: "Nothing recorded. Crashes, failed saves and refused API calls will appear here.",
+                        problemLogLabel,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        text = logTail?.let {
+                            String.format(Locale.getDefault(), problemLogNewestTemplate, it)
+                        } ?: problemLogEmptyMessage,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1924,37 +2578,42 @@ fun SettingsScreen(
                         OutlinedButton(
                             onClick = {
                                 val full = AppLog.full(context)
-                                if (full == null) onMessage("Nothing in the log")
+                                if (full == null) onMessage(nothingInLogMessage)
                                 else {
                                     clipboardScope.launch {
-                                        clipboard.setClipEntry(textEntry("Problem log", full))
-                                        onMessage("Problem log copied")
+                                        clipboard.setClipEntry(textEntry(problemLogLabel, full))
+                                        onMessage(problemLogCopiedMessage)
                                     }
                                 }
                             },
                             modifier = Modifier.weight(1f),
-                        ) { Text("Copy", maxLines = 1) }
+                        ) { Text(stringResource(R.string.ui_settingsscreen_copy), maxLines = 1) }
                         OutlinedButton(
                             onClick = {
                                 AppLog.clear(context)
                                 refresh++
-                                onMessage("Problem log cleared")
+                                onMessage(problemLogClearedMessage)
                             },
                             modifier = Modifier.weight(1f),
-                        ) { Text("Clear", maxLines = 1) }
+                        ) { Text(stringResource(R.string.ui_components_clear), maxLines = 1) }
                     }
                 }
             }
         }
 
         item(key = "tonight-numbers") {
+            val tonightsNumbersLabel = stringResource(R.string.ui_settingsscreen_tonights_numbers)
+            val tonightsNumbersCopiedMessage = stringResource(
+                R.string.ui_settingsscreen_tonights_numbers_copied,
+            )
             PanelCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text("Tonight's numbers", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        text = "Copies the figures every surface shows — the shade line, the target, " +
-                            "the balances, the bills and both logs — as text. A wrong number can then be " +
-                            "pasted instead of photographed.",
+                        tonightsNumbersLabel,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        stringResource(R.string.ui_settingsscreen_tonights_numbers_help),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1963,13 +2622,21 @@ fun SettingsScreen(
                         onClick = {
                             clipboardScope.launch {
                                 clipboard.setClipEntry(
-                                    textEntry("Tonight's numbers", Diagnostics.snapshot(context, state)),
+                                    textEntry(
+                                        tonightsNumbersLabel,
+                                        Diagnostics.snapshot(context, state),
+                                    ),
                                 )
-                                onMessage("Tonight's numbers copied")
+                                onMessage(tonightsNumbersCopiedMessage)
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text("Copy tonight's numbers", maxLines = 1) }
+                    ) {
+                        Text(
+                            stringResource(R.string.ui_settingsscreen_copy_tonights_numbers),
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }
@@ -1977,8 +2644,8 @@ fun SettingsScreen(
         }
         item(key = "release-header") {
             CollapsibleHeader(
-                title = "Release readiness",
-                summary = "Version, build and what is installed",
+                title = stringResource(R.string.ui_settingsscreen_release_readiness),
+                summary = stringResource(R.string.ui_settingsscreen_release_readiness_summary),
                 open = openSection == "release",
                 onToggle = { openSection = if (openSection == "release") null else "release" },
             )
@@ -1990,16 +2657,39 @@ fun SettingsScreen(
             val targetSdk = context.applicationInfo.targetSdkVersion
             PanelCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                    KeyValueRow("Version", "${BuildConfig.VERSION_NAME} · build ${BuildConfig.VERSION_CODE}")
-                    KeyValueRow("Target SDK", targetSdk.toString())
-                    KeyValueRow("Signed build", if (BuildConfig.DEBUG) "debug (not for sharing)" else "release")
-                    KeyValueRow("Android backup", "off")
-                    KeyValueRow("Accounts and sync", "none")
+                    KeyValueRow(
+                        stringResource(R.string.ui_settingsscreen_version),
+                        stringResource(
+                            R.string.ui_settingsscreen_version_build,
+                            BuildConfig.VERSION_NAME,
+                            BuildConfig.VERSION_CODE,
+                        ),
+                    )
+                    KeyValueRow(
+                        stringResource(R.string.ui_settingsscreen_target_sdk),
+                        targetSdk.toString(),
+                    )
+                    KeyValueRow(
+                        stringResource(R.string.ui_settingsscreen_signed_build),
+                        stringResource(
+                            if (BuildConfig.DEBUG) {
+                                R.string.ui_settingsscreen_debug_not_for_sharing
+                            } else {
+                                R.string.ui_settingsscreen_release
+                            },
+                        ),
+                    )
+                    KeyValueRow(
+                        stringResource(R.string.ui_settingsscreen_android_backup),
+                        stringResource(R.string.ui_settingsscreen_backup_off),
+                    )
+                    KeyValueRow(
+                        stringResource(R.string.ui_settingsscreen_accounts_and_sync),
+                        stringResource(R.string.ui_settingsscreen_sync_none),
+                    )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "Google Play requires a target SDK within one year of the latest Android release; " +
-                            "check this number before any store upload. A privacy policy is needed because " +
-                            "the coach can send figures to Google.",
+                        stringResource(R.string.ui_settingsscreen_release_readiness_help),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -2009,7 +2699,7 @@ fun SettingsScreen(
 
         item(key = "version") {
             Text(
-                "Gig Budget ${BuildConfig.VERSION_NAME}",
+                stringResource(R.string.ui_settingsscreen_version_footer, BuildConfig.VERSION_NAME),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -2018,29 +2708,19 @@ fun SettingsScreen(
     }
 
     previewing?.let { preview ->
+        val restoredTemplate = stringResource(R.string.ui_settingsscreen_restored_at)
+        val restoredMessage = String.format(locale, restoredTemplate, preview.savedAt)
+        val restoreFailedMessage = stringResource(R.string.ui_settingsscreen_restore_failed)
         AlertDialog(
             onDismissRequest = { previewing = null },
             title = { Text(stringResource(R.string.ui_settingsscreen_restore_this_point)) },
-            text = {
-                Text(
-                    "${preview.savedAt}\n\n" +
-                        "${Money.format(preview.balancesCents)} in hand · ${preview.bills} open " +
-                        "bill${if (preview.bills == 1) "" else "s"} · ${preview.shifts} " +
-                        "night${if (preview.shifts == 1) "" else "s"} · ${preview.fillUps} " +
-                        "fill-up${if (preview.fillUps == 1) "" else "s"}\n\n" +
-                        "Everything on this phone is replaced by that copy. A restore point of the " +
-                        "current budget is kept first.",
-                )
-            },
+            text = { Text(restorePreviewText(preview)) },
             confirmButton = {
                 TextButton(onClick = {
                     val ok = actions.restoreSnapshot(preview.name)
                     previewing = null
                     if (ok) refresh++
-                    onMessage(
-                        if (ok) "Restored ${preview.savedAt}"
-                        else "Restore failed; your current budget was kept",
-                    )
+                    onMessage(if (ok) restoredMessage else restoreFailedMessage)
                 }) { Text(stringResource(R.string.ui_ideacards_restore)) }
             },
             dismissButton = { TextButton(onClick = { previewing = null }) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) } },
@@ -2048,72 +2728,37 @@ fun SettingsScreen(
     }
 
     if (folderPassphrase) {
+        val weeklyCopySetUpMessage = stringResource(R.string.ui_settingsscreen_weekly_copy_set_up)
         PassphraseDialog(
-            title = "Passphrase for the weekly copy",
-            confirmLabel = "Save passphrase",
-            hint = "Every weekly copy is sealed with this one. It is kept on this phone so the copy " +
-                "can be written without asking.",
+            title = stringResource(R.string.ui_settingsscreen_passphrase_weekly_copy_title),
+            confirmLabel = stringResource(R.string.ui_settingsscreen_save_passphrase),
+            hint = stringResource(R.string.ui_settingsscreen_passphrase_weekly_copy_hint),
             sealing = true,
             onDismiss = { folderPassphrase = false },
             onSubmit = { pass ->
                 BackupFolder.setPassphrase(context, pass)
                 folderPassphrase = false
                 refresh++
-                onMessage("Weekly copy set up")
+                onMessage(weeklyCopySetUpMessage)
             },
         )
     }
 
     importPreview?.let { incoming ->
         val diff = importDiff
+        val backupImportedMessage = stringResource(R.string.ui_settingsscreen_backup_imported)
+        val importFailedMessage = stringResource(R.string.ui_settingsscreen_import_failed)
         AlertDialog(
             onDismissRequest = { importPreview = null },
             title = { Text(stringResource(R.string.ui_settingsscreen_replace_this_budget_with_the)) },
-            text = {
-                Text(
-                    buildString {
-                        if (diff != null) {
-                            appendLine(
-                                "The file holds ${diff.billsAfter} " +
-                                    "bill${if (diff.billsAfter == 1) "" else "s"} and " +
-                                    "${diff.nightsAfter} night${if (diff.nightsAfter == 1) "" else "s"}.",
-                            )
-                            appendLine()
-                            appendLine(
-                                "Adds ${diff.billsAdded} bill${if (diff.billsAdded == 1) "" else "s"}, " +
-                                    "removes ${diff.billsRemoved}.",
-                            )
-                            appendLine(
-                                "Adds ${diff.nightsAdded} night${if (diff.nightsAdded == 1) "" else "s"}, " +
-                                    "removes ${diff.nightsRemoved}.",
-                            )
-                            appendLine(
-                                "Money on hand ${Money.format(diff.balancesBeforeCents)} → " +
-                                    "${Money.format(diff.balancesAfterCents)}.",
-                            )
-                            if (diff.losesAnything) {
-                                appendLine()
-                                appendLine("This file takes something away.")
-                            }
-                            appendLine()
-                        }
-                        append(
-                            "Everything on this phone is replaced. A restore point of what is there " +
-                                "now is kept first, and Put it back undoes the import.",
-                        )
-                    },
-                )
-            },
+            text = { Text(importPreviewText(diff)) },
             confirmButton = {
                 TextButton(onClick = {
                     val ok = actions.importBackup(incoming)
                     importPreview = null
                     undoPoint = BudgetStore.undoPoint(context)
                     refresh++
-                    onMessage(
-                        if (ok) "Backup imported"
-                        else "Import failed; your current budget was kept",
-                    )
+                    onMessage(if (ok) backupImportedMessage else importFailedMessage)
                 }) { Text(stringResource(R.string.ui_settingsscreen_import)) }
             },
             dismissButton = { TextButton(onClick = { importPreview = null }) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) } },
@@ -2121,17 +2766,18 @@ fun SettingsScreen(
     }
 
     if (sealingExport) {
+        val couldNotSealMessage = stringResource(R.string.ui_settingsscreen_could_not_seal_file)
         PassphraseDialog(
-            title = "Seal this backup",
-            confirmLabel = "Seal and save",
-            hint = "The file stays a Gig Budget backup; opening it asks for this passphrase.",
+            title = stringResource(R.string.ui_settingsscreen_seal_this_backup),
+            confirmLabel = stringResource(R.string.ui_settingsscreen_seal_and_save),
+            hint = stringResource(R.string.ui_settingsscreen_seal_backup_hint),
             error = passphraseError,
             sealing = true,
             onDismiss = { sealingExport = false },
             onSubmit = { passphrase ->
                 val sealed = BackupSeal.seal(BudgetStore.encode(state).toString(), passphrase)
                 if (sealed == null) {
-                    passphraseError = "Could not seal that file. Try a longer passphrase."
+                    passphraseError = couldNotSealMessage
                 } else {
                     sealedText = sealed
                     sealingExport = false
@@ -2142,22 +2788,28 @@ fun SettingsScreen(
     }
 
     sealedImport?.let { text ->
+        val passphraseDoesNotOpenMessage = stringResource(
+            R.string.ui_settingsscreen_passphrase_does_not_open,
+        )
+        val openedNotBackupMessage = stringResource(
+            R.string.ui_settingsscreen_file_opened_not_backup,
+        )
         PassphraseDialog(
-            title = "Open this backup",
-            confirmLabel = "Open",
-            hint = "This file is sealed. Enter the passphrase it was saved with.",
+            title = stringResource(R.string.ui_settingsscreen_open_this_backup),
+            confirmLabel = stringResource(R.string.ui_settingsscreen_open),
+            hint = stringResource(R.string.ui_settingsscreen_open_backup_hint),
             error = passphraseError,
             sealing = false,
             onDismiss = { sealedImport = null },
             onSubmit = { passphrase ->
                 val plain = BackupSeal.open(text, passphrase)
                 if (plain == null) {
-                    passphraseError = "That passphrase does not open this file."
+                    passphraseError = passphraseDoesNotOpenMessage
                     return@PassphraseDialog
                 }
                 val restored = runCatching { BudgetStore.decodeBackup(JSONObject(plain)) }.getOrNull()
                 if (restored == null) {
-                    passphraseError = "The file opened but is not a Gig Budget backup."
+                    passphraseError = openedNotBackupMessage
                 } else {
                     sealedImport = null
                     importDiff = BackupDiff.between(state, restored)
@@ -2172,27 +2824,21 @@ fun SettingsScreen(
     }
 
     if (confirmClear) {
+        val allDataClearedMessage = stringResource(R.string.ui_settingsscreen_all_data_cleared)
+        val couldNotClearDataMessage = stringResource(R.string.ui_settingsscreen_could_not_clear_data)
         AlertDialog(
             onDismissRequest = { confirmClear = false },
             title = { Text(stringResource(R.string.ui_settingsscreen_clear_all_data)) },
-            text = {
-                Text(
-                    "Bills, shifts, fuel and balances are removed and the app returns to setup. " +
-                        "A restore point is kept: choose Restore a backup on the setup screen, or " +
-                        "Restore points in Settings, to bring it back. " +
-                        "Plaid bank links are stored separately; disconnect them from Money first " +
-                        "or they will remain connected.",
-                )
-            },
+            text = { Text(stringResource(R.string.ui_settingsscreen_clear_all_data_help)) },
             confirmButton = {
                 TextButton(onClick = {
                     if (actions.clearAll()) {
                         refresh++
                         confirmClear = false
-                        onMessage("All data cleared")
+                        onMessage(allDataClearedMessage)
                     } else {
                         confirmClear = false
-                        onMessage("Could not clear the data")
+                        onMessage(couldNotClearDataMessage)
                     }
                 }) { Text(stringResource(R.string.ui_settingsscreen_clear_everything)) }
             },
@@ -2219,6 +2865,9 @@ fun SettingsScreen(
             initialHour = initial.hour,
             initialMinute = initial.minute,
         )
+        val shiftTimeInvalidMessage = stringResource(
+            R.string.ui_settingsscreen_shift_time_invalid_time,
+        )
         AlertDialog(
             onDismissRequest = {
                 pickingShiftStart = false
@@ -2230,22 +2879,32 @@ fun SettingsScreen(
             },
             title = {
                 val day = editingNightDay?.getDisplayName(TextStyle.FULL, locale)
-                Text(if (editingStart) {
-                    if (day == null) "Shift starts" else "$day shift starts"
-                } else {
-                    if (day == null) "Shift ends" else "$day shift ends"
-                })
+                Text(
+                    when {
+                        editingStart && day == null -> stringResource(
+                            R.string.ui_settingsscreen_shift_starts,
+                        )
+                        editingStart -> stringResource(
+                            R.string.ui_settingsscreen_day_shift_starts,
+                            day ?: "",
+                        )
+                        day == null -> stringResource(R.string.ui_settingsscreen_shift_ends)
+                        else -> stringResource(R.string.ui_settingsscreen_day_shift_ends, day)
+                    },
+                )
             },
             text = {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     TimePicker(state = picker)
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        if (editingStart) {
-                            "Any time of day. Keep this shift between 1 and 12 hours long."
-                        } else {
-                            "An end earlier than the start means the next morning."
-                        },
+                        stringResource(
+                            if (editingStart) {
+                                R.string.ui_settingsscreen_time_picker_start_help
+                            } else {
+                                R.string.ui_settingsscreen_time_picker_end_help
+                            },
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -2262,7 +2921,7 @@ fun SettingsScreen(
                             ?: state.settings.shiftEndMinuteOfDay else minute
                         val candidateLength = (candidateEnd - candidateStart + 1_440) % 1_440
                         if (candidateLength !in 60..720) {
-                            shiftWindowError = "That time creates a shift shorter than 1 hour or longer than 12 hours. The saved time was left unchanged."
+                            shiftWindowError = shiftTimeInvalidMessage
                             return@TextButton
                         }
                         shiftWindowError = null
@@ -2285,7 +2944,17 @@ fun SettingsScreen(
                             pendingShiftEndMinute = null
                         }
                     },
-                ) { Text(if (editingNightDay != null) "Preview change" else "Set time") }
+                ) {
+                    Text(
+                        stringResource(
+                            if (editingNightDay != null) {
+                                R.string.ui_settingsscreen_preview_change
+                            } else {
+                                R.string.ui_dialogs_set_time
+                            },
+                        ),
+                    )
+                }
             },
             dismissButton = {
                 TextButton(
@@ -2330,6 +2999,14 @@ fun SettingsScreen(
                 newEndMinuteOfDay = pendingEnd,
             )
         }
+        val unavailableText = stringResource(R.string.ui_settingsscreen_unavailable)
+        val endSavedFutureMessage = stringResource(
+            R.string.ui_settingsscreen_end_saved_future_shifts,
+        )
+        val thisShiftWillEndTemplate = stringResource(R.string.ui_settingsscreen_this_shift_will_end)
+        val applyEndFailedMessage = stringResource(
+            R.string.ui_settingsscreen_could_not_apply_end_time,
+        )
         AlertDialog(
             onDismissRequest = {
                 confirmingShiftEndChange = false
@@ -2338,9 +3015,11 @@ fun SettingsScreen(
             title = { Text(stringResource(R.string.ui_settingsscreen_a_shift_is_running)) },
             text = {
                 Text(
-                    "This shift is set to end ${settingsDateTime(currentDeadline)}. The selected " +
-                        "end would be ${proposedDeadline?.let(::settingsDateTime) ?: "unavailable"}. " +
-                        "Choose whether to apply it to this shift or save it for future shifts.",
+                    stringResource(
+                        R.string.ui_settingsscreen_running_shift_end_help,
+                        settingsDateTime(currentDeadline),
+                        proposedDeadline?.let(::settingsDateTime) ?: unavailableText,
+                    ),
                 )
             },
             confirmButton = {
@@ -2349,7 +3028,7 @@ fun SettingsScreen(
                         actions.setShiftEndTime(pendingEnd)
                         confirmingShiftEndChange = false
                         pendingShiftEndMinute = null
-                        onMessage("End time saved for future shifts")
+                        onMessage(endSavedFutureMessage)
                     }) { Text(stringResource(R.string.ui_settingsscreen_future_shifts_only)) }
                     TextButton(onClick = {
                         val deadline = proposedDeadline
@@ -2359,9 +3038,15 @@ fun SettingsScreen(
                         } else if (actions.applyShiftEndToActiveShift(pendingEnd)) {
                             confirmingShiftEndChange = false
                             pendingShiftEndMinute = null
-                            onMessage("This shift will end ${settingsDateTime(deadline)}")
+                            onMessage(
+                                String.format(
+                                    Locale.getDefault(),
+                                    thisShiftWillEndTemplate,
+                                    settingsDateTime(deadline),
+                                ),
+                            )
                         } else {
-                            shiftWindowError = "Could not apply that end time. Check storage and try again."
+                            shiftWindowError = applyEndFailedMessage
                             confirmingShiftEndChange = false
                         }
                     }) { Text(stringResource(R.string.ui_settingsscreen_apply_to_current_shift)) }
@@ -2385,14 +3070,16 @@ fun SettingsScreen(
                 newEndMinuteOfDay = pendingEnd,
             )
         }
+        val shiftClosedNowMessage = stringResource(R.string.ui_settingsscreen_shift_closed_now)
         AlertDialog(
             onDismissRequest = { confirmingPassedShiftEnd = false },
             title = { Text(stringResource(R.string.ui_settingsscreen_that_time_has_passed)) },
             text = {
                 Text(
-                    "The selected end ${proposedDeadline?.let(::settingsDateTime) ?: ""} is already " +
-                        "past for this shift. Close the shift now or edit the end time. It will not " +
-                        "be moved to tomorrow automatically.",
+                    stringResource(
+                        R.string.ui_settingsscreen_passed_shift_end_help,
+                        proposedDeadline?.let(::settingsDateTime) ?: "",
+                    ),
                 )
             },
             confirmButton = {
@@ -2401,7 +3088,7 @@ fun SettingsScreen(
                     actions.stopShift()
                     confirmingPassedShiftEnd = false
                     pendingShiftEndMinute = null
-                    onMessage("Shift closed now · finish logging the night")
+                    onMessage(shiftClosedNowMessage)
                 }) { Text(stringResource(R.string.ui_settingsscreen_close_shift_now)) }
             },
             dismissButton = {
@@ -2430,6 +3117,8 @@ fun SettingsScreen(
             LocalTime.of(sourceWindow.endMinuteOfDay / 60, sourceWindow.endMinuteOfDay % 60),
         )
         val sourceName = copyShiftFrom.getDisplayName(TextStyle.FULL, locale)
+        val copyLineTemplate = stringResource(R.string.ui_settingsscreen_copy_shift_times_line)
+        val copiedTimesTemplate = stringResource(R.string.ui_settingsscreen_copied_times_to_days)
         AlertDialog(
             onDismissRequest = { copyingShiftTimes = false },
             title = { Text(stringResource(R.string.ui_settingsscreen_copy_shift_times)) },
@@ -2451,7 +3140,15 @@ fun SettingsScreen(
                             )
                         }
                     }
-                    Text("$sourceName · $startLabel to $endLabel · select nights to replace")
+                    Text(
+                        String.format(
+                            locale,
+                            copyLineTemplate,
+                            sourceName,
+                            startLabel,
+                            endLabel,
+                        ),
+                    )
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -2468,7 +3165,7 @@ fun SettingsScreen(
                         }
                     }
                     Text(
-                        "Only recurring hours change. Driving days and any running shift end stay the same.",
+                        stringResource(R.string.ui_settingsscreen_copy_shift_times_help),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -2488,9 +3185,28 @@ fun SettingsScreen(
                         val days = copyShiftTo.sortedBy { it.value }
                             .joinToString { it.getDisplayName(TextStyle.SHORT, locale) }
                         copyingShiftTimes = false
-                        onMessage("Copied $startLabel–$endLabel to $days")
+                        onMessage(
+                            String.format(
+                                Locale.getDefault(),
+                                copiedTimesTemplate,
+                                startLabel,
+                                endLabel,
+                                days,
+                            ),
+                        )
                     },
-                ) { Text("Copy to ${copyShiftTo.size} ${if (copyShiftTo.size == 1) "night" else "nights"}") }
+                ) {
+                    Text(
+                        stringResource(
+                            if (copyShiftTo.size == 1) {
+                                R.string.ui_settingsscreen_copy_to_night_one
+                            } else {
+                                R.string.ui_settingsscreen_copy_to_night_many
+                            },
+                            copyShiftTo.size,
+                        ),
+                    )
+                }
             },
             dismissButton = {
                 TextButton(onClick = { copyingShiftTimes = false }) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) }
@@ -2499,6 +3215,7 @@ fun SettingsScreen(
     }
 
     pendingNightShiftWindow?.let { (day, window) ->
+        val dayShiftSavedTemplate = stringResource(R.string.ui_settingsscreen_day_shift_saved)
         ShiftWindowChangePreviewDialog(
             state = state,
             day = day,
@@ -2508,12 +3225,21 @@ fun SettingsScreen(
             onConfirm = {
                 actions.setNightShiftWindow(day, window.startMinuteOfDay, window.endMinuteOfDay)
                 pendingNightShiftWindow = null
-                onMessage("${day.getDisplayName(TextStyle.SHORT, locale)} shift saved")
+                onMessage(
+                    String.format(
+                        Locale.getDefault(),
+                        dayShiftSavedTemplate,
+                        day.getDisplayName(TextStyle.SHORT, locale),
+                    ),
+                )
             },
         )
     }
 
     pendingCutoffMinute?.let { minute ->
+        val budgetDayClosesTemplate = stringResource(
+            R.string.ui_settingsscreen_budget_day_now_closes,
+        )
         CutoffChangePreviewDialog(
             state = state,
             minuteOfDay = minute,
@@ -2521,9 +3247,102 @@ fun SettingsScreen(
             onConfirm = {
                 actions.setCutoffTime(minute)
                 pendingCutoffMinute = null
-                onMessage("Budget day now closes at ${Dates.clockLabel(LocalTime.of(minute / 60, minute % 60))}")
+                onMessage(
+                    String.format(
+                        Locale.getDefault(),
+                        budgetDayClosesTemplate,
+                        Dates.clockLabel(LocalTime.of(minute / 60, minute % 60)),
+                    ),
+                )
             },
         )
+    }
+}
+
+@Composable
+private fun restorePreviewText(preview: BudgetStore.SnapshotInfo): String {
+    val bills = if (preview.bills == 1) {
+        stringResource(R.string.ui_settingsscreen_open_bill_one, preview.bills)
+    } else {
+        stringResource(R.string.ui_settingsscreen_open_bill_many, preview.bills)
+    }
+    val nights = if (preview.shifts == 1) {
+        stringResource(R.string.ui_settingsscreen_night_one, preview.shifts)
+    } else {
+        stringResource(R.string.ui_settingsscreen_night_many, preview.shifts)
+    }
+    val fillUps = if (preview.fillUps == 1) {
+        stringResource(R.string.ui_settingsscreen_fillup_one, preview.fillUps)
+    } else {
+        stringResource(R.string.ui_settingsscreen_fillup_many, preview.fillUps)
+    }
+    return stringResource(
+        R.string.ui_settingsscreen_restore_preview_summary,
+        preview.savedAt,
+        Money.format(preview.balancesCents),
+        bills,
+        nights,
+        fillUps,
+    )
+}
+
+@Composable
+private fun importPreviewText(diff: BackupDiff?): String {
+    val finalNote = stringResource(R.string.ui_settingsscreen_import_final_note)
+    if (diff == null) return finalNote
+    val billsAfter = if (diff.billsAfter == 1) {
+        stringResource(R.string.ui_settingsscreen_bill_one, diff.billsAfter)
+    } else {
+        stringResource(R.string.ui_settingsscreen_bill_many, diff.billsAfter)
+    }
+    val nightsAfter = if (diff.nightsAfter == 1) {
+        stringResource(R.string.ui_settingsscreen_night_one, diff.nightsAfter)
+    } else {
+        stringResource(R.string.ui_settingsscreen_night_many, diff.nightsAfter)
+    }
+    val billsAdded = if (diff.billsAdded == 1) {
+        stringResource(R.string.ui_settingsscreen_bill_one, diff.billsAdded)
+    } else {
+        stringResource(R.string.ui_settingsscreen_bill_many, diff.billsAdded)
+    }
+    val nightsAdded = if (diff.nightsAdded == 1) {
+        stringResource(R.string.ui_settingsscreen_night_one, diff.nightsAdded)
+    } else {
+        stringResource(R.string.ui_settingsscreen_night_many, diff.nightsAdded)
+    }
+    val fileHolds = stringResource(
+        R.string.ui_settingsscreen_import_file_holds,
+        billsAfter,
+        nightsAfter,
+    )
+    val addsBills = stringResource(
+        R.string.ui_settingsscreen_import_adds_removes,
+        billsAdded,
+        diff.billsRemoved,
+    )
+    val addsNights = stringResource(
+        R.string.ui_settingsscreen_import_adds_removes,
+        nightsAdded,
+        diff.nightsRemoved,
+    )
+    val moneyOnHand = stringResource(
+        R.string.ui_settingsscreen_import_money_on_hand,
+        Money.format(diff.balancesBeforeCents),
+        Money.format(diff.balancesAfterCents),
+    )
+    val takesAway = stringResource(R.string.ui_settingsscreen_import_takes_away)
+    return buildString {
+        appendLine(fileHolds)
+        appendLine()
+        appendLine(addsBills)
+        appendLine(addsNights)
+        appendLine(moneyOnHand)
+        if (diff.losesAnything) {
+            appendLine()
+            appendLine(takesAway)
+        }
+        appendLine()
+        append(finalNote)
     }
 }
 
@@ -2575,52 +3394,81 @@ private fun ShiftWindowChangePreviewDialog(
             .minByOrNull { it.second }
     }
     val dayName = day.getDisplayName(TextStyle.FULL, locale)
+    val listAnd = stringResource(R.string.ui_settingsscreen_list_and)
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Review $dayName shift") },
+        title = { Text(stringResource(R.string.ui_settingsscreen_review_day_shift, dayName)) },
         text = {
             Column(
                 modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("${Dates.short(night)} · ${Dates.clockLabel(start)} to ${Dates.clockLabel(end)}")
                 Text(
-                    "The shift ends ${settingsDateTime(endAt)}. Budget night closes ${settingsDateTime(cutoffAt)}.",
+                    stringResource(
+                        R.string.ui_settingsscreen_night_window_line,
+                        Dates.short(night),
+                        Dates.clockLabel(start),
+                        Dates.clockLabel(end),
+                    ),
+                )
+                Text(
+                    stringResource(
+                        R.string.ui_settingsscreen_shift_ends_budget_closes,
+                        settingsDateTime(endAt),
+                        settingsDateTime(cutoffAt),
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 if (budgetDates.size > 1) {
                     Text(
-                        "This shift crosses the budget cutoff. Close-out will ask for separate final totals for " +
-                            budgetDates.joinToString(" and ") { Dates.short(it) } + ".",
+                        stringResource(
+                            R.string.ui_settingsscreen_crosses_cutoff,
+                            budgetDates.joinToString(listAnd) { Dates.short(it) },
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary,
                     )
                 } else {
                     Text(
-                        "Work in this window stays on ${Dates.short(night)}'s budget night.",
+                        stringResource(
+                            R.string.ui_settingsscreen_stays_on_budget_night,
+                            Dates.short(night),
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 if (targetChanged && beforeNight != null && afterNight != null) {
                     Text(
-                        "${Dates.short(night)} target · ${Money.format(beforeNight.totalCents)} → " +
-                            "${Money.format(afterNight.totalCents)} " +
-                            "(${Money.format(beforeNight.shortfallCents)} → ${Money.format(afterNight.shortfallCents)} left)",
+                        stringResource(
+                            R.string.ui_settingsscreen_target_change_line,
+                            Dates.short(night),
+                            Money.format(beforeNight.totalCents),
+                            Money.format(afterNight.totalCents),
+                            Money.format(beforeNight.shortfallCents),
+                            Money.format(afterNight.shortfallCents),
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
                 upcomingBill?.let { (item, dueAt, afterShift) ->
                     Text(
-                        "Next bill deadline · ${item.name} at ${settingsDateTime(dueAt)}" +
-                            if (afterShift) ". It falls after this shift." else ". Earnings after it cannot fund this bill.",
+                        stringResource(
+                            if (afterShift) {
+                                R.string.ui_settingsscreen_next_bill_deadline_after
+                            } else {
+                                R.string.ui_settingsscreen_next_bill_deadline_cannot_fund
+                            },
+                            item.name,
+                            settingsDateTime(dueAt),
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = if (afterShift) MaterialTheme.colorScheme.onSurfaceVariant
                         else MaterialTheme.colorScheme.error,
                     )
                 }
                 Text(
-                    "Only recurring hours change. Driving days stay the same, and a running shift keeps its saved end.",
+                    stringResource(R.string.ui_settingsscreen_shift_window_review_help),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -2664,26 +3512,39 @@ private fun CutoffChangePreviewDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Before · ${Dates.short(beforeDate)} closes ${budgetNightEndLabel(state.settings, beforeDate)}",
+                    stringResource(
+                        R.string.ui_settingsscreen_before_closes,
+                        Dates.short(beforeDate),
+                        budgetNightEndLabel(state.settings, beforeDate),
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Text(
-                    "${Money.format(beforeNight?.totalCents ?: 0L)} target · " +
-                        "${Money.format(beforeNight?.shortfallCents ?: 0L)} left",
+                    stringResource(
+                        R.string.ui_settingsscreen_target_left_line,
+                        Money.format(beforeNight?.totalCents ?: 0L),
+                        Money.format(beforeNight?.shortfallCents ?: 0L),
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Text(
-                    "After · ${Dates.short(afterDate)} closes ${budgetNightEndLabel(proposedSettings, afterDate)}",
+                    stringResource(
+                        R.string.ui_settingsscreen_after_closes,
+                        Dates.short(afterDate),
+                        budgetNightEndLabel(proposedSettings, afterDate),
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Text(
-                    "${Money.format(afterNight?.totalCents ?: 0L)} target · " +
-                        "${Money.format(afterNight?.shortfallCents ?: 0L)} left",
+                    stringResource(
+                        R.string.ui_settingsscreen_target_left_line,
+                        Money.format(afterNight?.totalCents ?: 0L),
+                        Money.format(afterNight?.shortfallCents ?: 0L),
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Text(
-                    "A new cutoff can move due amounts between adjacent budget nights. New shift earnings " +
-                        "use this boundary; saved shifts keep their recorded dates. Review Plan after saving.",
+                    stringResource(R.string.ui_settingsscreen_cutoff_change_help),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -2729,6 +3590,9 @@ private fun CollapsibleHeader(
 ) {
     // The chevron turns to point at what the tap did, so the row reads as open or shut even when the
     // card beneath it has scrolled out of view.
+    val stateText = stringResource(
+        if (open) R.string.ui_settingsscreen_expanded else R.string.ui_settingsscreen_collapsed,
+    )
     val rotation by animateFloatAsState(
         targetValue = if (open) 180f else 0f,
         animationSpec = spring(stiffness = 700f),
@@ -2739,7 +3603,7 @@ private fun CollapsibleHeader(
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.large)
             .clickable(role = Role.Button, onClick = onToggle)
-            .semantics { stateDescription = if (open) "Expanded" else "Collapsed" }
+            .semantics { stateDescription = stateText }
             .padding(start = 12.dp, end = 10.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

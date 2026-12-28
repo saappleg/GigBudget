@@ -1,8 +1,6 @@
 package com.steven.nightlybudget.domain
 
 import java.time.LocalTime
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 /**
  * Nights grouped by the hour they started, so the app can say what a late start is worth against an
@@ -73,11 +71,9 @@ object Hours {
         )
     }
 
-    private val hourLabel: DateTimeFormatter = DateTimeFormatter.ofPattern("h a", Locale.US)
-
     /** "9 PM" — the label a driver reads, not a 24-hour figure, and no minutes on a whole hour. */
     fun label(hour: Int): String =
-        LocalTime.of(hour.coerceIn(0, 23), 0).format(hourLabel)
+        LocalTime.of(hour.coerceIn(0, 23), 0).format(DomainText.formatter("h a"))
 
     /** "10 PM – 1 AM" for a run of hours, in the order the night runs. */
     fun rangeLabel(from: Int, to: Int): String =

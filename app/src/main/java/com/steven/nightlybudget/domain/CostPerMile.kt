@@ -58,22 +58,27 @@ data class CostPerMileReading(
     val differencePerMileCents: Long?
         get() = if (hasMeasured && hasEstimate) measuredPerMileCents - estimatePerMileCents else null
     val estimateLabel: String
-        get() = if (hasEstimate) "${Money.format(estimatePerMileCents)}/mi" else "Not set"
+        get() = if (hasEstimate) "${Money.format(estimatePerMileCents)}/mi"
+        else DomainText.t("Not set", "Sin configurar")
     val measuredLabel: String
-        get() = if (hasMeasured) "${Money.format(measuredPerMileCents)}/mi" else "No reading"
+        get() = if (hasMeasured) "${Money.format(measuredPerMileCents)}/mi"
+        else DomainText.t("No reading", "Sin lectura")
     val milesLabel: String get() = CostPerMile.milesText(milesTenths)
     val totalCostLabel: String get() = Money.format(totalCostCents)
     val sourceLabel: String
         get() = when (milesSource) {
-            MileageSource.ODOMETER -> "odometer readings"
-            MileageSource.LOGGED_NIGHTS -> "logged night miles"
-            MileageSource.NONE -> "no miles"
+            MileageSource.ODOMETER -> DomainText.t("odometer readings", "lecturas del odómetro")
+            MileageSource.LOGGED_NIGHTS -> DomainText.t("logged night miles", "millas de noches registradas")
+            MileageSource.NONE -> DomainText.t("no miles", "sin millas")
         }
 
     /** "1,240.0 mi over 92 days" for the sample line; null without a measured window. */
     val sampleLabel: String?
         get() = if (start == null || days <= 0) null
-        else "$milesLabel over $days ${if (days == 1) "day" else "days"} (${sourceLabel})"
+        else DomainText.t(
+            "$milesLabel over $days ${if (days == 1) "day" else "days"} (${sourceLabel})",
+            "$milesLabel en $days ${if (days == 1) "día" else "días"} (${sourceLabel})",
+        )
 }
 
 object CostPerMile {

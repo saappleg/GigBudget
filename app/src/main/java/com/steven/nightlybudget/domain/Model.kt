@@ -6,10 +6,18 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 
 /** What an account is for: where money sits, or an app that pays. */
-enum class AccountKind(val label: String) {
-    BANK("Bank account"),
-    CASH("Cash account"),
-    GIG("Gig app"),
+enum class AccountKind {
+    BANK,
+    CASH,
+    GIG,
+    ;
+
+    val label: String
+        get() = when (this) {
+            BANK -> DomainText.t("Bank account", "Cuenta bancaria")
+            CASH -> DomainText.t("Cash account", "Cuenta de efectivo")
+            GIG -> DomainText.t("Gig app", "App de reparto")
+        }
 }
 
 /**
@@ -124,7 +132,8 @@ data class Account(
 
 /**
  * A standing rule for payouts: each time a payout of [from] lands, move [percent] of it into [to].
- * One rule at a time; null means every payout stays where it landed until the driver moves it.
+ * A short list of rules can split each payout; an empty list means every payout stays where it
+ * landed until the driver moves it.
  */
 data class AutoTransfer(
     val from: Account,
@@ -135,6 +144,35 @@ data class AutoTransfer(
 
     /** How much of a landed payout of [cents] moves: rounded down to whole cents. */
     fun shareCents(cents: Long): Long = if (!valid || cents <= 0L) 0L else cents * percent / 100L
+}
+
+/** Rules that keep a set of payout transfers safe: real accounts, no repeats, shares up to 100%. */
+object AutoTransfers {
+    /** The most standing rules one budget can hold. */
+    const val MAX_RULES = 8
+
+    /** True when every rule is usable and one app's shares never add up to more than 100%. */
+    fun valid(rules: List<AutoTransfer>, accounts: Collection<Account>): Boolean {
+        if (rules.size > MAX_RULES) return false
+        val ids = accounts.map { it.id }.toSet()
+        val sources = accounts.filter { it.gig }.map { it.id }.toSet()
+        if (rules.any { it.from.id !in sources || it.to.id !in ids || !it.valid }) return false
+        if (rules.map { it.from.id to it.to.id }.toSet().size != rules.size) return false
+        return rules.groupBy { it.from.id }.all { (_, group) -> group.sumOf { it.percent } <= 100 }
+    }
+
+    /** Keeps the usable rules in order, dropping bad ones and anything over a 100% total. */
+    fun clean(rules: List<AutoTransfer>, accounts: Collection<Account>): List<AutoTransfer> {
+        val kept = mutableListOf<AutoTransfer>()
+        val seen = mutableSetOf<Pair<String, String>>()
+        rules.forEach { rule ->
+            if (kept.size >= MAX_RULES) return@forEach
+            val key = rule.from.id to rule.to.id
+            if (!valid(listOf(rule), accounts) || !seen.add(key)) return@forEach
+            if (valid(kept + rule, accounts)) kept += rule else seen.remove(key)
+        }
+        return kept
+    }
 }
 
 /** Cash-advance limits the driver can manually mirror from each platform's own app. */
@@ -169,25 +207,49 @@ object BackupBalancePrograms {
 }
 
 /** What a car cost was for. Tyres and insurance are the two that arrive without warning. */
-enum class CarCostKind(val label: String) {
-    REPAIR("Repair"),
-    TYRES("Tyres"),
-    SERVICE("Service"),
-    INSURANCE("Insurance"),
-    REGISTRATION("Registration"),
-    OTHER("Other"),
+enum class CarCostKind {
+    REPAIR,
+    TYRES,
+    SERVICE,
+    INSURANCE,
+    REGISTRATION,
+    OTHER,
+    ;
+
+    val label: String
+        get() = when (this) {
+            REPAIR -> DomainText.t("Repair", "Reparación")
+            TYRES -> DomainText.t("Tyres", "Llantas")
+            SERVICE -> DomainText.t("Service", "Servicio")
+            INSURANCE -> DomainText.t("Insurance", "Seguro")
+            REGISTRATION -> DomainText.t("Registration", "Registro")
+            OTHER -> DomainText.t("Other", "Otro")
+        }
 }
 
-enum class Recurrence(val label: String) {
-    ONE_TIME("One time"),
-    DAILY("Daily"),
-    WEEKLY("Weekly"),
-    BIWEEKLY("Every 2 weeks"),
-    MONTHLY("Monthly"),
+enum class Recurrence {
+    ONE_TIME,
+    DAILY,
+    WEEKLY,
+    BIWEEKLY,
+    MONTHLY,
     /** Registration, insurance, an inspection: the bills that wreck a week once or twice a year. */
-    QUARTERLY("Every 3 months"),
-    YEARLY("Yearly"),
-    SEMIMONTHLY("Twice a month"),
+    QUARTERLY,
+    YEARLY,
+    SEMIMONTHLY,
+    ;
+
+    val label: String
+        get() = when (this) {
+            ONE_TIME -> DomainText.t("One time", "Una vez")
+            DAILY -> DomainText.t("Daily", "Diario")
+            WEEKLY -> DomainText.t("Weekly", "Semanal")
+            BIWEEKLY -> DomainText.t("Every 2 weeks", "Cada 2 semanas")
+            MONTHLY -> DomainText.t("Monthly", "Mensual")
+            QUARTERLY -> DomainText.t("Every 3 months", "Cada 3 meses")
+            YEARLY -> DomainText.t("Yearly", "Anual")
+            SEMIMONTHLY -> DomainText.t("Twice a month", "Dos veces al mes")
+        }
 }
 
 data class BudgetItem(
@@ -268,9 +330,11 @@ data class BudgetItem(
     /** "Sat, Nov 22 at 9:30 PM", or just the day when no time was set. */
     val dueLabel: String
         get() {
-            val day = due?.let { Dates.short(it) } ?: "no due date"
+            val day = due?.let { Dates.short(it) }
+                ?: DomainText.t("no due date", "sin fecha de vencimiento")
             val clock = dueClock ?: return day
-            return "$day at ${Dates.clockLabel(clock)}"
+            val time = Dates.clockLabel(clock)
+            return DomainText.t("$day at $time", "$day a las $time")
         }
 
     /**
@@ -560,7 +624,9 @@ data class Shift(
     val otherDetail: List<NightCost>
         get() = when {
             otherItems.isNotEmpty() -> otherItems
-            otherCents > 0L -> listOf(NightCost("Tolls & parking", otherCents))
+            otherCents > 0L -> listOf(
+                NightCost(DomainText.t("Tolls & parking", "Peajes y estacionamiento"), otherCents),
+            )
             else -> emptyList()
         }
 
@@ -791,6 +857,12 @@ data class Settings(
      * summary and the history charts are aligned to this day, not to Monday.
      */
     val payoutDay: DayOfWeek = DayOfWeek.MONDAY,
+    /**
+     * A payout weekday chosen for one weekly app. Missing apps use [payoutDay], which also stays
+     * the day the budget week starts. Apps that pay on different days then show the right next
+     * payout, reminder and check window without moving the week.
+     */
+    val payoutDays: Map<Account, DayOfWeek> = emptyMap(),
     /** Nightly reminder notification. */
     val remindersEnabled: Boolean = true,
     /** False until first-run setup has been completed on this device. */
@@ -881,6 +953,11 @@ data class Settings(
      */
     val taxPaidThrough: String = "",
     /**
+     * The driver's own cents per mile for a standard-rate mileage deduction. 0 leaves the deduction
+     * off; the app never guesses a rate.
+     */
+    val mileageRateCents: Long = 0L,
+    /**
      * Service tracking: how many whole miles between services, the odometer reading at the last
      * one and its date. A zero interval leaves the tracker off.
      */
@@ -892,6 +969,10 @@ data class Settings(
      * for that date. Off by default: it is a new notification the driver chooses to get.
      */
     val logNudgeEnabled: Boolean = false,
+    /** One reminder on each weekly app's payout day when money is waiting. Off by default. */
+    val payoutReminderEnabled: Boolean = false,
+    /** One reminder seven days before each estimated tax deadline while a tax rate is set. */
+    val taxReminderEnabled: Boolean = false,
     /**
      * The gig apps this driver actually works. Every app starts on, so a budget saved before
      * this setting existed keeps reading the same; cash and the bank are always shown because
@@ -910,10 +991,11 @@ data class Settings(
      */
     val retiredAccounts: List<Account> = emptyList(),
     /**
-     * Optional standing rule: when a payout of [AutoTransfer.from] lands, move [AutoTransfer.percent]
-     * of it into [AutoTransfer.to] in the same step. Null leaves every payout where it landed.
+     * Optional standing rules: when a payout of [AutoTransfer.from] lands, move its share into
+     * [AutoTransfer.to] in the same step. Empty leaves every payout where it landed. The shares for
+     * one app add up to no more than 100%.
      */
-    val autoTransfer: AutoTransfer? = null,
+    val autoTransfers: List<AutoTransfer> = emptyList(),
     /** Light, dark, or whatever the phone is doing. */
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     /**
@@ -972,6 +1054,13 @@ data class Settings(
     /** "6:00 PM – 11:00 PM", with the end on the next calendar day when it wraps. */
     val shiftWindowLabel: String
         get() = "${Dates.clockLabel(shiftStartTime)} – ${Dates.clockLabel(shiftEndTime)}"
+
+    /** The weekday [account] pays out on: its own choice when set, else the shared [payoutDay]. */
+    fun payoutDayFor(account: Account): DayOfWeek = payoutDays[account] ?: payoutDay
+
+    /** Rules whose source is [platform], in saved order. */
+    fun autoTransferRulesFor(platform: Account): List<AutoTransfer> =
+        autoTransfers.filter { it.valid && it.from.id == platform.id }
 
     /** What every gated surface reads instead of asking about purchases itself. */
     val entitlements: Entitlements
@@ -1150,25 +1239,46 @@ data class AppState(
      */
     fun accountRemovalBlocker(account: Account, ignoreBalance: Boolean = false): String? {
         if (account.builtIn) return if (account.gig) {
-            "${account.label} is a built-in app. Switch it off to hide it; its history stays."
+            DomainText.t(
+                "${account.label} is a built-in app. Switch it off to hide it; its history stays.",
+                "${account.label} es una app integrada. Desactívala para ocultarla; su historial se conserva.",
+            )
         } else {
-            "${account.label} is part of Gig Budget and cannot be removed."
+            DomainText.t(
+                "${account.label} is part of Gig Budget and cannot be removed.",
+                "${account.label} es parte de Gig Budget y no se puede quitar.",
+            )
         }
-        if (settings.customAccounts.none { it.id == account.id }) return "That account is not saved."
+        if (settings.customAccounts.none { it.id == account.id }) {
+            return DomainText.t("That account is not saved.", "Esa cuenta no está guardada.")
+        }
         val held = balance(account)
         if (held != 0L && !ignoreBalance) {
-            return "Set the ${account.label} balance to $0.00 first. It holds ${Money.format(held)}."
+            return DomainText.t(
+                "Set the ${account.label} balance to $0.00 first. It holds ${Money.format(held)}.",
+                "Primero pon el saldo de ${account.label} en $0.00. Tiene ${Money.format(held)}.",
+            )
         }
         if (pendingBalance(account) > 0L) {
-            return "${account.label} still has a pending payout. Record the payout first."
+            return DomainText.t(
+                "${account.label} still has a pending payout. Record the payout first.",
+                "${account.label} todavía tiene un pago pendiente. Registra el pago primero.",
+            )
         }
         if (backupBalanceOwed(account) > 0L) {
-            return "${account.label} still owes ${Money.format(backupBalanceOwed(account))} in backup funds. " +
-                "Record the repayment first."
+            return DomainText.t(
+                "${account.label} still owes ${Money.format(backupBalanceOwed(account))} in backup funds. " +
+                    "Record the repayment first.",
+                "${account.label} todavía debe ${Money.format(backupBalanceOwed(account))} en fondos de reserva. " +
+                    "Registra el pago primero.",
+            )
         }
         val bill = items.firstOrNull { !it.closed && it.payingAccount?.id == account.id }
         if (bill != null) {
-            return "${account.label} pays ${bill.name}. Pick another account for that bill first."
+            return DomainText.t(
+                "${account.label} pays ${bill.name}. Pick another account for that bill first.",
+                "${account.label} paga ${bill.name}. Elige otra cuenta para esa factura primero.",
+            )
         }
         return null
     }

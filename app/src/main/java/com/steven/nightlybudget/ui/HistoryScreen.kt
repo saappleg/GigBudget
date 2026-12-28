@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -52,6 +54,7 @@ import com.steven.nightlybudget.domain.Coach
 import com.steven.nightlybudget.domain.Idle
 import com.steven.nightlybudget.domain.Insights
 import com.steven.nightlybudget.domain.Mileage
+import com.steven.nightlybudget.domain.ProFeature
 import com.steven.nightlybudget.domain.RateTrend
 import com.steven.nightlybudget.domain.Money
 import com.steven.nightlybudget.domain.NightCurve
@@ -92,6 +95,8 @@ fun HistoryScreen(
     onMessage: (String) -> Unit = {},
     /** Sends the driver to Settings from the settle-up card. */
     onOpenSettings: () -> Unit = {},
+    /** Sends the driver to the plans when a locked Pro option asks to be opened. */
+    onOpenPro: () -> Unit = {},
     /** Reports a delete with an Undo action instead of stopping to confirm it. */
     onUndo: (String, () -> Unit) -> Unit = { text, _ -> onMessage(text) },
 ) {
@@ -162,6 +167,14 @@ fun HistoryScreen(
     // A week statement is the settle-up arithmetic written down, so it is generated from the same
     // engine rather than from a second set of sums.
     val context = LocalContext.current
+    val weekStatementSaved = stringResource(R.string.ui_historyscreen_week_statement_saved)
+    val weekStatementFailed = stringResource(R.string.ui_historyscreen_week_statement_failed)
+    val closingPointSaved = stringResource(R.string.ui_historyscreen_closing_point_saved)
+    val closingPointFailed = stringResource(R.string.ui_historyscreen_closing_point_failed)
+    val nightDeleted = stringResource(R.string.ui_historyscreen_night_deleted)
+    val nightUpdated = stringResource(R.string.ui_historyscreen_night_updated)
+    val nightLoggedTemplate = stringResource(R.string.ui_historyscreen_night_logged)
+    val nightsStartTemplate = stringResource(R.string.ui_historyscreen_nights_now_start)
     var statementText by remember { mutableStateOf<String?>(null) }
     val statementLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/plain"),
@@ -173,7 +186,7 @@ fun HistoryScreen(
             context.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) }
                 ?: error("no stream")
         }.isSuccess
-        onMessage(if (ok) "Week statement saved" else "Could not save that statement")
+        onMessage(if (ok) weekStatementSaved else weekStatementFailed)
     }
     // Both ranges save the same way: the text is built, then the picker is asked where it goes.
     fun saveStatement(text: String, name: String) {
@@ -197,7 +210,23 @@ fun HistoryScreen(
         item(key = "hero") { IncomeHero(insights) }
 
         item(key = "recent-header") {
-            SectionHeader(text = "Nights", trailing = Nights.label(activePlatform, nights.size))
+            SectionHeader(
+                text = stringResource(R.string.ui_historyscreen_nights),
+                trailing = if (activePlatform == NightPlatform.ANY) {
+                    stringResource(
+                        R.string.ui_historyscreen_nights_label,
+                        nights.size,
+                        if (nights.size == 1) "" else "s",
+                    )
+                } else {
+                    stringResource(
+                        R.string.ui_historyscreen_nights_label_platform,
+                        nights.size,
+                        if (nights.size == 1) "" else "s",
+                        activePlatform.label,
+                    )
+                },
+            )
         }
 
         item(key = "night-filters") {
@@ -208,7 +237,15 @@ fun HistoryScreen(
                             FilterChip(
                                 selected = range == option,
                                 onClick = { range = option },
-                                label = { Text(option.label) },
+                                label = {
+                                    Text(
+                                        when (option) {
+                                            NightRange.ALL -> stringResource(R.string.ui_historyscreen_range_all)
+                                            NightRange.WEEK -> stringResource(R.string.ui_historyscreen_range_week)
+                                            NightRange.MONTH -> stringResource(R.string.ui_historyscreen_range_month)
+                                        },
+                                    )
+                                },
                             )
                         }
                     }
@@ -223,13 +260,21 @@ fun HistoryScreen(
                                 FilterChip(
                                     selected = activePlatform == option,
                                     onClick = { platform = option },
-                                    label = { Text(option.label) },
+                                    label = {
+                                        Text(
+                                            if (option == NightPlatform.ANY) {
+                                                stringResource(R.string.ui_historyscreen_platform_any)
+                                            } else {
+                                                option.label
+                                            },
+                                        )
+                                    },
                                 )
                             }
                     }
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "Tap a night to see its whole receipt, or to fix it.",
+                        stringResource(R.string.ui_historyscreen_tap_night),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -242,9 +287,9 @@ fun HistoryScreen(
                 val filtered = range != NightRange.ALL || activePlatform != NightPlatform.ANY
                 Text(
                     if (filtered) {
-                        "No nights match this filter. Widen it, or log a shift on Tonight."
+                        stringResource(R.string.ui_historyscreen_no_nights_filtered)
                     } else {
-                        "No nights logged yet. Log a shift on Tonight."
+                        stringResource(R.string.ui_historyscreen_no_nights_empty)
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -265,16 +310,26 @@ fun HistoryScreen(
                     onClick = { showAllNights = !showAllNights },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(if (showAllNights) "Show fewer nights" else "Show all ${nights.size} nights")
+                    Text(
+                        if (showAllNights) {
+                            stringResource(R.string.ui_historyscreen_show_fewer)
+                        } else {
+                            stringResource(R.string.ui_historyscreen_show_all, nights.size)
+                        },
+                    )
                 }
             }
         }
         item(key = "week-tools") {
             ExpandablePanel(
-                title = "Week overview",
+                title = stringResource(R.string.ui_historyscreen_week_overview),
                 summary = insights.weeks.lastOrNull()?.let {
-                    "${Money.format(it.earnedCents)} earned this pay week · ${it.nights} nights"
-                } ?: "Weekly timeline, settle-up and statement exports",
+                    stringResource(
+                        R.string.ui_historyscreen_week_overview_summary,
+                        Money.format(it.earnedCents),
+                        it.nights,
+                    )
+                } ?: stringResource(R.string.ui_historyscreen_week_overview_empty),
             ) {
                 WeekTimeline(state, target.today) { loggingDate = it }
                 Spacer(Modifier.height(10.dp))
@@ -283,7 +338,7 @@ fun HistoryScreen(
                     onSetDrivingDays = onOpenSettings,
                     onSaveClosingPoint = {
                         val saved = actions.saveRestorePoint("week-close")
-                        onMessage(if (saved) "Closing point saved" else "Could not save that point")
+                        onMessage(if (saved) closingPointSaved else closingPointFailed)
                     },
                     onSaveStatement = {
                         saveStatement(
@@ -301,10 +356,12 @@ fun HistoryScreen(
                 Spacer(Modifier.height(10.dp))
                 PanelCard(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                        Text("Hand it to someone", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "The nights as logged, over a month or a quarter — for a rental company, a " +
-                                "landlord or a lender. Takings, tips, costs and miles as recorded, nothing more.",
+                            stringResource(R.string.ui_historyscreen_hand_it_to_someone),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Text(
+                            stringResource(R.string.ui_historyscreen_hand_it_to_someone_intro),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -344,23 +401,30 @@ fun HistoryScreen(
 
         item(key = "earnings-trends") {
             ExpandablePanel(
-                title = "Pay weeks & trends",
+                title = stringResource(R.string.ui_historyscreen_pay_weeks_trends),
                 summary = if (insights.isEmpty) {
-                    "Log a night to see weekly totals and earning patterns"
+                    stringResource(R.string.ui_historyscreen_pay_weeks_empty)
                 } else {
-                    "${insights.nightsWorked} nights · avg ${Money.format(insights.averagePerNightCents)}/night"
+                    stringResource(
+                        R.string.ui_historyscreen_pay_weeks_summary,
+                        insights.nightsWorked,
+                        Money.format(insights.averagePerNightCents),
+                    )
                 },
             ) {
                 SectionHeader(
-                    text = "Pay weeks",
-                    trailing = "starting ${state.settings.payoutDay.name.lowercase().replaceFirstChar { it.uppercase() }}",
+                    text = stringResource(R.string.ui_historyscreen_pay_weeks),
+                    trailing = stringResource(
+                        R.string.ui_historyscreen_starting_on,
+                        state.settings.payoutDay.name.lowercase().replaceFirstChar { it.uppercase() },
+                    ),
                 )
                 Spacer(Modifier.height(8.dp))
                 PanelCard(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
                         if (insights.isEmpty) {
                             Text(
-                                "Log your first shift and this fills in: takings per pay week, your average night and where the money came from.",
+                                stringResource(R.string.ui_historyscreen_first_shift_fills_in),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -382,9 +446,13 @@ fun HistoryScreen(
 
         item(key = "platform-breakdown") {
             ExpandablePanel(
-                title = "Where it came from",
-                summary = "${Money.format(insights.totalEarnedCents)} earned · " +
-                    "gas ${Money.format(insights.gasCents)} · food ${Money.format(insights.foodCents)}",
+                title = stringResource(R.string.ui_historyscreen_where_it_came_from),
+                summary = stringResource(
+                    R.string.ui_historyscreen_where_summary,
+                    Money.format(insights.totalEarnedCents),
+                    Money.format(insights.gasCents),
+                    Money.format(insights.foodCents),
+                ),
             ) {
                 PanelCard(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
@@ -393,9 +461,21 @@ fun HistoryScreen(
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
                         Spacer(Modifier.height(12.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            StatTile("Gas", Money.format(insights.gasCents), Modifier.weight(1f))
-                            StatTile("Food", Money.format(insights.foodCents), Modifier.weight(1f))
-                            StatTile("Tolls", Money.format(insights.otherCents), Modifier.weight(1f))
+                            StatTile(
+                                stringResource(R.string.ui_historyscreen_gas),
+                                Money.format(insights.gasCents),
+                                Modifier.weight(1f),
+                            )
+                            StatTile(
+                                stringResource(R.string.ui_historyscreen_food),
+                                Money.format(insights.foodCents),
+                                Modifier.weight(1f),
+                            )
+                            StatTile(
+                                stringResource(R.string.ui_historyscreen_tolls),
+                                Money.format(insights.otherCents),
+                                Modifier.weight(1f),
+                            )
                         }
                         Spacer(Modifier.height(14.dp))
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
@@ -408,29 +488,40 @@ fun HistoryScreen(
 
         item(key = "night-performance") {
             ExpandablePanel(
-                title = "Per-night results",
+                title = stringResource(R.string.ui_historyscreen_per_night_results),
                 summary = if (insights.isEmpty) {
-                    "Averages and best night appear after you log shifts"
+                    stringResource(R.string.ui_historyscreen_per_night_empty)
                 } else {
-                    "Avg ${Money.format(insights.averagePerNightCents)} gross · " +
-                        "${Money.format(insights.netPerNightCents)} after gas & food"
+                    stringResource(
+                        R.string.ui_historyscreen_per_night_summary,
+                        Money.format(insights.averagePerNightCents),
+                        Money.format(insights.netPerNightCents),
+                    )
                 },
             ) {
                 PanelCard(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            StatTile("Nights", "${insights.nightsWorked}", Modifier.weight(1f))
-                            StatTile("Average", Money.format(insights.averagePerNightCents), Modifier.weight(1f))
+                            StatTile(
+                                stringResource(R.string.ui_historyscreen_nights),
+                                "${insights.nightsWorked}",
+                                Modifier.weight(1f),
+                            )
+                            StatTile(
+                                stringResource(R.string.ui_historyscreen_average),
+                                Money.format(insights.averagePerNightCents),
+                                Modifier.weight(1f),
+                            )
                         }
                         Spacer(Modifier.height(12.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             StatTile(
-                                "Best night",
+                                stringResource(R.string.ui_historyscreen_best_night),
                                 insights.bestNight?.let { Money.format(it.cents) } ?: "—",
                                 Modifier.weight(1f),
                             )
                             StatTile(
-                                "Tip: aim for",
+                                stringResource(R.string.ui_historyscreen_tip_aim_for),
                                 Money.format(target.weekSummary.targetCents / target.weekSummary.nightsLeft.coerceAtLeast(1)),
                                 Modifier.weight(1f),
                             )
@@ -438,13 +529,16 @@ fun HistoryScreen(
                         Spacer(Modifier.height(12.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             StatTile(
-                                "After gas & food",
+                                stringResource(R.string.ui_historyscreen_after_gas_food),
                                 Money.format(insights.netPerNightCents),
                                 Modifier.weight(1f),
                             )
                             StatTile(
-                                "Gas took",
-                                "${(insights.gasShareOfGross * 100).roundToInt()}% of gross",
+                                stringResource(R.string.ui_historyscreen_gas_took),
+                                stringResource(
+                                    R.string.ui_historyscreen_percent_of_gross,
+                                    (insights.gasShareOfGross * 100).roundToInt(),
+                                ),
                                 Modifier.weight(1f),
                             )
                         }
@@ -452,12 +546,12 @@ fun HistoryScreen(
                             Spacer(Modifier.height(12.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 StatTile(
-                                    "After the car",
+                                    stringResource(R.string.ui_historyscreen_after_the_car),
                                     Money.format(insights.netAfterCarPerNightCents),
                                     Modifier.weight(1f),
                                 )
                                 StatTile(
-                                    "Car wear",
+                                    stringResource(R.string.ui_historyscreen_car_wear),
                                     Money.format(insights.wearCents),
                                     Modifier.weight(1f),
                                 )
@@ -469,8 +563,12 @@ fun HistoryScreen(
                             // A long night with an ordinary gross hides here: fine on dollars, worst of
                             // the week per hour.
                             Text(
-                                "Worst paid hour · ${Dates.short(weakest.date)} at " +
-                                    "${Money.format(weakest.perHourCents)}/hr over ${ShiftClock.short(weakest.minutes.toLong())}",
+                                stringResource(
+                                    R.string.ui_historyscreen_worst_paid_hour,
+                                    Dates.short(weakest.date),
+                                    Money.format(weakest.perHourCents),
+                                    ShiftClock.short(weakest.minutes.toLong()),
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -485,8 +583,8 @@ fun HistoryScreen(
         if (!hours.isEmpty || state.shifts.any { it.timedFares.isNotEmpty() }) {
             item(key = "clock-analysis") {
                 ExpandablePanel(
-                    title = "By the clock",
-                    summary = "Hourly earnings and the point the night slowed down",
+                    title = stringResource(R.string.ui_historyscreen_by_the_clock),
+                    summary = stringResource(R.string.ui_historyscreen_by_the_clock_summary),
                 ) {
                     if (!hours.isEmpty) {
                         HoursCard(
@@ -494,7 +592,13 @@ fun HistoryScreen(
                             currentStartHour = state.settings.shiftStartHour,
                             onUseStartHour = { hour ->
                                 actions.setShiftStartHour(hour)
-                                onMessage("Nights now start at ${Hours.label(hour)}")
+                                onMessage(
+                                    String.format(
+                                        Locale.getDefault(),
+                                        nightsStartTemplate,
+                                        Hours.label(hour),
+                                    ),
+                                )
                             },
                         )
                     }
@@ -510,9 +614,12 @@ fun HistoryScreen(
         if (idle.hasReading) {
             item(key = "idle-analysis") {
                 ExpandablePanel(
-                    title = "Time that paid nothing",
-                    summary = "${idle.idleLabel ?: "No idle time"} idle · " +
-                        "${idle.measurableNights} nights measured",
+                    title = stringResource(R.string.ui_historyscreen_time_paid_nothing),
+                    summary = stringResource(
+                        R.string.ui_historyscreen_idle_summary,
+                        idle.idleLabel ?: stringResource(R.string.ui_historyscreen_no_idle_time),
+                        idle.measurableNights,
+                    ),
                 ) {
                     IdleCard(reading = idle)
                 }
@@ -522,9 +629,12 @@ fun HistoryScreen(
         if (allowance.hasReading) {
             item(key = "night-costs") {
                 ExpandablePanel(
-                    title = "Gas & food",
-                    summary = "Actual ${Money.format(allowance.actualPerNightCents)}/night · " +
-                        "planned ${Money.format(allowance.plannedPerNightCents)}",
+                    title = stringResource(R.string.ui_historyscreen_gas_food),
+                    summary = stringResource(
+                        R.string.ui_historyscreen_allowance_summary,
+                        Money.format(allowance.actualPerNightCents),
+                        Money.format(allowance.plannedPerNightCents),
+                    ),
                 ) {
                     AllowanceCard(allowance)
                 }
@@ -534,26 +644,35 @@ fun HistoryScreen(
         if (miles.loggedTenths > 0) {
             item(key = "car-details") {
                 ExpandablePanel(
-                    title = "The car",
+                    title = stringResource(R.string.ui_historyscreen_the_car),
                     summary = if (miles.hasReading) {
-                        "${Coach.tenthsToMiles(miles.loggedTenths)} mi logged · " +
-                            "${(miles.paidShare * 100).roundToInt()}% offer-paid"
+                        stringResource(
+                            R.string.ui_historyscreen_car_summary_reading,
+                            Coach.tenthsToMiles(miles.loggedTenths),
+                            (miles.paidShare * 100).roundToInt(),
+                        )
                     } else {
-                        "${Coach.tenthsToMiles(miles.loggedTenths)} mi logged · log offers for paid-mile share"
+                        stringResource(
+                            R.string.ui_historyscreen_car_summary_no_offers,
+                            Coach.tenthsToMiles(miles.loggedTenths),
+                        )
                     },
                 ) {
                     PanelCard(modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                            Text("Business miles", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                stringResource(R.string.ui_historyscreen_business_miles),
+                                style = MaterialTheme.typography.titleSmall,
+                            )
                             Spacer(Modifier.height(8.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 StatTile(
-                                    "Logged",
+                                    stringResource(R.string.ui_historyscreen_logged),
                                     "${Coach.tenthsToMiles(miles.loggedTenths)} mi",
                                     Modifier.weight(1f),
                                 )
                                 StatTile(
-                                    "Nights with miles",
+                                    stringResource(R.string.ui_historyscreen_nights_with_miles),
                                     "${state.shifts.count { it.milesTenths > 0 }}",
                                     Modifier.weight(1f),
                                 )
@@ -562,12 +681,12 @@ fun HistoryScreen(
                                 Spacer(Modifier.height(12.dp))
                                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     StatTile(
-                                        "Paid miles",
+                                        stringResource(R.string.ui_historyscreen_paid_miles),
                                         "${Coach.tenthsToMiles(miles.paidTenths)} mi",
                                         Modifier.weight(1f),
                                     )
                                     StatTile(
-                                        "Deadhead",
+                                        stringResource(R.string.ui_historyscreen_deadhead),
                                         "${Coach.tenthsToMiles(miles.deadheadTenths)} mi",
                                         Modifier.weight(1f),
                                     )
@@ -575,10 +694,14 @@ fun HistoryScreen(
                                 if (mileRevenueCents > 0L && mileCostCents > 0L) {
                                     Spacer(Modifier.height(8.dp))
                                     Text(
-                                        "A mile paid ${Money.format(mileRevenueCents)} and cost " +
-                                            "${Money.format(mileCostCents)} — " +
-                                            "${Money.format((mileRevenueCents - mileCostCents).coerceAtLeast(0L))} " +
-                                            "kept.",
+                                        stringResource(
+                                            R.string.ui_historyscreen_mile_paid_cost,
+                                            Money.format(mileRevenueCents),
+                                            Money.format(mileCostCents),
+                                            Money.format(
+                                                (mileRevenueCents - mileCostCents).coerceAtLeast(0L),
+                                            ),
+                                        ),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.primary,
                                     )
@@ -586,21 +709,23 @@ fun HistoryScreen(
                                 Spacer(Modifier.height(10.dp))
                                 GaugeBar(
                                     progress = miles.paidShare,
-                                    label = "Share of miles an accepted offer paid for",
+                                    label = stringResource(R.string.ui_historyscreen_paid_share_label),
                                 )
                                 Spacer(Modifier.height(6.dp))
                                 Text(
-                                    "${(miles.paidShare * 100).roundToInt()}% of your miles were on an " +
-                                        "accepted offer, from ${miles.acceptedOffers} " +
-                                        "offer${if (miles.acceptedOffers == 1) "" else "s"} you logged.",
+                                    stringResource(
+                                        R.string.ui_historyscreen_paid_share_line,
+                                        (miles.paidShare * 100).roundToInt(),
+                                        miles.acceptedOffers,
+                                        if (miles.acceptedOffers == 1) "" else "s",
+                                    ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.primary,
                                 )
                                 if (miles.offersExceedLog) {
                                     Spacer(Modifier.height(4.dp))
                                     Text(
-                                        "The accepted offers add up to more miles than the nights record, so " +
-                                            "some nights are missing their miles and the share is a floor.",
+                                        stringResource(R.string.ui_historyscreen_offers_exceed_log),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.error,
                                     )
@@ -609,15 +734,109 @@ fun HistoryScreen(
                             Spacer(Modifier.height(6.dp))
                             Text(
                                 text = if (miles.hasReading) {
-                                    "Paid miles are the trips the offers show; the rest is the pickup leg " +
-                                        "and the drive home. Fuel money stays on the fill-up log."
+                                    stringResource(R.string.ui_historyscreen_paid_miles_explainer)
                                 } else {
-                                    "These are the miles you typed on a night. Log an offer you accepted and " +
-                                        "the paid share fills in. Fuel money stays on the fill-up log."
+                                    stringResource(R.string.ui_historyscreen_typed_miles_explainer)
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                            Spacer(Modifier.height(12.dp))
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            // The deduction is the Pro option. The driver sets the rate; the app
+                            // never guesses a bracket or supplies one.
+                            ProGate(
+                                entitlements = state.settings.entitlements,
+                                feature = ProFeature.MILEAGE_DEDUCTION,
+                                onUpgrade = onOpenPro,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        stringResource(R.string.ui_historyscreen_mileage_deduction),
+                                        style = MaterialTheme.typography.titleSmall,
+                                    )
+                                    Text(
+                                        stringResource(R.string.ui_historyscreen_mileage_deduction_detail),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    val savedRate = state.settings.mileageRateCents
+                                    var rateText by remember(savedRate) {
+                                        mutableStateOf(if (savedRate > 0L) savedRate.toString() else "")
+                                    }
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        listOf(0L, 65L, 67L, 70L).forEach { cents ->
+                                            FilterChip(
+                                                selected = savedRate == cents,
+                                                onClick = { actions.setMileageRate(cents) },
+                                                label = {
+                                                    Text(
+                                                        if (cents == 0L) {
+                                                            stringResource(R.string.ui_historyscreen_mileage_off)
+                                                        } else {
+                                                            "${cents}¢"
+                                                        },
+                                                    )
+                                                },
+                                            )
+                                        }
+                                    }
+                                    BudgetField(
+                                        value = rateText,
+                                        onValueChange = { raw ->
+                                            val digits = raw.filter { it.isDigit() }.take(3)
+                                            rateText = digits
+                                            actions.setMileageRate(
+                                                digits.toLongOrNull()?.coerceAtMost(500L) ?: 0L,
+                                            )
+                                        },
+                                        label = {
+                                            Text(stringResource(R.string.ui_historyscreen_cents_per_mile))
+                                        },
+                                        suffix = { Text("¢") },
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(
+                                            keyboardType = KeyboardType.Number,
+                                        ),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                    val deductionCents = Mileage.deduction(
+                                        miles.loggedTenths,
+                                        savedRate,
+                                    )
+                                    if (savedRate > 0L) {
+                                        KeyValueRow(
+                                            stringResource(
+                                                R.string.ui_historyscreen_deduction_at,
+                                                savedRate,
+                                            ),
+                                            Money.format(deductionCents),
+                                            MaterialTheme.colorScheme.primary,
+                                        )
+                                    } else {
+                                        Text(
+                                            stringResource(R.string.ui_historyscreen_mileage_off_hint),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Text(
+                                        stringResource(R.string.ui_historyscreen_mileage_deduction_note),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -638,7 +857,7 @@ fun HistoryScreen(
             onDelete = {
                 receipt = null
                 actions.deleteShift(shift.id)
-                onUndo("Night deleted", { actions.logShift(shift) })
+                onUndo(nightDeleted, { actions.logShift(shift) })
             },
             wearPerMileCents = wearPerMile,
         )
@@ -653,7 +872,7 @@ fun HistoryScreen(
             onSubmit = { updated ->
                 actions.updateShift(updated)
                 editing = null
-                onMessage("Night updated")
+                onMessage(nightUpdated)
             },
         )
     }
@@ -668,7 +887,7 @@ fun HistoryScreen(
                 actions.logShift(shift)
                 loggingDate = null
                 val logged = Dates.parse(shift.date)?.let { Dates.short(it) } ?: shift.date
-                onMessage("Night logged · $logged")
+                onMessage(String.format(Locale.getDefault(), nightLoggedTemplate, logged))
             },
         )
     }
@@ -682,7 +901,10 @@ fun HistoryScreen(
 private fun CompareCard(compare: WeekCompare) {
     PanelCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("What changed", style = MaterialTheme.typography.titleMedium)
+            Text(
+                stringResource(R.string.ui_historyscreen_what_changed),
+                style = MaterialTheme.typography.titleMedium,
+            )
             Text(
                 compare.headline,
                 style = MaterialTheme.typography.bodySmall,
@@ -698,7 +920,7 @@ private fun CompareCard(compare: WeekCompare) {
                 if (!compare.previous.isEmpty) {
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "Log a night this week and the comparison fills in.",
+                        stringResource(R.string.ui_historyscreen_log_night_compare),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -714,7 +936,7 @@ private fun CompareCard(compare: WeekCompare) {
                     Column(Modifier.weight(1f)) {
                         Text(change.label, style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            "last week ${change.before}",
+                            stringResource(R.string.ui_historyscreen_last_week, change.before),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -752,33 +974,56 @@ private fun NightRow(shift: Shift, floorCents: Long, onOpen: () -> Unit) {
                 Dates.parse(shift.date)?.let { Dates.short(it) } ?: shift.date,
                 style = MaterialTheme.typography.bodyMedium,
             )
-            Text(
-                text = buildString {
-                    append(
-                        shift.gigAccountsOn
-                            .mapNotNull { platform ->
-                                shift.earningsFor(platform).takeIf { it > 0L }
-                                    ?.let { "${platform.label} ${Money.format(it)}" }
-                            }
-                            .ifEmpty { listOf("Uber ${Money.format(shift.uberCents)}") }
-                            .joinToString(" · "),
+            val platformLine = shift.gigAccountsOn
+                .mapNotNull { platform ->
+                    shift.earningsFor(platform).takeIf { it > 0L }
+                        ?.let { "${platform.label} ${Money.format(it)}" }
+                }
+                .ifEmpty {
+                    listOf(
+                        stringResource(
+                            R.string.ui_historyscreen_uber_amount,
+                            Money.format(shift.uberCents),
+                        ),
                     )
-                    if (shift.tipsCents > 0L) append(" · tips ${Money.format(shift.tipsCents)}")
-                    if (shift.otherCents > 0L) append(" · tolls ${Money.format(shift.otherCents)}")
-                },
+                }
+                .joinToString(" · ")
+            val tipsSuffix = if (shift.tipsCents > 0L) {
+                stringResource(
+                    R.string.ui_historyscreen_tips_suffix,
+                    Money.format(shift.tipsCents),
+                )
+            } else {
+                ""
+            }
+            val tollsSuffix = if (shift.otherCents > 0L) {
+                stringResource(
+                    R.string.ui_historyscreen_tolls_suffix,
+                    Money.format(shift.otherCents),
+                )
+            } else {
+                ""
+            }
+            Text(
+                text = platformLine + tipsSuffix + tollsSuffix,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (shift.minutes > 0) {
                 val grade = NightFloor.grade(shift.earningsCents, shift.minutes, floorCents)
                 Text(
-                    "${ShiftClock.short(shift.minutes.toLong())} on the clock · " +
-                        "${Money.format(shift.perHourCents)}/hr" +
-                        if (grade?.below == true) {
-                            " · under your ${Money.format(grade.floorCents)} floor"
-                        } else {
-                            ""
-                        },
+                    stringResource(
+                        R.string.ui_historyscreen_on_clock,
+                        ShiftClock.short(shift.minutes.toLong()),
+                        Money.format(shift.perHourCents),
+                    ) + if (grade?.below == true) {
+                        stringResource(
+                            R.string.ui_historyscreen_under_floor,
+                            Money.format(grade.floorCents),
+                        )
+                    } else {
+                        ""
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = if (grade?.below == true) MaterialTheme.colorScheme.error
                     else MaterialTheme.colorScheme.primary,
@@ -792,6 +1037,10 @@ private fun NightRow(shift: Shift, floorCents: Long, onOpen: () -> Unit) {
     }
 }
 
+private enum class WeekTimelineStatus {
+    LOGGED, COSTS_LOGGED, SKIPPED, PLANNED_OFF, OFF, PLANNED, TONIGHT, MISSING_LOG
+}
+
 @Composable
 private fun WeekTimeline(
     state: AppState,
@@ -799,29 +1048,40 @@ private fun WeekTimeline(
     onLog: (java.time.LocalDate) -> Unit,
 ) {
     val start = Dates.payWeekStart(today, state.settings.payoutDay)
+    val loggedLabel = stringResource(R.string.ui_historyscreen_status_logged)
+    val costsLoggedLabel = stringResource(R.string.ui_historyscreen_status_costs_logged)
+    val skippedLabel = stringResource(R.string.ui_historyscreen_status_skipped)
+    val plannedOffLabel = stringResource(R.string.ui_historyscreen_status_planned_off)
+    val offLabel = stringResource(R.string.ui_historyscreen_status_off)
+    val plannedLabel = stringResource(R.string.ui_historyscreen_status_planned)
+    val tonightLabel = stringResource(R.string.ui_historyscreen_status_tonight)
+    val missingLogLabel = stringResource(R.string.ui_historyscreen_status_missing_log)
+    val logShiftLabel = stringResource(R.string.ui_tonightscreen_log_shift)
     val rows = (0L..6L).map { offset ->
         val date = start.plusDays(offset)
         val key = Dates.key(date)
         val shift = state.shifts.firstOrNull { it.date == key }
         val scheduled = date.dayOfWeek in state.settings.drivingDays || key in state.drivenAnyway
         val status = when {
-            shift != null && !shift.costOnly -> "Logged"
-            shift?.costOnly == true -> "Costs logged"
-            key in state.skipped -> "Skipped"
-            key in state.timeOff -> "Planned off"
-            !scheduled -> "Off"
-            date.isAfter(today) -> "Planned"
-            date == today -> "Tonight"
-            else -> "Missing log"
+            shift != null && !shift.costOnly -> WeekTimelineStatus.LOGGED
+            shift?.costOnly == true -> WeekTimelineStatus.COSTS_LOGGED
+            key in state.skipped -> WeekTimelineStatus.SKIPPED
+            key in state.timeOff -> WeekTimelineStatus.PLANNED_OFF
+            !scheduled -> WeekTimelineStatus.OFF
+            date.isAfter(today) -> WeekTimelineStatus.PLANNED
+            date == today -> WeekTimelineStatus.TONIGHT
+            else -> WeekTimelineStatus.MISSING_LOG
         }
         date to status
     }
     PanelCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("This pay week", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Logged, skipped, planned-off, and nights that still need a log. Tap a missing, " +
-                    "planned or tonight row to log that night.",
+                stringResource(R.string.ui_historyscreen_this_pay_week),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                stringResource(R.string.ui_historyscreen_week_timeline_intro),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -829,7 +1089,18 @@ private fun WeekTimeline(
             rows.forEachIndexed { index, (date, status) ->
                 // A gap or a planned night opens the shift form for that date, so it can be closed
                 // where the driver sees it. Logged and skipped rows stay plain text.
-                val canLog = status == "Missing log" || status == "Planned" || status == "Tonight"
+                val canLog = status == WeekTimelineStatus.MISSING_LOG ||
+                    status == WeekTimelineStatus.PLANNED || status == WeekTimelineStatus.TONIGHT
+                val statusLabel = when (status) {
+                    WeekTimelineStatus.LOGGED -> loggedLabel
+                    WeekTimelineStatus.COSTS_LOGGED -> costsLoggedLabel
+                    WeekTimelineStatus.SKIPPED -> skippedLabel
+                    WeekTimelineStatus.PLANNED_OFF -> plannedOffLabel
+                    WeekTimelineStatus.OFF -> offLabel
+                    WeekTimelineStatus.PLANNED -> plannedLabel
+                    WeekTimelineStatus.TONIGHT -> tonightLabel
+                    WeekTimelineStatus.MISSING_LOG -> missingLogLabel
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -837,7 +1108,7 @@ private fun WeekTimeline(
                             if (canLog) {
                                 Modifier.clickable(
                                     role = Role.Button,
-                                    onClickLabel = "Log shift",
+                                    onClickLabel = logShiftLabel,
                                 ) { onLog(date) }
                             } else {
                                 Modifier
@@ -852,19 +1123,19 @@ private fun WeekTimeline(
                         modifier = Modifier.weight(1f),
                     )
                     Text(
-                        status,
+                        statusLabel,
                         style = MaterialTheme.typography.bodySmall,
                         color = when (status) {
-                            "Logged" -> MaterialTheme.colorScheme.primary
-                            "Missing log" -> MaterialTheme.colorScheme.error
-                            "Tonight" -> MaterialTheme.colorScheme.tertiary
+                            WeekTimelineStatus.LOGGED -> MaterialTheme.colorScheme.primary
+                            WeekTimelineStatus.MISSING_LOG -> MaterialTheme.colorScheme.error
+                            WeekTimelineStatus.TONIGHT -> MaterialTheme.colorScheme.tertiary
                             else -> MaterialTheme.colorScheme.onSurfaceVariant
                         },
                     )
                     if (canLog) {
                         Spacer(Modifier.width(10.dp))
                         Text(
-                            "Log",
+                            stringResource(R.string.ui_historyscreen_log),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary,
                         )
@@ -888,7 +1159,7 @@ private fun PlatformEconomics(platforms: List<PlatformStat>) {
     val shown = platforms.filter { !it.isEmpty }
     if (shown.isEmpty()) {
         Text(
-            "Log a shift and each platform's own numbers appear here.",
+            stringResource(R.string.ui_historyscreen_platform_economics_empty),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -901,18 +1172,25 @@ private fun PlatformEconomics(platforms: List<PlatformStat>) {
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    "${stat.platform.label} · ${stat.nights} " +
-                        "night${if (stat.nights == 1) "" else "s"}",
+                    stringResource(
+                        R.string.ui_historyscreen_platform_nights,
+                        stat.platform.label,
+                        stat.nights,
+                        if (stat.nights == 1) "" else "s",
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Text(
-                    text = buildString {
-                        append("${Money.format(stat.perNightCents)} a night")
-                        if (stat.hasHours) {
-                            append(" · ${Money.format(stat.perHourCents)}/hr")
-                        } else {
-                            append(" · hours shared with the other app")
-                        }
+                    text = stringResource(
+                        R.string.ui_historyscreen_a_night_amount,
+                        Money.format(stat.perNightCents),
+                    ) + if (stat.hasHours) {
+                        stringResource(
+                            R.string.ui_historyscreen_per_hour_suffix,
+                            Money.format(stat.perHourCents),
+                        )
+                    } else {
+                        stringResource(R.string.ui_historyscreen_hours_shared)
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -922,7 +1200,11 @@ private fun PlatformEconomics(platforms: List<PlatformStat>) {
                 Text(Money.format(stat.earnedCents), style = MaterialTheme.typography.titleMedium)
                 stat.acceptancePercent?.let { percent ->
                     Text(
-                        "$percent% of ${stat.offers} offers",
+                        stringResource(
+                            R.string.ui_historyscreen_acceptance,
+                            percent,
+                            stat.offers,
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -938,7 +1220,7 @@ private fun IncomeHero(insights: Insights) {
     PanelCard(container = hero.container, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(24.dp)) {
             Text(
-                "Net over ${insights.weeks.size} pay weeks",
+                stringResource(R.string.ui_historyscreen_net_over_weeks, insights.weeks.size),
                 style = MaterialTheme.typography.labelSmall,
                 color = hero.muted,
             )
@@ -946,7 +1228,11 @@ private fun IncomeHero(insights: Insights) {
             MoneyFigure(cents = insights.netCents, color = hero.accent)
             Spacer(Modifier.height(4.dp))
             Text(
-                "${Money.format(insights.totalEarnedCents)} earned · ${Money.format(insights.totalSpentCents)} gas & food",
+                stringResource(
+                    R.string.ui_historyscreen_hero_earned_line,
+                    Money.format(insights.totalEarnedCents),
+                    Money.format(insights.totalSpentCents),
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = hero.muted,
             )
@@ -955,14 +1241,14 @@ private fun IncomeHero(insights: Insights) {
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 StatTile(
-                    "Nights worked",
+                    stringResource(R.string.ui_historyscreen_nights_worked),
                     "${insights.nightsWorked}",
                     Modifier.weight(1f),
                     labelColor = hero.muted,
                     valueColor = hero.content,
                 )
                 StatTile(
-                    "Average night",
+                    stringResource(R.string.ui_historyscreen_average_night),
                     Money.format(insights.averagePerNightCents),
                     Modifier.weight(1f),
                     labelColor = hero.muted,
@@ -974,14 +1260,14 @@ private fun IncomeHero(insights: Insights) {
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     StatTile(
-                        "On the clock",
+                        stringResource(R.string.ui_historyscreen_on_the_clock_label),
                         hours,
                         Modifier.weight(1f),
                         labelColor = hero.muted,
                         valueColor = hero.content,
                     )
                     StatTile(
-                        "Paid per hour",
+                        stringResource(R.string.ui_historyscreen_paid_per_hour),
                         Money.format(insights.realisedPerHourCents),
                         Modifier.weight(1f),
                         labelColor = hero.muted,
@@ -1008,12 +1294,16 @@ private fun SettleUpCard(
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Settle up",
+                    stringResource(R.string.ui_historyscreen_settle_up),
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f),
                 )
                 Text(
-                    text = if (close.closing) "Week closing" else "${close.daysLeft} days left",
+                    text = if (close.closing) {
+                        stringResource(R.string.ui_historyscreen_week_closing)
+                    } else {
+                        stringResource(R.string.ui_historyscreen_days_left, close.daysLeft)
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -1026,13 +1316,21 @@ private fun SettleUpCard(
             )
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatTile("Earned", Money.format(close.earnedCents), Modifier.weight(1f))
-                StatTile("Net after gas & food", Money.format(close.netCents), Modifier.weight(1f))
+                StatTile(
+                    stringResource(R.string.ui_historyscreen_earned),
+                    Money.format(close.earnedCents),
+                    Modifier.weight(1f),
+                )
+                StatTile(
+                    stringResource(R.string.ui_historyscreen_net_after_gas_food),
+                    Money.format(close.netCents),
+                    Modifier.weight(1f),
+                )
             }
             Spacer(Modifier.height(12.dp))
             GaugeBar(
                 progress = Money.percent(close.netCents.coerceAtLeast(0L), close.targetCents),
-                label = "How much of this week's target is earned",
+                label = stringResource(R.string.ui_historyscreen_week_target_earned),
             )
             Spacer(Modifier.height(8.dp))
             Text(close.headline, style = MaterialTheme.typography.titleSmall)
@@ -1044,8 +1342,10 @@ private fun SettleUpCard(
             if (close.carryCents > 0L) {
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "${Money.format(close.carryCents)} of an earlier week is riding on this one, " +
-                        "spread over the nights that are left.",
+                    stringResource(
+                        R.string.ui_historyscreen_carry_riding,
+                        Money.format(close.carryCents),
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.tertiary,
                 )
@@ -1056,14 +1356,20 @@ private fun SettleUpCard(
             // Shown even at $0.00: a week with no driving nights set asks nothing, and the
             // hint and the buttons below are exactly what the driver needs to fix that.
             Text(
-                "Next week asks ${Money.format(close.nextWeekCents)}" +
+                stringResource(R.string.ui_historyscreen_next_week_asks, Money.format(close.nextWeekCents)) +
                     if (close.nextWeekNights > 0) {
-                        " over ${close.nextWeekNights} night${if (close.nextWeekNights == 1) "" else "s"} " +
-                            "· ${Money.format(close.perNightNextCents)} a night" +
+                        stringResource(
+                            R.string.ui_historyscreen_next_week_over,
+                            close.nextWeekNights,
+                            if (close.nextWeekNights == 1) "" else "s",
+                            Money.format(close.perNightNextCents),
+                        ) +
                             // The carried gap is only final once the week is over; before then the
                             // nights still left can still close it.
-                            if (close.closing) ", gap included."
-                            else " if the week closes as it stands."
+                            stringResource(
+                                if (close.closing) R.string.ui_historyscreen_next_week_gap_included
+                                else R.string.ui_historyscreen_next_week_closes_as_is,
+                            )
                     } else {
                         "."
                     },
@@ -1071,7 +1377,7 @@ private fun SettleUpCard(
             )
             if (close.nextWeekNights == 0) {
                 Text(
-                    "No driving nights are set for next week yet. Set them in Settings → Shift & alerts.",
+                    stringResource(R.string.ui_historyscreen_no_next_week_nights),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1080,10 +1386,10 @@ private fun SettleUpCard(
             // The card is where the week is read, so it is also where the next one is set.
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onSetDrivingDays, modifier = Modifier.weight(1f)) {
-                    Text("Driving days", maxLines = 1)
+                    Text(stringResource(R.string.ui_historyscreen_driving_days), maxLines = 1)
                 }
                 OutlinedButton(onClick = onSaveClosingPoint, modifier = Modifier.weight(1f)) {
-                    Text("Save a point", maxLines = 1)
+                    Text(stringResource(R.string.ui_historyscreen_save_a_point), maxLines = 1)
                 }
             }
             TextButton(onClick = onSaveStatement, modifier = Modifier.fillMaxWidth()) {
@@ -1220,7 +1526,10 @@ private fun PlatformSplit(insights: Insights) {
     if (insights.tipsCents > 0L) {
         Spacer(Modifier.height(8.dp))
         Text(
-            "${Money.format(insights.tipsCents)} of that came from tips",
+            stringResource(
+                R.string.ui_historyscreen_tips_came_from,
+                Money.format(insights.tipsCents),
+            ),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.primary,
         )
@@ -1235,7 +1544,10 @@ private fun PlatformSplit(insights: Insights) {
 private fun CoverageCard(reading: CoverageReading) {
     PanelCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("What the readings are missing", style = MaterialTheme.typography.titleMedium)
+            Text(
+                stringResource(R.string.ui_historyscreen_readings_missing),
+                style = MaterialTheme.typography.titleMedium,
+            )
             Text(
                 reading.headline,
                 style = MaterialTheme.typography.bodySmall,
@@ -1283,9 +1595,12 @@ private fun HoursCard(
     val best = hours.bestBand
     PanelCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("When the night pays", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Each start hour at what the nights that began then actually paid.",
+                stringResource(R.string.ui_historyscreen_when_night_pays),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                stringResource(R.string.ui_historyscreen_hours_intro),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1297,13 +1612,20 @@ private fun HoursCard(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "${Hours.label(band.hour)} starts",
+                            text = stringResource(
+                                R.string.ui_historyscreen_hour_starts,
+                                Hours.label(band.hour),
+                            ),
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.weight(1f),
                         )
                         Text(
-                            text = "${band.nights} night${if (band.nights == 1) "" else "s"} · " +
+                            text = stringResource(
+                                R.string.ui_historyscreen_hours_band,
+                                band.nights,
+                                if (band.nights == 1) "" else "s",
                                 ShiftClock.short(band.minutes.toLong()),
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1323,9 +1645,12 @@ private fun HoursCard(
                 if (worst != null && best != null && worst.hour != best.hour) {
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "${Hours.label(best.hour)} starts paid " +
-                            "${Money.format(best.perHourCents - worst.perHourCents)}/hr more than " +
-                            "${Hours.label(worst.hour)} starts.",
+                        stringResource(
+                            R.string.ui_historyscreen_hours_compare,
+                            Hours.label(best.hour),
+                            Money.format(best.perHourCents - worst.perHourCents),
+                            Hours.label(worst.hour),
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary,
                     )
@@ -1335,7 +1660,12 @@ private fun HoursCard(
                 if (best != null && best.hour != currentStartHour) {
                     Spacer(Modifier.height(4.dp))
                     OutlinedButton(onClick = { onUseStartHour(best.hour) }) {
-                        Text("Start at ${Hours.label(best.hour)} instead")
+                        Text(
+                            stringResource(
+                                R.string.ui_historyscreen_start_at_instead,
+                                Hours.label(best.hour),
+                            ),
+                        )
                     }
                 }
             }
@@ -1343,11 +1673,17 @@ private fun HoursCard(
                 Spacer(Modifier.height(12.dp))
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
                 Spacer(Modifier.height(10.dp))
-                Text("Where the money landed", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    stringResource(R.string.ui_historyscreen_where_money_landed),
+                    style = MaterialTheme.typography.titleSmall,
+                )
                 hours.peakFareHour?.let { peak ->
                     Text(
-                        "${Money.format(peak.cents)} of the timed fares came in the " +
-                            "${Hours.label(peak.hour)} hour.",
+                        stringResource(
+                            R.string.ui_historyscreen_peak_fare_hour,
+                            Money.format(peak.cents),
+                            Hours.label(peak.hour),
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
@@ -1355,8 +1691,12 @@ private fun HoursCard(
                 val last = hours.lastFareHour
                 if (first != null && last != null && first != last) {
                     Text(
-                        "Fares ran from ${Hours.rangeLabel(first, last)} across " +
-                            "${hours.timedFares} timed fare${if (hours.timedFares == 1) "" else "s"}.",
+                        stringResource(
+                            R.string.ui_historyscreen_fares_range,
+                            Hours.rangeLabel(first, last),
+                            hours.timedFares,
+                            if (hours.timedFares == 1) "" else "s",
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1365,9 +1705,7 @@ private fun HoursCard(
             if (hours.bands.isEmpty()) {
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "Open a night and set its start time with the hours on the clock, and the hours " +
-                        "that pay best appear here. A fare logged from the mount screen carries its " +
-                        "own time and fills the second half.",
+                    stringResource(R.string.ui_historyscreen_hours_empty),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1384,22 +1722,29 @@ private fun HoursCard(
 private fun AllowanceCard(reading: AllowanceReading) {
     PanelCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("Allowance vs actual", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Your plan against the last ${reading.weeks} pay weeks, over ${reading.nights} " +
-                    "worked night${if (reading.nights == 1) "" else "s"}.",
+                stringResource(R.string.ui_historyscreen_allowance_title),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                stringResource(
+                    R.string.ui_historyscreen_allowance_intro,
+                    reading.weeks,
+                    reading.nights,
+                    if (reading.nights == 1) "" else "s",
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 StatTile(
-                    "Planned a night",
+                    stringResource(R.string.ui_historyscreen_planned_a_night),
                     Money.format(reading.plannedPerNightCents),
                     Modifier.weight(1f),
                 )
                 StatTile(
-                    "Actually a night",
+                    stringResource(R.string.ui_historyscreen_actually_a_night),
                     Money.format(reading.actualPerNightCents),
                     Modifier.weight(1f),
                 )
@@ -1407,24 +1752,41 @@ private fun AllowanceCard(reading: AllowanceReading) {
             Spacer(Modifier.height(10.dp))
             Text(
                 text = if (reading.over) {
-                    "${Money.format(reading.overPerNightCents)} a night over the plan — " +
-                        "${Money.format(reading.overCents)} more than the allowance across those nights."
+                    stringResource(
+                        R.string.ui_historyscreen_allowance_over,
+                        Money.format(reading.overPerNightCents),
+                        Money.format(reading.overCents),
+                    )
                 } else {
-                    "${Money.format(-reading.overPerNightCents)} a night under the plan, so the " +
-                        "allowance is holding."
+                    stringResource(
+                        R.string.ui_historyscreen_allowance_under,
+                        Money.format(-reading.overPerNightCents),
+                    )
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = if (reading.over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
             )
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatTile("Gas", Money.format(reading.actualGasCents), Modifier.weight(1f))
-                StatTile("Food", Money.format(reading.actualFoodCents), Modifier.weight(1f))
-                StatTile("Tolls", Money.format(reading.actualOtherCents), Modifier.weight(1f))
+                StatTile(
+                    stringResource(R.string.ui_historyscreen_gas),
+                    Money.format(reading.actualGasCents),
+                    Modifier.weight(1f),
+                )
+                StatTile(
+                    stringResource(R.string.ui_historyscreen_food),
+                    Money.format(reading.actualFoodCents),
+                    Modifier.weight(1f),
+                )
+                StatTile(
+                    stringResource(R.string.ui_historyscreen_tolls),
+                    Money.format(reading.actualOtherCents),
+                    Modifier.weight(1f),
+                )
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                "Tolls and parking count on the actual side only — they were never in the plan.",
+                stringResource(R.string.ui_historyscreen_tolls_parking_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

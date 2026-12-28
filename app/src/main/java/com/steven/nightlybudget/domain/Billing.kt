@@ -9,28 +9,43 @@ package com.steven.nightlybudget.domain
  */
 enum class ProPlan(
     val productId: String,
-    val title: String,
-    val blurb: String,
     val isSubscription: Boolean,
 ) {
     MONTHLY(
         productId = "pro_monthly",
-        title = "Pro monthly",
-        blurb = "Every Pro option while the subscription is active. Cancel any time in Google Play.",
         isSubscription = true,
     ),
     YEARLY(
         productId = "pro_yearly",
-        title = "Pro yearly",
-        blurb = "One payment for a year of every Pro option. Renews through Google Play.",
         isSubscription = true,
     ),
     LIFETIME(
         productId = "pro_lifetime",
-        title = "Pro lifetime",
-        blurb = "One payment. Every Pro option stays unlocked on this account.",
         isSubscription = false,
     );
+
+    val title: String
+        get() = when (this) {
+            MONTHLY -> DomainText.t("Pro monthly", "Pro mensual")
+            YEARLY -> DomainText.t("Pro yearly", "Pro anual")
+            LIFETIME -> DomainText.t("Pro lifetime", "Pro de por vida")
+        }
+
+    val blurb: String
+        get() = when (this) {
+            MONTHLY -> DomainText.t(
+                "Every Pro option while the subscription is active. Cancel any time in Google Play.",
+                "Todas las opciones Pro mientras la suscripción esté activa. Cancela cuando quieras en Google Play.",
+            )
+            YEARLY -> DomainText.t(
+                "One payment for a year of every Pro option. Renews through Google Play.",
+                "Un pago por un año de todas las opciones Pro. Se renueva a través de Google Play.",
+            )
+            LIFETIME -> DomainText.t(
+                "One payment. Every Pro option stays unlocked on this account.",
+                "Un solo pago. Todas las opciones Pro quedan desbloqueadas en esta cuenta.",
+            )
+        }
 
     companion object {
         /** The plan a Play product id belongs to, or null for a product this app did not make. */

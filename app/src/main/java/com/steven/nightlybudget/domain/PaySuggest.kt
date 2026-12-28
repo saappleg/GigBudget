@@ -35,7 +35,12 @@ object PaySuggest {
     fun forItem(state: AppState, item: BudgetItem, today: LocalDate): PaySuggestion {
         val owed = item.amountDueCents
         if (owed <= 0L) {
-            return PaySuggestion(emptyMap(), 0L, true, "Nothing left to pay on this one.")
+            return PaySuggestion(
+                emptyMap(),
+                0L,
+                true,
+                DomainText.t("Nothing left to pay on this one.", "No queda nada por pagar en esta."),
+            )
         }
         val named = item.payingAccount
         if (named != null && state.balance(named) >= owed) {
@@ -43,7 +48,10 @@ object PaySuggest {
                 allocations = mapOf(named to owed),
                 owedCents = owed,
                 coversOwed = true,
-                reason = "${named.label} is the account this bill is paid from, and it covers it.",
+                reason = DomainText.t(
+                    "${named.label} is the account this bill is paid from, and it covers it.",
+                    "${named.label} es la cuenta desde la que se paga esta factura y la cubre.",
+                ),
             )
         }
         // What each account already owes for the bills named against it inside the week, so a
@@ -55,15 +63,29 @@ object PaySuggest {
         val sole = state.allAccounts().filter { free.getValue(it) >= owed }.minByOrNull { free.getValue(it) }
         if (sole != null) {
             val why = if (named != null) {
-                "${named.label} cannot cover it without its own bills; ${sole.label} can, and keeps its next week covered too."
+                DomainText.t(
+                    "${named.label} cannot cover it without its own bills; ${sole.label} can, and keeps its next week covered too.",
+                    "${named.label} no puede cubrirla sin sus propias facturas; ${sole.label} sí puede y también deja cubierta su próxima semana.",
+                )
             } else {
-                "${sole.label} covers it and leaves the next week of bills where they are."
+                DomainText.t(
+                    "${sole.label} covers it and leaves the next week of bills where they are.",
+                    "${sole.label} la cubre y deja las facturas de la próxima semana en su lugar.",
+                )
             }
             return PaySuggestion(mapOf(sole to owed), owed, true, why)
         }
         val split = split(owed, free)
         if (split.second == 0L) {
-            return PaySuggestion(split.first, owed, true, "No single account covers it, so this split pays it without moving another bill's money.")
+            return PaySuggestion(
+                split.first,
+                owed,
+                true,
+                DomainText.t(
+                    "No single account covers it, so this split pays it without moving another bill's money.",
+                    "Ninguna cuenta sola la cubre, así que este reparto la paga sin mover el dinero de otra factura.",
+                ),
+            )
         }
         // The reserved money is not enough. Fall back to the plain balances, and be clear about it.
         val plain = state.allAccounts().associateWith { state.balance(it) }
@@ -73,9 +95,15 @@ object PaySuggest {
             owedCents = owed,
             coversOwed = fallback.second == 0L,
             reason = if (fallback.second == 0L) {
-                "The next week's bills are already spoken for, so this reaches into that money. Paying it leaves those nights to make it up."
+                DomainText.t(
+                    "The next week's bills are already spoken for, so this reaches into that money. Paying it leaves those nights to make it up.",
+                    "Las facturas de la próxima semana ya están comprometidas, así que esto toma de ese dinero. Al pagarla, esas noches tendrán que recuperarlo.",
+                )
             } else {
-                "The accounts in hand do not cover this: ${Money.format(fallback.second)} would still be owed."
+                DomainText.t(
+                    "The accounts in hand do not cover this: ${Money.format(fallback.second)} would still be owed.",
+                    "Las cuentas disponibles no cubren esto: aún se deberían ${Money.format(fallback.second)}.",
+                )
             },
         )
     }

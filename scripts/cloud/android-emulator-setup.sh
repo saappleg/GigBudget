@@ -2,7 +2,7 @@
 # CLOUD ONLY: provisions a headless emulator on a Debian/Ubuntu box with no root.
 # Not needed on a machine that already has an Android SDK (see README).
 #
-#   bash scripts/android-emulator-setup.sh
+#   bash scripts/cloud/android-emulator-setup.sh
 #
 # Installs JDK 21, Android cmdline-tools, platform-tools, platforms 35/36,
 # build-tools, the emulator and an API 36 x86_64 system image, creates the AVD,
@@ -11,7 +11,7 @@
 # Everything lands in $HOME (/tmp for the AVD), never in the repo, so a checkout
 # stays small. /dev/kvm must be present for usable speed.
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 
 IMAGE="system-images;android-36;google_apis;x86_64"
 

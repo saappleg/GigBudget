@@ -30,9 +30,10 @@ A working checklist to put Gig Budget on Google Play. Facts here come from this 
 > **What the app does**
 > - Tonight: tonight's target, covered and remaining, the per-hour pace, a quick log for fares,
 >   tips, spends and fill-ups, a home-screen widget, a live notification and an app lock.
-> - Money: cash, bank, Uber and Lyft balances; pending payouts; a payout check, a next-payout
->   estimate and payout import from pasted text or a screenshot; optional Plaid bank balance
->   refresh; fill-ups, the car ledger and savings goals.
+> - Money: cash, bank, Uber, Lyft and added gig-app balances; pending payouts; a payout check
+>   with each app on its own payout day, a next-payout estimate and payout import from pasted
+>   text or a screenshot; auto-transfer rules on landed payouts; fill-ups, the car ledger and
+>   savings goals.
 > - Plan: the driving week, nights off, bills, goals and quests, and a What-if preview for an
 >   added bill, an extra night or an extra hour.
 > - Weeks and History: a week timeline that opens the shift log for any date, missing-log
@@ -41,19 +42,24 @@ A working checklist to put Gig Budget on Google Play. Facts here come from this 
 > - Coach: the offer floor (minimum $/mile, $/hour and pickup minutes), offer checks from typed
 >   numbers or a screenshot, and an optional second opinion from Gemini using your own API key.
 > - Tax: a hold-back envelope at your own rate, a quarterly tax pack with CSV export, a mileage
->   log and a 1099-K check.
+>   log, a driver-set-rate mileage deduction and a 1099-K check for every gig app.
+> - Reminders: shift, missing-log, payout-day and tax-deadline reminders; the app is available
+>   in English and Spanish.
 > - Car: fuel and mileage, wear cost, repairs, tyres and insurance.
 >
 > **Your data stays on the phone**
 > There is no Gig Budget account, no ad network and no analytics. Budget data is stored on the
 > phone and is not collected by us. Android's own backup is off instead; you can save an encrypted
 > copy to a folder you choose, on a weekly schedule or on demand, and test that the copy opens.
-> The optional Plaid bank link and the optional Gemini coach send data only when you set them up
-> and ask for them. The privacy policy explains what each one sends.
+> The optional Gemini coach sends data only when you set it up and ask for it. A private Plaid
+> bank connection, when already configured on the phone, sends data only when you refresh it. The
+> privacy policy explains what each one sends.
 >
 > **Pro plans**
-> Optional Pro plans are sold through Google Play. Settings shows the plans and the price Google
-> Play gives for your account before you buy.
+> Optional Pro plans are sold through Google Play and unlock three working options: a quarterly
+> tax export CSV, a scheduled encrypted backup copy to a folder you choose, and a mileage
+> deduction at the cents per mile you set. Settings shows the plans and the price Google Play
+> gives for your account before you buy.
 >
 > Gig Budget is a budgeting aid, not financial, tax or legal advice.
 
@@ -154,7 +160,7 @@ Testing notes:
    financial-features declaration (**verify** current Play rules for budgeting apps).
 6. Promote internal → closed → open testing → production once the checks pass.
 
-Current build in this tree: versionName `11.72`, versionCode `141`.
+Current build in this tree: versionName `11.73`, versionCode `142`.
 
 ## 7. Open gaps
 
@@ -165,6 +171,14 @@ Current build in this tree: versionName `11.72`, versionCode `141`.
 - **Play Console setup** is the one part that cannot be done from this repository: app entry,
   the three products, data safety, content rating, testing track and a licensed test account.
   Publish `docs/` with GitHub Pages first, then paste the privacy policy URL above.
+- **Phone pass and Play internal test:** install the signed AAB on a real phone, check the
+  payout/tax reminders, Spanish locale, Pro gates and the four main tabs, then upload to the
+  internal testing track. Neither can be done from this repository.
+- **Emulator check:** the 14 instrumented tests pass on an API 36 x86_64 emulator, including the account dialogs and the follow-up tax-pack and payout flows; the Spanish locale was also opened on that emulator. A real-phone pass remains open.
+- **Public Plaid launch path:** the bank-link card is hidden in release builds unless a phone
+  already saved the private connection. Per-user auth, server-side token ownership, consent
+  revocation, Plaid Production approval and monitoring are listed in `docs/bank-balance-sync.md`
+  and remain open before a public launch.
 - **Verify** the Plaid SDK and Play Billing data-safety declarations and the exact-alarm
   declaration wording against current Play policy.
 - **Verify** the `targetSdk = 36` requirement at submission time (the repo's Settings card warns

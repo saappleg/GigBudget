@@ -47,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
 import androidx.core.view.WindowCompat
@@ -87,6 +88,8 @@ class MainActivity : ComponentActivity() {
     private var logShiftRequested by mutableStateOf(false)
     private var startShiftRequested by mutableStateOf(false)
     private var logTipRequested by mutableStateOf(false)
+    /** A payout-day notification asked for Money with the pending payouts panel open. */
+    private var reviewPayoutsRequested by mutableStateOf(false)
     private var logFareRequested by mutableStateOf(false)
     /** Which platform the card's button asked for, so the pad opens already on it. */
     private var farePlatformRequested by mutableStateOf<Account?>(null)
@@ -150,7 +153,8 @@ class MainActivity : ComponentActivity() {
         LiveTonight.sync(this, startup)
         requestNotificationPermissionIfNeeded(
             startup.settings.remindersEnabled || startup.settings.liveNotificationEnabled ||
-                startup.settings.paceAlertEnabled,
+                startup.settings.paceAlertEnabled || startup.settings.logNudgeEnabled ||
+                startup.settings.payoutReminderEnabled || startup.settings.taxReminderEnabled,
         )
 
         // "Share" from an offer screen opens the app with the picture; the coach reads it.
@@ -258,6 +262,8 @@ class MainActivity : ComponentActivity() {
                         onStartShiftLaunchHandled = { startShiftRequested = false },
                         openTipOnLaunch = logTipRequested,
                         onTipLaunchHandled = { logTipRequested = false },
+                        openPendingPayoutsOnLaunch = reviewPayoutsRequested,
+                        onPendingPayoutsLaunchHandled = { reviewPayoutsRequested = false },
                         openFareOnLaunch = logFareRequested,
                         openFarePlatform = farePlatformRequested,
                         onFareLaunchHandled = {
@@ -333,6 +339,7 @@ class MainActivity : ComponentActivity() {
         logShiftRequested = intent?.getBooleanExtra(EXTRA_LOG_SHIFT, false) == true
         startShiftRequested = intent?.getBooleanExtra(EXTRA_START_SHIFT, false) == true
         logTipRequested = intent?.getBooleanExtra(EXTRA_LOG_TIP, false) == true
+        reviewPayoutsRequested = intent?.getBooleanExtra(EXTRA_REVIEW_PAYOUTS, false) == true
         farePlatformRequested = intent?.getStringExtra(EXTRA_FARE_PLATFORM)
             ?.let { name -> BudgetRepository.get(this).state.value.accountById(name)?.takeIf { it.gig } }
         logFareRequested = intent?.getBooleanExtra(EXTRA_QUICK_FARE, false) == true ||
@@ -383,6 +390,9 @@ class MainActivity : ComponentActivity() {
         /** The ongoing notification's Tip action asks the app to open the tip pad. */
         const val EXTRA_LOG_TIP = "com.steven.nightlybudget.LOG_TIP"
 
+        /** The payout-day reminder opens Money with the pending payouts panel expanded. */
+        const val EXTRA_REVIEW_PAYOUTS = "com.steven.nightlybudget.REVIEW_PAYOUTS"
+
         /** The widget's fare action opens the mounted fare pad in one tap. */
         const val EXTRA_QUICK_FARE = "com.steven.nightlybudget.QUICK_FARE"
 
@@ -403,6 +413,8 @@ class MainActivity : ComponentActivity() {
 @androidx.compose.runtime.Composable
 private fun LockScreen(onUnlocked: () -> Unit) {
     val context = LocalContext.current
+    val appName = stringResource(R.string.app_name)
+    val unlockDescription = stringResource(R.string.ui_mainactivity_unlock_prompt_description)
     val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -419,10 +431,13 @@ private fun LockScreen(onUnlocked: () -> Unit) {
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text("Gig Budget is locked", style = MaterialTheme.typography.headlineSmall)
+            Text(
+                stringResource(R.string.ui_mainactivity_locked_title),
+                style = MaterialTheme.typography.headlineSmall,
+            )
             Spacer(Modifier.height(8.dp))
             Text(
-                "Unlock your phone to see tonight's budget.",
+                stringResource(R.string.ui_mainactivity_locked_message),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -434,11 +449,11 @@ private fun LockScreen(onUnlocked: () -> Unit) {
                     return@Button
                 }
                 val prompt = keyguard.createConfirmDeviceCredentialIntent(
-                    "Gig Budget",
-                    "Unlock to see your budget",
+                    appName,
+                    unlockDescription,
                 )
                 if (prompt != null) launcher.launch(prompt) else onUnlocked()
-            }) { Text("Unlock") }
+            }) { Text(stringResource(R.string.ui_mainactivity_unlock)) }
         }
     }
 }

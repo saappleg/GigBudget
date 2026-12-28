@@ -63,9 +63,9 @@ data class TonightNumber(
     val leftLabel: String
         get() = when {
             !running -> hoursLabel
-            leftMinutes >= 60 -> "${leftMinutes / 60}h left"
-            leftMinutes > 0 -> "${leftMinutes}m left"
-            else -> "past the planned $hoursLabel"
+            leftMinutes >= 60 -> DomainText.t("${leftMinutes / 60}h left", "quedan ${leftMinutes / 60} h")
+            leftMinutes > 0 -> DomainText.t("${leftMinutes}m left", "quedan ${leftMinutes} min")
+            else -> DomainText.t("past the planned $hoursLabel", "pasó el turno previsto de $hoursLabel")
         }
     val isNight: Boolean get() = plan?.isNight == true
     val covered: Boolean get() = targetCents > 0L && remainingCents == 0L
@@ -74,53 +74,83 @@ data class TonightNumber(
 
     private val targetDateLabel: String
         get() = when {
-            targetDate == date -> "Tonight"
-            targetDate == date.plusDays(1) -> "Tomorrow night"
+            targetDate == date -> DomainText.t("Tonight", "Esta noche")
+            targetDate == date.plusDays(1) -> DomainText.t("Tomorrow night", "Mañana por la noche")
             else -> Dates.short(targetDate)
         }
 
     private val targetDatePhrase: String
         get() = when {
-            targetDate == date -> "tonight"
-            targetDate == date.plusDays(1) -> "tomorrow night"
-            else -> "${Dates.short(targetDate)}"
+            targetDate == date -> DomainText.t("tonight", "esta noche")
+            targetDate == date.plusDays(1) -> DomainText.t("tomorrow night", "mañana por la noche")
+            else -> if (DomainText.isSpanish) "el ${Dates.short(targetDate)}" else Dates.short(targetDate)
         }
 
     /** The notification's headline, word for word. */
     val title: String
-        get() = when {
-            targetCents <= 0L -> "Nothing due $targetDatePhrase"
-            remainingCents <= 0L -> "$targetDateLabel is covered"
-            targetDate == date -> "${Money.format(remainingCents)} to go tonight"
-            else -> "${Money.format(remainingCents)} to go for $targetDatePhrase"
+        get() = if (DomainText.isSpanish) {
+            when {
+                targetCents <= 0L -> "No hay nada que pagar para $targetDatePhrase"
+                remainingCents <= 0L -> "Meta cubierta para $targetDatePhrase"
+                targetDate == date -> "Faltan ${Money.format(remainingCents)} para esta noche"
+                else -> "Faltan ${Money.format(remainingCents)} para $targetDatePhrase"
+            }
+        } else {
+            when {
+                targetCents <= 0L -> "Nothing due $targetDatePhrase"
+                remainingCents <= 0L -> "$targetDateLabel is covered"
+                targetDate == date -> "${Money.format(remainingCents)} to go tonight"
+                else -> "${Money.format(remainingCents)} to go for $targetDatePhrase"
+            }
         }
 
     /** The line under it, with the hourly rate and the money already on hand. */
     val detail: String
         get() {
-            val line = when {
-                targetDate != date && targetCents > 0L ->
-                    "${Money.format(coveredCents)} of ${Money.format(targetCents)} covered for " +
-                        "$targetDatePhrase · ${Money.format(earnedCents)} earned tonight · " +
-                        "${Money.format(inHandCents)} in hand"
-                targetCents <= 0L ->
-                    "No bills land $targetDatePhrase · ${Money.format(inHandCents)} in hand"
-                remainingCents <= 0L ->
-                    "${Money.format(targetCents)} target covered · ${Money.format(inHandCents)} in hand"
-                else -> {
-                    // The rate is for the time actually left: an hour into a twelve-hour night it
-                    // is what the remaining eleven hours need, not another whole shift. Said in
-                    // the fewest words that still carry both figures: the live update card is one
-                    // narrow line, and "in the 11h left" pushed the last figure onto a second one.
-                    val rate = when {
-                        !running -> "${Money.format(perHourCents)}/hr over $hoursLabel"
-                        leftMinutes > 0 -> "${Money.format(perHourCents)}/hr · $leftLabel"
-                        else -> "past the planned $hoursLabel"
+            val line = if (DomainText.isSpanish) {
+                when {
+                    targetDate != date && targetCents > 0L ->
+                        "${Money.format(coveredCents)} de ${Money.format(targetCents)} cubiertos para " +
+                            "$targetDatePhrase · ${Money.format(earnedCents)} ganados esta noche · " +
+                            "${Money.format(inHandCents)} disponible"
+                    targetCents <= 0L ->
+                        "No hay facturas para $targetDatePhrase · ${Money.format(inHandCents)} disponible"
+                    remainingCents <= 0L ->
+                        "Meta de ${Money.format(targetCents)} cubierta · ${Money.format(inHandCents)} disponible"
+                    else -> {
+                        val rate = when {
+                            !running -> "${Money.format(perHourCents)}/hora por $hoursLabel"
+                            leftMinutes > 0 -> "${Money.format(perHourCents)}/hora · $leftLabel"
+                            else -> "pasó el turno previsto de $hoursLabel"
+                        }
+                        "$rate · ${Money.format(inHandCents)} disponible"
                     }
-                    "$rate · ${Money.format(inHandCents)} in hand"
+                }
+            } else {
+                when {
+                    targetDate != date && targetCents > 0L ->
+                        "${Money.format(coveredCents)} of ${Money.format(targetCents)} covered for " +
+                            "$targetDatePhrase · ${Money.format(earnedCents)} earned tonight · " +
+                            "${Money.format(inHandCents)} in hand"
+                    targetCents <= 0L ->
+                        "No bills land $targetDatePhrase · ${Money.format(inHandCents)} in hand"
+                    remainingCents <= 0L ->
+                        "${Money.format(targetCents)} target covered · ${Money.format(inHandCents)} in hand"
+                    else -> {
+                        // The rate is for the time actually left: an hour into a twelve-hour night it
+                        // is what the remaining eleven hours need, not another whole shift. Said in
+                        // the fewest words that still carry both figures: the live update card is one
+                        // narrow line, and "in the 11h left" pushed the last figure onto a second one.
+                        val rate = when {
+                            !running -> "${Money.format(perHourCents)}/hr over $hoursLabel"
+                            leftMinutes > 0 -> "${Money.format(perHourCents)}/hr · $leftLabel"
+                            else -> "past the planned $hoursLabel"
+                        }
+                        "$rate · ${Money.format(inHandCents)} in hand"
+                    }
                 }
             }
-            return if (onBreak) "$line · on break" else line
+            return if (onBreak) DomainText.t("$line · on break", "$line · en descanso") else line
         }
 
     val split: String
@@ -143,9 +173,9 @@ data class TonightNumber(
      */
     val tileLabel: String
         get() = when {
-            targetCents <= 0L -> "Nothing due"
-            remainingCents <= 0L -> "Covered"
-            else -> "${Money.format(remainingCents)} to go"
+            targetCents <= 0L -> DomainText.t("Nothing due", "Nada vence")
+            remainingCents <= 0L -> DomainText.t("Covered", "Cubierto")
+            else -> DomainText.t("${Money.format(remainingCents)} to go", "Faltan ${Money.format(remainingCents)}")
         }
 
     /**
@@ -156,8 +186,8 @@ data class TonightNumber(
      */
     val chipLabel: String
         get() = when {
-            targetCents <= 0L -> "None"
-            remainingCents <= 0L -> "Covered"
+            targetCents <= 0L -> DomainText.t("None", "Nada")
+            remainingCents <= 0L -> DomainText.t("Covered", "Cubierto")
             else -> Money.compact(remainingCents)
         }
 

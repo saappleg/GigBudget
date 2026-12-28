@@ -163,6 +163,19 @@ fun CoachScreen(
         )
     } else null
 
+    // Messages and templates used inside click handlers and local helpers are resolved here so
+    // they follow the current locale without reading resources from LocalContext in composition.
+    val offerReadScreenshot = stringResource(R.string.ui_coachscreen_offer_read_screenshot)
+    val offerReadPartialTemplate = stringResource(R.string.ui_coachscreen_offer_read_partial)
+    val missingJoiner = stringResource(R.string.ui_coachscreen_missing_joiner)
+    val couldNotRead = stringResource(R.string.ui_coachscreen_could_not_read)
+    val filledFromCheck = stringResource(R.string.ui_coachscreen_filled_from_check)
+    val offerDeleted = stringResource(R.string.ui_coachscreen_offer_deleted)
+    val offerLogged = stringResource(R.string.ui_coachscreen_offer_logged)
+    val importedOne = stringResource(R.string.ui_coachscreen_imported_one)
+    val importedMany = stringResource(R.string.ui_coachscreen_imported_many)
+    val importedReplaced = stringResource(R.string.ui_coachscreen_imported_replaced)
+
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -175,9 +188,13 @@ fun CoachScreen(
         logging = true
         onMessage(
             if (scanned.complete) {
-                "Offer read from the screenshot — check it"
+                offerReadScreenshot
             } else {
-                "Read part of the offer — add ${scanned.missing.joinToString(" and ")}"
+                String.format(
+                    Locale.getDefault(),
+                    offerReadPartialTemplate,
+                    scanned.missing.joinToString(missingJoiner),
+                )
             },
         )
     }
@@ -187,7 +204,7 @@ fun CoachScreen(
         val text = ScreenshotTextReader.read(context, uri)
         scanning = false
         if (text.isNullOrBlank()) {
-            onMessage("Could not read that screenshot")
+            onMessage(couldNotRead)
             return
         }
         fileOffer(text)
@@ -215,7 +232,7 @@ fun CoachScreen(
             scanning = false
             onSharedImageHandled()
             if (text.isNullOrBlank()) {
-                onMessage("Could not read that screenshot")
+                onMessage(couldNotRead)
             } else {
                 sharedText = text
             }
@@ -248,8 +265,12 @@ fun CoachScreen(
 
         item(key = "policy-header") {
             SectionHeader(
-                text = "Offer floor",
-                trailing = if (advice.learning) "rule of thumb" else "${advice.offersAnalysed} offers",
+                text = stringResource(R.string.ui_coachscreen_offer_floor),
+                trailing = if (advice.learning) {
+                    stringResource(R.string.ui_coachscreen_rule_of_thumb)
+                } else {
+                    stringResource(R.string.ui_coachscreen_offers_count, advice.offersAnalysed)
+                },
             )
         }
 
@@ -277,7 +298,7 @@ fun CoachScreen(
                 onLog = {
                     checkOffer?.let { offer ->
                         draft = offer
-                        draftNote = "Filled from the offer check. Check the payout, miles and time before saving."
+                        draftNote = filledFromCheck
                         logging = true
                     }
                 },
@@ -286,7 +307,7 @@ fun CoachScreen(
 
         item(key = "model-details") {
             ExpandablePanel(
-                title = "Forecast details",
+                title = stringResource(R.string.ui_coachscreen_forecast_details),
                 summary = forecastDetailsSummary(forecast),
             ) {
                 ModelPanel(forecast)
@@ -295,14 +316,18 @@ fun CoachScreen(
 
         item(key = "offers-header") {
             SectionHeader(
-                text = "Offers logged",
-                trailing = if (scanning) "reading screenshot" else "${stats.total}",
+                text = stringResource(R.string.ui_coachscreen_offers_logged),
+                trailing = if (scanning) {
+                    stringResource(R.string.ui_coachscreen_reading_screenshot)
+                } else {
+                    "${stats.total}"
+                },
             )
         }
 
         if (scanning) {
             item(key = "offers-scanning") {
-                InlineLoading("Reading the screenshot on this phone. Nothing is uploaded.")
+                InlineLoading(stringResource(R.string.ui_coachscreen_reading_screenshot_body))
             }
         }
 
@@ -313,7 +338,7 @@ fun CoachScreen(
             if (backhaul.hasReading || tripMix.hasReading) {
                 item(key = "offers-trip-patterns") {
                     ExpandablePanel(
-                        title = "Trip length and empty miles",
+                        title = stringResource(R.string.ui_coachscreen_trip_patterns_title),
                         summary = tripPatternSummary(backhaul, tripMix),
                     ) {
                         if (backhaul.hasReading) BackhaulCard(reading = backhaul)
@@ -329,15 +354,19 @@ fun CoachScreen(
                     policy = current,
                     onDelete = {
                         actions.deleteOffer(offer.id)
-                        onUndo("Offer deleted", { actions.logOffer(offer) })
+                        onUndo(offerDeleted, { actions.logOffer(offer) })
                     },
                 )
             }
             if (olderOffers.isNotEmpty()) {
                 item(key = "offers-older") {
                     ExpandablePanel(
-                        title = "Older offers",
-                        summary = "${olderOffers.size} more saved offer${if (olderOffers.size == 1) "" else "s"}",
+                        title = stringResource(R.string.ui_coachscreen_older_offers),
+                        summary = stringResource(
+                            if (olderOffers.size == 1) R.string.ui_coachscreen_older_offers_one
+                            else R.string.ui_coachscreen_older_offers_many,
+                            olderOffers.size,
+                        ),
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             olderOffers.forEach { offer ->
@@ -346,7 +375,7 @@ fun CoachScreen(
                                     policy = current,
                                     onDelete = {
                                         actions.deleteOffer(offer.id)
-                                        onUndo("Offer deleted", { actions.logOffer(offer) })
+                                        onUndo(offerDeleted, { actions.logOffer(offer) })
                                     },
                                 )
                             }
@@ -375,7 +404,7 @@ fun CoachScreen(
                 logging = false
                 draft = null
                 draftNote = null
-                onMessage("Offer logged")
+                onMessage(offerLogged)
             },
         )
     }
@@ -386,8 +415,7 @@ fun CoachScreen(
             title = { Text(stringResource(R.string.ui_coachscreen_what_was_shared)) },
             text = {
                 Text(
-                    "An offer card and an earnings summary arrive the same way. Say which this is, " +
-                        "so nothing is filed under the wrong app.",
+                    stringResource(R.string.ui_coachscreen_shared_intro),
                     style = MaterialTheme.typography.bodySmall,
                 )
             },
@@ -419,9 +447,17 @@ fun CoachScreen(
                     actions.logShifts(plan.additions.map { it.toShift(newShiftId()) })
                 }
                 earningsText = null
+                val imported = String.format(
+                    Locale.getDefault(),
+                    if (plan.nights == 1) importedOne else importedMany,
+                    plan.nights,
+                )
                 onMessage(
-                    "Imported ${plan.nights} night${if (plan.nights == 1) "" else "s"}" +
-                        if (plan.amends.isEmpty()) "" else " · ${plan.amends.size} replaced",
+                    imported + if (plan.amends.isEmpty()) {
+                        ""
+                    } else {
+                        String.format(Locale.getDefault(), importedReplaced, plan.amends.size)
+                    },
                 )
             },
         )
@@ -442,7 +478,7 @@ private fun ForecastHero(
                 Box(Modifier.size(6.dp).clip(CircleShape).background(hero.accent))
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "Week forecast · on-device model",
+                    text = stringResource(R.string.ui_coachscreen_week_forecast),
                     style = MaterialTheme.typography.labelSmall,
                     color = hero.accent,
                 )
@@ -452,12 +488,17 @@ private fun ForecastHero(
             Spacer(Modifier.height(4.dp))
             Text(
                 text = when {
-                    forecast.nightsLearned == 0 ->
-                        "no nights logged yet · ${forecast.remainingNights} nights left to make the target"
-                    forecast.remainingNights > 0 ->
-                        "projected by ${Dates.short(target.weekSummary.end)} · ${forecast.remainingNights} " +
-                            (if (forecast.remainingNights == 1) "night left" else "nights left")
-                    else -> "logged so far this pay week · no nights left"
+                    forecast.nightsLearned == 0 -> stringResource(
+                        R.string.ui_coachscreen_no_nights_forecast,
+                        forecast.remainingNights,
+                    )
+                    forecast.remainingNights > 0 -> stringResource(
+                        if (forecast.remainingNights == 1) R.string.ui_coachscreen_projected_one
+                        else R.string.ui_coachscreen_projected_many,
+                        Dates.short(target.weekSummary.end),
+                        forecast.remainingNights,
+                    )
+                    else -> stringResource(R.string.ui_coachscreen_logged_so_far)
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = hero.muted,
@@ -465,8 +506,12 @@ private fun ForecastHero(
             if (forecast.nightsLearned > 0) {
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    text = "Likely ${Money.format(forecast.lowCents)} – ${Money.format(forecast.highCents)} · " +
-                        "${(forecast.confidence * 100).roundToInt()}% confidence",
+                    text = stringResource(
+                        R.string.ui_coachscreen_likely_range,
+                        Money.format(forecast.lowCents),
+                        Money.format(forecast.highCents),
+                        (forecast.confidence * 100).roundToInt(),
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = hero.content,
                 )
@@ -476,14 +521,27 @@ private fun ForecastHero(
             HorizontalDivider(color = hero.content.copy(alpha = 0.12f))
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                HeroFigure("Target", Money.format(target.weekSummary.targetCents), hero, Modifier.weight(1f))
-                HeroFigure("Per night needed", Money.format(forecast.perNightNeededCents), hero, Modifier.weight(1f))
+                HeroFigure(
+                    stringResource(R.string.ui_coachscreen_target),
+                    Money.format(target.weekSummary.targetCents),
+                    hero,
+                    Modifier.weight(1f),
+                )
+                HeroFigure(
+                    stringResource(R.string.ui_coachscreen_per_night_needed),
+                    Money.format(forecast.perNightNeededCents),
+                    hero,
+                    Modifier.weight(1f),
+                )
             }
             if (forecast.neededPerHourCents > 0L) {
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "≈ ${Money.format(forecast.neededPerHourCents)}/hr over a " +
-                        "${Coach.shiftHoursLabel(forecast.shiftMinutes)}-hour shift",
+                    text = stringResource(
+                        R.string.ui_coachscreen_per_hour_shift,
+                        Money.format(forecast.neededPerHourCents),
+                        Coach.shiftHoursLabel(forecast.shiftMinutes),
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = hero.muted,
                 )
@@ -491,13 +549,18 @@ private fun ForecastHero(
             if (rateGap != null && rateGap.useful) {
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "Accepted offers promised ${Money.format(rateGap.promisedPerHourCents)}/hr; " +
-                        "the nights paid ${Money.format(rateGap.deliveredPerHourCents)}/hr" +
-                        if (rateGap.gapCents > 0L) {
-                            " · ${Money.format(rateGap.gapCents)} an hour short"
-                        } else {
-                            " · the offers held up"
-                        },
+                    text = stringResource(
+                        R.string.ui_coachscreen_promised_paid,
+                        Money.format(rateGap.promisedPerHourCents),
+                        Money.format(rateGap.deliveredPerHourCents),
+                    ) + if (rateGap.gapCents > 0L) {
+                        stringResource(
+                            R.string.ui_coachscreen_hour_short,
+                            Money.format(rateGap.gapCents),
+                        )
+                    } else {
+                        stringResource(R.string.ui_coachscreen_offers_held)
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = hero.muted,
                 )
@@ -506,10 +569,17 @@ private fun ForecastHero(
             Text(
                 text = when {
                     forecast.nightsLearned == 0 ->
-                        "Nothing to project yet, so this is your plan rather than a forecast."
-                    target.weekSummary.targetCents == 0L -> "Nothing dated this week, so this is pure tracking."
-                    forecast.gapCents >= 0L -> "On track: ${Money.format(forecast.gapCents)} above the week's target."
-                    else -> "Behind: ${Money.format(-forecast.gapCents)} short if the rest of the week runs like the last eight."
+                        stringResource(R.string.ui_coachscreen_plan_not_forecast)
+                    target.weekSummary.targetCents == 0L ->
+                        stringResource(R.string.ui_coachscreen_pure_tracking)
+                    forecast.gapCents >= 0L -> stringResource(
+                        R.string.ui_coachscreen_on_track,
+                        Money.format(forecast.gapCents),
+                    )
+                    else -> stringResource(
+                        R.string.ui_coachscreen_behind,
+                        Money.format(-forecast.gapCents),
+                    )
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = if (forecast.gapCents >= 0L) hero.content else hero.accent,
@@ -529,13 +599,29 @@ private fun HeroFigure(label: String, value: String, hero: HeroColors, modifier:
 
 @Composable
 private fun ModelPanel(forecast: Forecast) {
-    KeyValueRow("Typical night", Money.format(forecast.typicalNightCents))
-    KeyValueRow("Trend", trendLabel(forecast.trendPerNightCents))
-    forecast.strongestDay?.let { KeyValueRow("Strongest night", dayLabel(it)) }
-    forecast.weakestDay?.let { KeyValueRow("Thinnest night", dayLabel(it)) }
-    KeyValueRow("Confidence", "${(forecast.confidence * 100).roundToInt()}%")
+    KeyValueRow(
+        stringResource(R.string.ui_coachscreen_typical_night),
+        Money.format(forecast.typicalNightCents),
+    )
+    KeyValueRow(stringResource(R.string.ui_coachscreen_trend), trendLabel(forecast.trendPerNightCents))
+    forecast.strongestDay?.let {
+        KeyValueRow(stringResource(R.string.ui_coachscreen_strongest_night), dayLabel(it))
+    }
+    forecast.weakestDay?.let {
+        KeyValueRow(stringResource(R.string.ui_coachscreen_thinnest_night), dayLabel(it))
+    }
+    KeyValueRow(
+        stringResource(R.string.ui_coachscreen_confidence),
+        stringResource(
+            R.string.ui_coachscreen_percent,
+            (forecast.confidence * 100).roundToInt(),
+        ),
+    )
     Spacer(Modifier.height(10.dp))
-    GaugeBar(forecast.confidence, label = "Forecast confidence")
+    GaugeBar(
+        forecast.confidence,
+        label = stringResource(R.string.ui_coachscreen_forecast_confidence),
+    )
     Spacer(Modifier.height(10.dp))
     Text(
         text = forecast.basis,
@@ -544,25 +630,43 @@ private fun ModelPanel(forecast: Forecast) {
     )
 }
 
+@Composable
 private fun forecastDetailsSummary(forecast: Forecast): String = when {
-    forecast.nightsLearned == 0 -> "No logged nights yet · following the plan"
-    forecast.learning -> "Learning from ${forecast.nightsLearned} logged nights"
-    else -> "${forecast.nightsLearned} nights · ${(forecast.confidence * 100).roundToInt()}% confidence · " +
-        trendLabel(forecast.trendPerNightCents)
+    forecast.nightsLearned == 0 -> stringResource(R.string.ui_coachscreen_no_logged_nights_summary)
+    forecast.learning -> stringResource(
+        R.string.ui_coachscreen_learning_summary,
+        forecast.nightsLearned,
+    )
+    else -> stringResource(
+        R.string.ui_coachscreen_details_summary,
+        forecast.nightsLearned,
+        (forecast.confidence * 100).roundToInt(),
+        trendLabel(forecast.trendPerNightCents),
+    )
 }
 
+@Composable
 private fun tripPatternSummary(
     backhaul: com.steven.nightlybudget.domain.BackhaulReading,
     tripMix: com.steven.nightlybudget.domain.TripMixReading,
-): String = buildList {
-    if (tripMix.hasReading) {
+): String {
+    val tripMixLine = if (tripMix.hasReading) {
         val lengths = tripMix.rows.count { it.count > 0 }
-        add("${tripMix.offers} offers · $lengths trip lengths")
+        stringResource(R.string.ui_coachscreen_trip_mix_summary, tripMix.offers, lengths)
+    } else {
+        null
     }
-    if (backhaul.hasReading) {
-        add("${backhaul.count} with return miles · ${Money.format(backhaul.realPerMileCents)}/mi after the drive back")
+    val backhaulLine = if (backhaul.hasReading) {
+        stringResource(
+            R.string.ui_coachscreen_backhaul_summary,
+            backhaul.count,
+            Money.format(backhaul.realPerMileCents),
+        )
+    } else {
+        null
     }
-}.joinToString(" · ")
+    return listOfNotNull(tripMixLine, backhaulLine).joinToString(" · ")
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -573,22 +677,26 @@ private fun PolicyPanel(
     actions: AppActions,
     onMessage: (String) -> Unit,
 ) {
+    val floorUpdated = stringResource(R.string.ui_coachscreen_offer_floor_updated)
     PanelCard(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 StatTile(
-                    label = "Min $/mi",
+                    label = stringResource(R.string.ui_coachscreen_min_per_mile),
                     value = Money.format(advice.recommended.minPerMileCents),
                     modifier = Modifier.weight(1f),
                 )
                 StatTile(
-                    label = "Min $/hr",
+                    label = stringResource(R.string.ui_coachscreen_min_per_hour),
                     value = Money.format(advice.recommended.minPerHourCents),
                     modifier = Modifier.weight(1f),
                 )
                 StatTile(
-                    label = "Pickup",
-                    value = "≤ ${advice.recommended.maxPickupMinutes} min",
+                    label = stringResource(R.string.ui_coachscreen_pickup),
+                    value = stringResource(
+                        R.string.ui_coachscreen_pickup_limit,
+                        advice.recommended.maxPickupMinutes,
+                    ),
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -599,28 +707,34 @@ private fun PolicyPanel(
 
             if (advice.offersAnalysed == 0) {
                 Text(
-                    text = "No offers logged yet, so there is nothing to backtest. The three numbers above come from tonight's plan.",
+                    text = stringResource(R.string.ui_coachscreen_no_offers_backtest),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
                 KeyValueRow(
-                    label = "Recommended floor",
-                    value = "${Money.format(advice.recommendedPerHourCents)}/hr · " +
-                        "${(advice.recommendedAcceptanceRate * 100).roundToInt()}% taken",
+                    label = stringResource(R.string.ui_coachscreen_recommended_floor),
+                    value = stringResource(
+                        R.string.ui_coachscreen_floor_rate,
+                        Money.format(advice.recommendedPerHourCents),
+                        (advice.recommendedAcceptanceRate * 100).roundToInt(),
+                    ),
                     valueColor = MaterialTheme.colorScheme.primary,
                 )
                 KeyValueRow(
-                    label = "Your saved floor",
-                    value = "${Money.format(advice.currentPerHourCents)}/hr · " +
-                        "${(advice.currentAcceptanceRate * 100).roundToInt()}% taken",
+                    label = stringResource(R.string.ui_coachscreen_your_saved_floor),
+                    value = stringResource(
+                        R.string.ui_coachscreen_floor_rate,
+                        Money.format(advice.currentPerHourCents),
+                        (advice.currentAcceptanceRate * 100).roundToInt(),
+                    ),
                 )
             }
 
             Spacer(Modifier.height(8.dp))
             advice.reasons.forEach { reason ->
                 Text(
-                    text = "— $reason",
+                    text = stringResource(R.string.ui_coachscreen_reason_bullet, reason),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp),
@@ -631,23 +745,29 @@ private fun PolicyPanel(
             Button(
                 onClick = {
                     actions.applyOfferPolicy(advice.recommended)
-                    onMessage("Offer floor updated")
+                    onMessage(floorUpdated)
                 },
                 enabled = advice.recommended != current,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(if (advice.recommended == current) "Floor applied" else "Apply recommendation")
+                Text(
+                    if (advice.recommended == current) {
+                        stringResource(R.string.ui_coachscreen_floor_applied)
+                    } else {
+                        stringResource(R.string.ui_coachscreen_apply_recommendation)
+                    },
+                )
             }
 
             Spacer(Modifier.height(16.dp))
             Text(
-                text = "How picky should the coach be",
+                text = stringResource(R.string.ui_coachscreen_how_picky),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "It never recommends a floor that would take less than this share of your offers, so it cannot talk you into sitting idle.",
+                text = stringResource(R.string.ui_coachscreen_picky_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -657,7 +777,7 @@ private fun PolicyPanel(
                     FilterChip(
                         selected = state.settings.minAcceptancePercent == percent,
                         onClick = { actions.setMinAcceptancePercent(percent) },
-                        label = { Text("$percent%") },
+                        label = { Text(stringResource(R.string.ui_coachscreen_percent, percent)) },
                     )
                 }
             }
@@ -667,10 +787,12 @@ private fun PolicyPanel(
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Auto-accept above the floor", style = MaterialTheme.typography.titleSmall)
                     Text(
-                        text = "The rule for hands-free nights: anything clearing all three numbers runs. " +
-                            "Gig Budget cannot tap accept inside Uber or Lyft — it keeps the rule and checks the offers you log against it.",
+                        stringResource(R.string.ui_coachscreen_auto_accept),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Text(
+                        text = stringResource(R.string.ui_coachscreen_auto_accept_note),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -691,17 +813,45 @@ private fun OfferStatsPanel(stats: OfferStats, onLog: () -> Unit, onScan: () -> 
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 StatTile(
-                    "Accepted",
-                    "${(stats.acceptanceRate * 100).roundToInt()}%",
+                    stringResource(R.string.ui_dialogs_accepted),
+                    stringResource(
+                        R.string.ui_coachscreen_percent,
+                        (stats.acceptanceRate * 100).roundToInt(),
+                    ),
                     Modifier.weight(1f),
                 )
-                StatTile("Taken", "${Money.format(stats.acceptedPerHourCents)}/hr", Modifier.weight(1f))
-                StatTile("Declined", "${Money.format(stats.declinedPerHourCents)}/hr", Modifier.weight(1f))
+                StatTile(
+                    stringResource(R.string.ui_coachscreen_stat_taken),
+                    stringResource(
+                        R.string.ui_coachscreen_per_hour,
+                        Money.format(stats.acceptedPerHourCents),
+                    ),
+                    Modifier.weight(1f),
+                )
+                StatTile(
+                    stringResource(R.string.ui_dialogs_declined),
+                    stringResource(
+                        R.string.ui_coachscreen_per_hour,
+                        Money.format(stats.declinedPerHourCents),
+                    ),
+                    Modifier.weight(1f),
+                )
             }
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatTile("Earned", Money.format(stats.earnedCents), Modifier.weight(1f))
-                StatTile("Distance", "${Coach.tenthsToMiles(stats.milesTenths)} mi", Modifier.weight(1f))
+                StatTile(
+                    stringResource(R.string.ui_coachscreen_stat_earned),
+                    Money.format(stats.earnedCents),
+                    Modifier.weight(1f),
+                )
+                StatTile(
+                    stringResource(R.string.ui_coachscreen_stat_distance),
+                    stringResource(
+                        R.string.ui_coachscreen_distance_value,
+                        Coach.tenthsToMiles(stats.milesTenths),
+                    ),
+                    Modifier.weight(1f),
+                )
             }
             Spacer(Modifier.height(12.dp))
             Button(onClick = onLog, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.ui_coachscreen_log_an_offer)) }
@@ -717,12 +867,13 @@ private fun OfferStatsPanel(stats: OfferStats, onLog: () -> Unit, onScan: () -> 
 private fun EmptyOffers(onLog: () -> Unit, onScan: () -> Unit) {
     PanelCard(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("No offers logged yet", style = MaterialTheme.typography.titleSmall)
+            Text(
+                stringResource(R.string.ui_coachscreen_empty_title),
+                style = MaterialTheme.typography.titleSmall,
+            )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "Screenshot the offer and let the coach read the payout, miles and minutes on " +
-                    "this phone, or log it by hand. Eight offers is enough for the coach to stop " +
-                    "guessing and search your own numbers.",
+                text = stringResource(R.string.ui_coachscreen_empty_body),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -755,21 +906,32 @@ private fun OfferRow(offer: Offer, policy: Policy, onDelete: () -> Unit) {
                 Spacer(Modifier.height(2.dp))
                 Text(Money.format(offer.payoutCents), style = MaterialTheme.typography.titleMedium)
                 Text(
-                    text = "${Coach.tenthsToMiles(offer.milesTenths)} mi · ${offer.minutes} min · " +
-                        "${offer.pickupMinutes} min pickup",
+                    text = stringResource(
+                        R.string.ui_coachscreen_distance_detail,
+                        Coach.tenthsToMiles(offer.milesTenths),
+                        offer.minutes,
+                        offer.pickupMinutes,
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    text = "${Money.format(offer.perMileCents)}/mi · ${Money.format(offer.perHourCents)}/hr",
+                    text = stringResource(
+                        R.string.ui_coachscreen_rate_pair,
+                        Money.format(offer.perMileCents),
+                        Money.format(offer.perHourCents),
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
                 if (offer.hasReturnLeg) {
                     Text(
-                        text = "with ${Coach.tenthsToMiles(offer.returnMilesTenths)} mi home: " +
-                            "${Money.format(offer.realPerMileCents)}/mi · " +
-                            "${Money.format(offer.realPerHourCents)}/hr",
+                        text = stringResource(
+                            R.string.ui_coachscreen_return_leg,
+                            Coach.tenthsToMiles(offer.returnMilesTenths),
+                            Money.format(offer.realPerMileCents),
+                            Money.format(offer.realPerHourCents),
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = if (clears) {
                             MaterialTheme.colorScheme.primary
@@ -780,10 +942,15 @@ private fun OfferRow(offer: Offer, policy: Policy, onDelete: () -> Unit) {
                 }
             }
             Column(horizontalAlignment = Alignment.End) {
-                FloorBadge(if (offer.accepted) "Accepted" else "Declined", offer.accepted)
+                FloorBadge(
+                    if (offer.accepted) stringResource(R.string.ui_dialogs_accepted)
+                    else stringResource(R.string.ui_dialogs_declined),
+                    offer.accepted,
+                )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = if (clears) "clears floor" else "below floor",
+                    text = if (clears) stringResource(R.string.ui_coachscreen_clears_floor)
+                    else stringResource(R.string.ui_coachscreen_below_floor),
                     style = MaterialTheme.typography.labelSmall,
                     color = if (clears) {
                         MaterialTheme.colorScheme.primary
@@ -793,7 +960,12 @@ private fun OfferRow(offer: Offer, policy: Policy, onDelete: () -> Unit) {
                     maxLines = 1,
                 )
             }
-            IconButton(onClick = onDelete) { Icon(Icons.Filled.Delete, contentDescription = "Delete offer") }
+            IconButton(onClick = onDelete) {
+                Icon(
+                    Icons.Filled.Delete,
+                    contentDescription = stringResource(R.string.ui_coachscreen_delete_offer),
+                )
+            }
         }
     }
 }
@@ -838,11 +1010,13 @@ private fun OfferCheckCard(
 ) {
     PanelCard(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("Check an offer", style = MaterialTheme.typography.titleMedium)
+            Text(
+                stringResource(R.string.ui_coachscreen_check_offer),
+                style = MaterialTheme.typography.titleMedium,
+            )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "Type the numbers from the ping to see the verdict before you decide. " +
-                    "Nothing is saved.",
+                text = stringResource(R.string.ui_coachscreen_check_offer_intro),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -886,15 +1060,19 @@ private fun OfferCheckCard(
             }
             Spacer(Modifier.height(10.dp))
             Text(
-                text = "Your floor: ${Money.format(policy.minPerMileCents)}/mi · " +
-                    "${Money.format(policy.minPerHourCents)}/hr · pickup ≤ ${policy.maxPickupMinutes} min",
+                text = stringResource(
+                    R.string.ui_coachscreen_your_floor,
+                    Money.format(policy.minPerMileCents),
+                    Money.format(policy.minPerHourCents),
+                    policy.maxPickupMinutes,
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(8.dp))
             if (verdict == null) {
                 Text(
-                    text = "Enter payout, miles and total minutes to see the check.",
+                    text = stringResource(R.string.ui_coachscreen_check_prompt),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -910,7 +1088,7 @@ private fun OfferCheckCard(
                 )
                 verdict.reasons.forEach { reason ->
                     Text(
-                        text = "— $reason",
+                        text = stringResource(R.string.ui_coachscreen_reason_bullet, reason),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 2.dp),
@@ -927,10 +1105,17 @@ private fun OfferCheckCard(
     }
 }
 
+@Composable
 private fun trendLabel(centsPerNight: Long): String = when {
-    centsPerNight == 0L -> "Flat"
-    centsPerNight > 0L -> "+${Money.format(centsPerNight)} a night"
-    else -> "${Money.format(centsPerNight)} a night"
+    centsPerNight == 0L -> stringResource(R.string.ui_coachscreen_flat)
+    centsPerNight > 0L -> stringResource(
+        R.string.ui_coachscreen_trend_up,
+        Money.format(centsPerNight),
+    )
+    else -> stringResource(
+        R.string.ui_coachscreen_trend_down,
+        Money.format(centsPerNight),
+    )
 }
 
-private fun dayLabel(day: DayOfWeek): String = day.getDisplayName(TextStyle.FULL, Locale.US)
+private fun dayLabel(day: DayOfWeek): String = day.getDisplayName(TextStyle.FULL, Locale.getDefault())

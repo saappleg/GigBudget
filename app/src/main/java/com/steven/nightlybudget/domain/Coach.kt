@@ -4,7 +4,6 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
-import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -372,49 +371,91 @@ object Coach {
 
         val reasons = buildList {
             add(
-                "Best rate your own offers allow at a $floorPercent% acceptance floor: " +
-                    "${Money.format(recPerHour)}/hr, taking $bestCount of ${offers.size}.",
+                DomainText.t(
+                    "Best rate your own offers allow at a $floorPercent% acceptance floor: " +
+                        "${Money.format(recPerHour)}/hr, taking $bestCount of ${offers.size}.",
+                    "La mejor tarifa que permiten tus ofertas con un mínimo de aceptación de " +
+                        "$floorPercent%: ${Money.format(recPerHour)}/hora, tomando $bestCount de " +
+                        "${offers.size}.",
+                ),
             )
             if (currentRows.isNotEmpty()) {
                 val diff = recPerHour - currentPerHour
+                val comparison = if (diff > 0L) {
+                    DomainText.t(
+                        "${Money.format(diff)}/hr below the recommendation on this sample.",
+                        "${Money.format(diff)}/hora por debajo de la recomendación en esta muestra.",
+                    )
+                } else if (diff == 0L) {
+                    DomainText.t(
+                        "the same rate, so the saved numbers are already doing the work.",
+                        "la misma tarifa, así que tus números guardados ya funcionan bien.",
+                    )
+                } else {
+                    DomainText.t(
+                        "${Money.format(-diff)}/hr better on this sample.",
+                        "${Money.format(-diff)}/hora mejor en esta muestra.",
+                    )
+                }
                 add(
-                    "Your saved floor would have paid ${Money.format(currentPerHour)}/hr over " +
-                        "${currentRows.size} offers — " +
-                        if (diff > 0L) {
-                            "${Money.format(diff)}/hr below the recommendation on this sample."
-                        } else if (diff == 0L) {
-                            "the same rate, so the saved numbers are already doing the work."
-                        } else {
-                            "${Money.format(-diff)}/hr better on this sample."
-                        },
+                    DomainText.t(
+                        "Your saved floor would have paid ${Money.format(currentPerHour)}/hr over " +
+                            "${currentRows.size} offers — $comparison",
+                        "Tu umbral guardado habría pagado ${Money.format(currentPerHour)}/hora en " +
+                            "${currentRows.size} ofertas — $comparison",
+                    ),
                 )
             }
             if (recommended.minPerHourCents >= MAX_HOUR_FLOOR_CENTS) {
                 add(
-                    "The hourly floor stops at ${Money.format(MAX_HOUR_FLOOR_CENTS)}/hr: above that " +
-                        "a bar mostly leaves good offers on the table, so a bigger night is better " +
-                        "solved with hours or another shift.",
+                    DomainText.t(
+                        "The hourly floor stops at ${Money.format(MAX_HOUR_FLOOR_CENTS)}/hr: above that " +
+                            "a bar mostly leaves good offers on the table, so a bigger night is better " +
+                            "solved with hours or another shift.",
+                        "El umbral por hora llega hasta ${Money.format(MAX_HOUR_FLOOR_CENTS)}/hora: más " +
+                            "arriba, la barrera deja pasar pocas ofertas buenas, así que una noche más " +
+                            "grande se resuelve mejor con horas o con otro turno.",
+                    ),
                 )
             }
             if (stats.declined > 0) {
+                val declinedTail = if (stats.declinedPerHourCents < recPerHour) {
+                    DomainText.t(
+                        "Declining them protected your rate.",
+                        "Rechazarlas protegió tu tarifa.",
+                    )
+                } else {
+                    DomainText.t(
+                        "Some of those were worth taking.",
+                        "Algunas de esas valía la pena tomarlas.",
+                    )
+                }
                 add(
-                    "Offers you declined averaged ${Money.format(stats.declinedPerHourCents)}/hr. " +
-                        if (stats.declinedPerHourCents < recPerHour) {
-                            "Declining them protected your rate."
-                        } else {
-                            "Some of those were worth taking."
-                        },
+                    DomainText.t(
+                        "Offers you declined averaged ${Money.format(stats.declinedPerHourCents)}/hr. $declinedTail",
+                        "Las ofertas que rechazaste promediaron ${Money.format(stats.declinedPerHourCents)}/hora. $declinedTail",
+                    ),
                 )
             }
             val (minutesOnClock, paidPerHour) = observedPerHour(state, target.today)
             if (minutesOnClock >= OBSERVED_MIN_MINUTES) {
                 add(
-                    "Your last ${minutesOnClock / 60}h on the clock paid " +
-                        "${Money.format(paidPerHour)}/hr, so the floor is measured against what a " +
-                        "night really pays rather than what the plan hopes for.",
+                    DomainText.t(
+                        "Your last ${minutesOnClock / 60}h on the clock paid " +
+                            "${Money.format(paidPerHour)}/hr, so the floor is measured against what a " +
+                            "night really pays rather than what the plan hopes for.",
+                        "Tus últimas ${minutesOnClock / 60} h en el cronómetro pagaron " +
+                            "${Money.format(paidPerHour)}/hora, así que el umbral se mide contra lo " +
+                            "que una noche realmente paga, no contra lo que espera el plan.",
+                    ),
                 )
             }
-            add("Anything under all three numbers is the decline; auto-accept only above them.")
+            add(
+                DomainText.t(
+                    "Anything under all three numbers is the decline; auto-accept only above them.",
+                    "Todo lo que quede por debajo de los tres números es rechazo; la aceptación automática solo aplica por encima.",
+                ),
+            )
         }
 
         return PolicyAdvice(
@@ -455,19 +496,44 @@ object Coach {
         accepted: Int,
     ): List<String> = buildList {
         val missing = when {
-            offers < MIN_OFFERS -> "Log ${MIN_OFFERS - offers} more offer${if (MIN_OFFERS - offers == 1) "" else "s"}"
-            else -> "Accept ${MIN_ACCEPTED - accepted} more offer${if (MIN_ACCEPTED - accepted == 1) "" else "s"}"
+            offers < MIN_OFFERS -> DomainText.t(
+                "Log ${MIN_OFFERS - offers} more offer${if (MIN_OFFERS - offers == 1) "" else "s"}",
+                if (MIN_OFFERS - offers == 1) "Registra 1 oferta más"
+                else "Registra ${MIN_OFFERS - offers} ofertas más",
+            )
+            else -> DomainText.t(
+                "Accept ${MIN_ACCEPTED - accepted} more offer${if (MIN_ACCEPTED - accepted == 1) "" else "s"}",
+                if (MIN_ACCEPTED - accepted == 1) "Acepta 1 oferta más"
+                else "Acepta ${MIN_ACCEPTED - accepted} ofertas más",
+            )
         }
-        add("$missing and the coach switches from a rule of thumb to a search of your own numbers.")
+        add(
+            DomainText.t(
+                "$missing and the coach switches from a rule of thumb to a search of your own numbers.",
+                "$missing y el coach cambia de regla general a una búsqueda con tus propios números.",
+            ),
+        )
         val nightlyTarget = nightlyTarget(target)
         if (nightlyTarget > 0L) {
+            val hours = shiftHoursLabel(shiftMinutes(state.settings))
+            val shiftPhrase = if (hours == "1") "de 1 hora" else "de $hours horas"
             add(
-                "For now the hourly floor comes from your plan: ${Money.format(nightlyTarget)} a night " +
-                    "over your ${shiftLabel(state.settings)} shift, with pickup capped at " +
-                    "${state.settings.maxPickupMinutes} min.",
+                DomainText.t(
+                    "For now the hourly floor comes from your plan: ${Money.format(nightlyTarget)} a night " +
+                        "over your ${shiftLabel(state.settings)} shift, with pickup capped at " +
+                        "${state.settings.maxPickupMinutes} min.",
+                    "Por ahora, el umbral por hora sale de tu plan: ${Money.format(nightlyTarget)} por " +
+                        "noche en tu turno $shiftPhrase, con recogida máxima de " +
+                        "${state.settings.maxPickupMinutes} min.",
+                ),
             )
         } else {
-            add("With no target set tonight, the floor falls back to a standard rideshare baseline.")
+            add(
+                DomainText.t(
+                    "With no target set tonight, the floor falls back to a standard rideshare baseline.",
+                    "Sin una meta definida para esta noche, el umbral vuelve a una base estándar de viajes.",
+                ),
+            )
         }
     }
 
@@ -573,7 +639,10 @@ object Coach {
 
     private fun shiftLabel(settings: Settings): String {
         val minutes = shiftMinutes(settings)
-        return if (minutes % 60 == 0) "${minutes / 60}-hour" else "${shiftHoursLabel(minutes)}-hour"
+        return DomainText.t(
+            if (minutes % 60 == 0) "${minutes / 60}-hour" else "${shiftHoursLabel(minutes)}-hour",
+            if (minutes % 60 == 0) "de ${minutes / 60} horas" else "de ${shiftHoursLabel(minutes)} horas",
+        )
     }
 
     private fun rate(part: Int, whole: Int): Float = if (whole <= 0) 0f else part.toFloat() / whole
@@ -607,23 +676,49 @@ object Coach {
         dayMean: Map<DayOfWeek, Double>,
     ): String {
         if (nights == 0) {
-            return "No nights logged yet. Log two or three shifts and the model can project the week."
+            return DomainText.t(
+                "No nights logged yet. Log two or three shifts and the model can project the week.",
+                "Aún no hay noches registradas. Registra dos o tres turnos y el modelo podrá proyectar la semana.",
+            )
         }
-        val plural = if (nights == 1) "night" else "nights"
+        fun dayName(day: DayOfWeek): String =
+            day.getDisplayName(TextStyle.FULL, DomainText.locale)
+                .lowercase(DomainText.locale)
+                .replaceFirstChar { it.uppercase(DomainText.locale) }
         return buildString {
-            append("Learned from $nights logged $plural in the last 8 weeks. ")
-            if (strongest != null && weakest != null) {
-                append(strongest.getDisplayName(TextStyle.FULL, Locale.US).lowercase().replaceFirstChar { it.uppercase() })
-                append(" is your strongest night at ")
-                append(Money.format(dayMean.getValue(strongest).roundToLong()))
-                append("; ")
-                append(weakest.getDisplayName(TextStyle.FULL, Locale.US).lowercase().replaceFirstChar { it.uppercase() })
-                append(" is thinnest at ")
-                append(Money.format(dayMean.getValue(weakest).roundToLong()))
-                append(". ")
+            if (DomainText.isSpanish) {
+                append(
+                    if (nights == 1) "Aprendido de 1 noche registrada en las últimas 8 semanas. "
+                    else "Aprendido de $nights noches registradas en las últimas 8 semanas. ",
+                )
+                if (strongest != null && weakest != null) {
+                    append(dayName(strongest))
+                    append(" es tu noche más fuerte con ")
+                    append(Money.format(dayMean.getValue(strongest).roundToLong()))
+                    append("; ")
+                    append(dayName(weakest))
+                    append(" es la más floja con ")
+                    append(Money.format(dayMean.getValue(weakest).roundToLong()))
+                    append(". ")
+                }
+                append("Los días flojos se acercan a tu promedio de ${Money.format(overall.roundToLong())}, ")
+                append("para que una gran noche no mueva el pronóstico.")
+            } else {
+                val plural = if (nights == 1) "night" else "nights"
+                append("Learned from $nights logged $plural in the last 8 weeks. ")
+                if (strongest != null && weakest != null) {
+                    append(dayName(strongest))
+                    append(" is your strongest night at ")
+                    append(Money.format(dayMean.getValue(strongest).roundToLong()))
+                    append("; ")
+                    append(dayName(weakest))
+                    append(" is thinnest at ")
+                    append(Money.format(dayMean.getValue(weakest).roundToLong()))
+                    append(". ")
+                }
+                append("Thin weekdays are pulled toward your ${Money.format(overall.roundToLong())} average, ")
+                append("so one big night cannot swing the forecast.")
             }
-            append("Thin weekdays are pulled toward your ${Money.format(overall.roundToLong())} average, ")
-            append("so one big night cannot swing the forecast.")
         }
     }
 

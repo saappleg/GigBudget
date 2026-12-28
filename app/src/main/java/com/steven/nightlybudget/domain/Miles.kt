@@ -38,4 +38,17 @@ object Mileage {
     }
 
     fun split(state: AppState): MileSplit = split(state.shifts, state.offers)
+
+    /**
+     * A standard-rate mileage deduction at the driver's own cents per mile. The app never supplies
+     * a rate: 0 leaves the deduction off, and cents are rounded to the nearest whole cent.
+     */
+    fun deduction(loggedTenths: Int, rateCents: Long): Long =
+        if (loggedTenths <= 0 || rateCents <= 0L) 0L else (loggedTenths * rateCents + 5L) / 10L
+
+    /** The mileage deduction on the logged business miles at the saved rate. */
+    fun deduction(state: AppState): Long = deduction(
+        split(state).loggedTenths,
+        state.settings.mileageRateCents,
+    )
 }

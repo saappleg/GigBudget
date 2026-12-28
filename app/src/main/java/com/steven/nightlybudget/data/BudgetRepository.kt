@@ -8,6 +8,7 @@ import com.steven.nightlybudget.reminders.TonightTileService
 import com.steven.nightlybudget.widget.QuickShortcuts
 import com.steven.nightlybudget.widget.WidgetUpdater
 import com.steven.nightlybudget.domain.AutoTransfer
+import com.steven.nightlybudget.domain.AutoTransfers
 import com.steven.nightlybudget.domain.MoneyActivity
 import com.steven.nightlybudget.domain.Quest
 import com.steven.nightlybudget.reminders.LiveTonight
@@ -22,6 +23,7 @@ import com.steven.nightlybudget.domain.BudgetItem
 import com.steven.nightlybudget.domain.CarCost
 import com.steven.nightlybudget.domain.CashRide
 import com.steven.nightlybudget.domain.Dates
+import com.steven.nightlybudget.domain.DomainText
 import com.steven.nightlybudget.domain.Demo
 import com.steven.nightlybudget.domain.FareEntry
 import com.steven.nightlybudget.domain.FillUp
@@ -140,7 +142,7 @@ class BudgetRepository internal constructor(private val context: Context) {
     }
 
     fun update(
-        description: String = "Balance adjustment",
+        description: String = DomainText.t("Balance adjustment", "Ajuste de saldo"),
         recordActivity: Boolean = true,
         /** Set when the movement belongs to one bill, so that bill can show its own history. */
         itemId: String? = null,
@@ -192,8 +194,12 @@ class BudgetRepository internal constructor(private val context: Context) {
                 add(MoneyActivity(
                     id = UUID.randomUUID().toString(),
                     recordedAtMillis = System.currentTimeMillis(),
-                    description = "${Money.format(cut)} came out of ${item.name}: the accounts no " +
-                        "longer cover what was held for it",
+                    description = DomainText.t(
+                        "${Money.format(cut)} came out of ${item.name}: the accounts no " +
+                            "longer cover what was held for it",
+                        "${Money.format(cut)} salió de ${item.name}: las cuentas ya no " +
+                            "cubren lo que estaba reservado para eso",
+                    ),
                     changes = emptyMap(),
                     itemId = item.id,
                 ))
@@ -201,7 +207,10 @@ class BudgetRepository internal constructor(private val context: Context) {
         }
         if (events.isNotEmpty()) next = next.copy(activity = events + previous.activity)
         if (!BudgetStore.save(context, next)) {
-            _saveError.value = "Could not save this change. Your previous budget is safe. Free some storage and try again."
+            _saveError.value = DomainText.t(
+            "Could not save this change. Your previous budget is safe. Free some storage and try again.",
+            "No se pudo guardar este cambio. Tu presupuesto anterior está a salvo. Libera espacio e inténtalo de nuevo.",
+        )
             AppLog.record(context, "save", "write refused; previous document kept")
             return
         }
@@ -211,7 +220,7 @@ class BudgetRepository internal constructor(private val context: Context) {
         TargetBoundaryAlarm.sync(context, next)
         // A trim is a change to the plan even though no balance moved, so it is put back with the
         // same one-step undo as a mis-tapped payment.
-        if (trimmed.isNotEmpty()) rememberMoneyMove("Set-aside trimmed to the money on hand", previous)
+        if (trimmed.isNotEmpty()) rememberMoneyMove(DomainText.t("Set-aside trimmed to the money on hand", "Reserva reducida al dinero disponible"), previous)
         WidgetUpdater.request(context)
         TonightTileService.refresh(context)
         LiveTonight.sync(context, next)
@@ -223,12 +232,27 @@ class BudgetRepository internal constructor(private val context: Context) {
             next.settings.startMinuteOfDay != previous.settings.startMinuteOfDay ||
             next.settings.nightShiftWindows != previous.settings.nightShiftWindows ||
             next.settings.drivingDays != previous.settings.drivingDays ||
-            next.settings.logNudgeEnabled != previous.settings.logNudgeEnabled) {
+            next.settings.logNudgeEnabled != previous.settings.logNudgeEnabled ||
+            next.settings.payoutReminderEnabled != previous.settings.payoutReminderEnabled ||
+            next.settings.taxReminderEnabled != previous.settings.taxReminderEnabled ||
+            next.settings.payoutDay != previous.settings.payoutDay ||
+            next.settings.payoutDays != previous.settings.payoutDays ||
+            next.settings.payoutTimings != previous.settings.payoutTimings ||
+            next.settings.pendingEnabled != previous.settings.pendingEnabled ||
+            next.settings.enabledPlatforms != previous.settings.enabledPlatforms ||
+            next.settings.customAccounts != previous.settings.customAccounts ||
+            next.settings.taxPercent != previous.settings.taxPercent) {
             Reminders.sync(
                 context,
                 next.settings.remindersEnabled,
                 next.settings,
             )
+        }
+        val entitlementKey = { s: AppState ->
+            listOf(s.settings.tier, s.settings.unlockedFeatures, s.settings.trialEndsAtMillis)
+        }
+        if (entitlementKey(next) != entitlementKey(previous)) {
+            runCatching { BackupScheduler.sync(context) }
         }
         if (next.settings.paceAlertEnabled != previous.settings.paceAlertEnabled ||
             next.settings.paceAlertHour != previous.settings.paceAlertHour ||
@@ -291,7 +315,7 @@ class BudgetRepository internal constructor(private val context: Context) {
             )
         }
         val saved = _state.value !== before
-        if (saved) rememberMoneyMove("Balances saved", before)
+        if (saved) rememberMoneyMove(DomainText.t("Balances saved", "Saldos guardados"), before)
         return saved
     }
 
@@ -367,6 +391,25 @@ class BudgetRepository internal constructor(private val context: Context) {
         state.copy(settings = state.settings.copy(logNudgeEnabled = enabled))
     }
 
+    /** Turns the payout-day reminder on or off. */
+    fun setPayoutReminderEnabled(enabled: Boolean) = update(recordActivity = false) { state ->
+        if (state.settings.payoutReminderEnabled == enabled) return@update state
+        state.copy(settings = state.settings.copy(payoutReminderEnabled = enabled))
+    }
+
+    /** Turns the tax-deadline reminder on or off. */
+    fun setTaxReminderEnabled(enabled: Boolean) = update(recordActivity = false) { state ->
+        if (state.settings.taxReminderEnabled == enabled) return@update state
+        state.copy(settings = state.settings.copy(taxReminderEnabled = enabled))
+    }
+
+    /** The driver's own cents per mile for the mileage deduction; 0 turns it off. */
+    fun setMileageRate(cents: Long) = update(recordActivity = false) { state ->
+        val value = cents.coerceIn(0L, 500L)
+        if (state.settings.mileageRateCents == value) return@update state
+        state.copy(settings = state.settings.copy(mileageRateCents = value))
+    }
+
     /** One thing the car needed, kept as a dated row so the upkeep becomes a measurement. */
     fun addCarCost(cost: CarCost) = update(recordActivity = false) { state ->
         if (cost.cents <= 0L || Dates.parse(cost.date) == null) return@update state
@@ -415,7 +458,7 @@ class BudgetRepository internal constructor(private val context: Context) {
     fun addGoal(goal: Goal) = update(recordActivity = false) { state ->
         state.copy(
             goals = state.goals + goal.copy(
-                name = goal.name.trim().ifBlank { "Goal" },
+                name = goal.name.trim().ifBlank { DomainText.t("Goal", "Meta") },
                 targetCents = goal.targetCents.coerceAtLeast(0L),
                 startedOn = goal.startedOn.ifBlank { Dates.key(LocalDate.now()) },
             ),
@@ -469,9 +512,15 @@ class BudgetRepository internal constructor(private val context: Context) {
         val before = _state.value
         var applied = false
         val label = if (feeCents > 0L) {
-            "Transfer · ${from.label} → ${to.label} · ${Money.format(feeCents)} fee"
+            DomainText.t(
+                "Transfer · ${from.label} → ${to.label} · ${Money.format(feeCents)} fee",
+                "Transferencia · ${from.label} → ${to.label} · comisión de ${Money.format(feeCents)}",
+            )
         } else {
-            "Transfer · ${from.label} → ${to.label}"
+            DomainText.t(
+                "Transfer · ${from.label} → ${to.label}",
+                "Transferencia · ${from.label} → ${to.label}",
+            )
         }
         update(label) { state ->
             if (from == to || cents <= 0L || cents > state.balance(from)) return@update state
@@ -485,7 +534,7 @@ class BudgetRepository internal constructor(private val context: Context) {
             if (feeCents == 0L) return@update state.copy(balances = moved)
             val date = Dates.key(Dates.nightDateAt(state.settings))
             val existing = state.shifts.firstOrNull { it.date == date }
-            val cost = NightCost("${from.label} instant payout fee", feeCents, from)
+            val cost = NightCost(DomainText.t("${from.label} instant payout fee", "comisión de pago instantáneo de ${from.label}"), feeCents, from)
             val row = existing?.copy(
                 otherCents = existing.otherCents + feeCents,
                 otherItems = existing.otherItems + cost,
@@ -703,6 +752,19 @@ class BudgetRepository internal constructor(private val context: Context) {
         state.copy(settings = state.settings.copy(payoutDay = day))
     }
 
+    /**
+     * Chooses one weekly app's payout weekday. A null [day] (or the shared pay-week day) puts the
+     * app back on the shared [Settings.payoutDay]; the budget week itself never moves.
+     */
+    fun setPayoutDayFor(platform: Account, day: DayOfWeek?) = update(recordActivity = false) { state ->
+        if (!platform.gig) return@update state
+        val updated = state.settings.payoutDays.toMutableMap()
+        if (day == null || day == state.settings.payoutDay) updated.remove(platform)
+        else updated[platform] = day
+        if (updated == state.settings.payoutDays) return@update state
+        state.copy(settings = state.settings.copy(payoutDays = updated))
+    }
+
     fun setRemindersEnabled(enabled: Boolean) = update { state ->
         state.copy(settings = state.settings.copy(remindersEnabled = enabled))
     }
@@ -757,7 +819,7 @@ class BudgetRepository internal constructor(private val context: Context) {
      */
     fun logFillUp(fillUp: FillUp): String? {
         val before = _state.value
-        update("Fill-up logged · ${fillUp.date}") { state ->
+        update(DomainText.t("Fill-up logged · ${fillUp.date}", "Gasolina registrada · ${fillUp.date}")) { state ->
             state.copy(
                 balances = state.balances + (fillUp.account to
                     (state.balance(fillUp.account) - fillUp.costCents)),
@@ -765,12 +827,12 @@ class BudgetRepository internal constructor(private val context: Context) {
             )
         }
         if (_state.value === before) return null
-        val label = "Fill-up · ${Money.format(fillUp.costCents)}"
+        val label = DomainText.t("Fill-up · ${Money.format(fillUp.costCents)}", "Gasolina · ${Money.format(fillUp.costCents)}")
         rememberMoneyMove(label, before)
         return label
     }
 
-    fun deleteFillUp(id: String) = update("Fill-up removed") { state ->
+    fun deleteFillUp(id: String) = update(DomainText.t("Fill-up removed", "Gasolina eliminada")) { state ->
         val removed = state.fillUps.firstOrNull { it.id == id } ?: return@update state
         state.copy(
             balances = state.balances + (removed.account to
@@ -822,13 +884,13 @@ class BudgetRepository internal constructor(private val context: Context) {
     /** Accepts what the driver actually sees, and records the difference as one money move. */
     fun reconcile(actual: Map<Account, Long>) {
         val before = _state.value
-        update("Reconciled to real balances") { state ->
+        update(DomainText.t("Reconciled to real balances", "Conciliado con los saldos reales")) { state ->
             state.copy(
                 balances = state.allAccounts().associateWith { actual[it] ?: state.balance(it) },
                 settings = state.settings.copy(lastReconciledMillis = System.currentTimeMillis()),
             )
         }
-        if (_state.value !== before) rememberMoneyMove("Reconciled to real balances", before)
+        if (_state.value !== before) rememberMoneyMove(DomainText.t("Reconciled to real balances", "Conciliado con los saldos reales"), before)
     }
 
     /**
@@ -913,7 +975,7 @@ class BudgetRepository internal constructor(private val context: Context) {
     }
 
     fun addQuest(quest: Quest) = update(recordActivity = false) { state ->
-        state.copy(quests = state.quests + quest.copy(title = quest.title.trim().ifBlank { "Quest" }))
+        state.copy(quests = state.quests + quest.copy(title = quest.title.trim().ifBlank { DomainText.t("Quest", "Misión") }))
     }
 
     fun updateQuest(quest: Quest) = update(recordActivity = false) { state ->
@@ -1012,7 +1074,10 @@ class BudgetRepository internal constructor(private val context: Context) {
         if (depositedTo != null && before.balance(depositedTo) > Long.MAX_VALUE - cents) return false
         var recorded = false
         update(
-            description = "${platform.label} backup advance · ${Money.format(cents)}",
+            description = DomainText.t(
+                    "${platform.label} backup advance · ${Money.format(cents)}",
+                    "adelanto de reserva de ${platform.label} · ${Money.format(cents)}",
+                ),
             recordActivityWithoutBalanceChanges = depositedTo == null,
         ) { state ->
             if (cents > state.backupBalanceAvailable(platform)) return@update state
@@ -1033,7 +1098,7 @@ class BudgetRepository internal constructor(private val context: Context) {
             )
         }
         val saved = recorded && _state.value !== before
-        if (saved) rememberMoneyMove("${platform.label} backup advance", before)
+        if (saved) rememberMoneyMove(DomainText.t("${platform.label} backup advance", "adelanto de reserva de ${platform.label}"), before)
         return saved
     }
 
@@ -1043,7 +1108,10 @@ class BudgetRepository internal constructor(private val context: Context) {
         val before = _state.value
         var recorded = false
         update(
-            description = "${platform.label} backup repayment · ${Money.format(cents)}",
+            description = DomainText.t(
+                    "${platform.label} backup repayment · ${Money.format(cents)}",
+                    "pago de reserva de ${platform.label} · ${Money.format(cents)}",
+                ),
             recordActivityWithoutBalanceChanges = paidFrom == null,
         ) { state ->
             val owed = state.backupBalanceOwed(platform)
@@ -1063,7 +1131,7 @@ class BudgetRepository internal constructor(private val context: Context) {
             )
         }
         val saved = recorded && _state.value !== before
-        if (saved) rememberMoneyMove("${platform.label} backup repayment", before)
+        if (saved) rememberMoneyMove(DomainText.t("${platform.label} backup repayment", "pago de reserva de ${platform.label}"), before)
         return saved
     }
 
@@ -1082,7 +1150,10 @@ class BudgetRepository internal constructor(private val context: Context) {
         }
         var recorded = false
         update(
-            description = "${platform.label} backup repayment · ${Money.format(cents)}",
+            description = DomainText.t(
+                    "${platform.label} backup repayment · ${Money.format(cents)}",
+                    "pago de reserva de ${platform.label} · ${Money.format(cents)}",
+                ),
             recordActivityWithoutBalanceChanges = true,
         ) { state ->
             val owed = state.backupBalanceOwed(platform)
@@ -1114,7 +1185,7 @@ class BudgetRepository internal constructor(private val context: Context) {
             )
         }
         val saved = recorded && _state.value !== before
-        if (saved) rememberMoneyMove("${platform.label} backup repayment", before)
+        if (saved) rememberMoneyMove(DomainText.t("${platform.label} backup repayment", "pago de reserva de ${platform.label}"), before)
         return saved
     }
 
@@ -1235,10 +1306,11 @@ class BudgetRepository internal constructor(private val context: Context) {
                         if (it.id == existing.id) target else it
                     },
                     payoutTimings = state.settings.payoutTimings.mapKeys { (key, _) -> fix(key) },
+                    payoutDays = state.settings.payoutDays.mapKeys { (key, _) -> fix(key) },
                     instantPayoutFeeCents = fixMap(state.settings.instantPayoutFeeCents),
                     backupBalanceLimits = fixMap(state.settings.backupBalanceLimits),
                     enabledPlatforms = state.settings.enabledPlatforms.map(::fix).toSet(),
-                    autoTransfer = state.settings.autoTransfer?.let { rule ->
+                    autoTransfers = state.settings.autoTransfers.map { rule ->
                         rule.copy(from = fix(rule.from), to = fix(rule.to))
                     },
                 ),
@@ -1267,9 +1339,12 @@ class BudgetRepository internal constructor(private val context: Context) {
         }
         val destination = moveTo?.takeIf { before.balance(account) != 0L }
         val label = if (destination != null) {
-            "Removed ${account.label} · ${Money.format(before.balance(account))} → ${destination.label}"
+            DomainText.t(
+                "Removed ${account.label} · ${Money.format(before.balance(account))} → ${destination.label}",
+                "Se quitó ${account.label} · ${Money.format(before.balance(account))} → ${destination.label}",
+            )
         } else {
-            "Removed ${account.label}"
+            DomainText.t("Removed ${account.label}", "Se quitó ${account.label}")
         }
         var removed = false
         update(
@@ -1292,7 +1367,6 @@ class BudgetRepository internal constructor(private val context: Context) {
                 movedBalances = movedBalances + (destination to credited)
             }
             removed = true
-            val rule = state.settings.autoTransfer
             state.copy(
                 balances = movedBalances,
                 backupBalanceOwed = state.backupBalanceOwed - account,
@@ -1301,10 +1375,13 @@ class BudgetRepository internal constructor(private val context: Context) {
                     retiredAccounts = (state.settings.retiredAccounts.filterNot { it.id == account.id } + account)
                         .take(Account.MAX_CUSTOM_ACCOUNTS + 20),
                     payoutTimings = state.settings.payoutTimings - account,
+                    payoutDays = state.settings.payoutDays - account,
                     instantPayoutFeeCents = state.settings.instantPayoutFeeCents - account,
                     backupBalanceLimits = state.settings.backupBalanceLimits - account,
                     enabledPlatforms = state.settings.enabledPlatforms - account,
-                    autoTransfer = rule?.takeIf { it.from.id != account.id && it.to.id != account.id },
+                    autoTransfers = state.settings.autoTransfers.filterNot {
+                        it.from.id == account.id || it.to.id == account.id
+                    },
                 ),
             )
         }
@@ -1313,45 +1390,53 @@ class BudgetRepository internal constructor(private val context: Context) {
     }
 
     /**
-     * Sets or clears the one standing payout rule: after [from] pays out, [percent] of that payout
-     * moves to [to]. Pass a null [from] to turn the rule off.
+     * Sets or clears a single standing payout rule: after [from] pays out, [percent] of that payout
+     * moves to [to]. Pass a null [from] to clear every rule. Kept for older call sites and tests;
+     * the settings screen saves the whole list through [setAutoTransfers].
      */
-    fun setAutoTransfer(from: Account?, to: Account?, percent: Int): Boolean {
+    fun setAutoTransfer(from: Account?, to: Account?, percent: Int): Boolean =
+        setAutoTransfers(if (from == null || to == null) emptyList() else listOf(AutoTransfer(from, to, percent)))
+
+    /**
+     * Replaces the standing payout rules as a set. Every rule must name real accounts, one app's
+     * shares must add up to 100% or less, and repeated source/destination pairs are refused.
+     */
+    fun setAutoTransfers(rules: List<AutoTransfer>): Boolean {
         var saved = false
         update(recordActivity = false) { state ->
             saved = false
-            if (from == null) {
-                if (state.settings.autoTransfer == null) return@update state
-                saved = true
-                return@update state.copy(settings = state.settings.copy(autoTransfer = null))
-            }
-            if (to == null || from !in state.gigAccounts() || to !in state.allAccounts()) return@update state
-            val rule = AutoTransfer(from, to, percent).takeIf { it.valid } ?: return@update state
-            if (rule == state.settings.autoTransfer) return@update state
+            if (!AutoTransfers.valid(rules, state.allAccounts())) return@update state
+            if (rules == state.settings.autoTransfers) return@update state
             saved = true
-            state.copy(settings = state.settings.copy(autoTransfer = rule))
+            state.copy(settings = state.settings.copy(autoTransfers = rules))
         }
         return saved
     }
 
     /**
-     * Moves the auto-transfer share of a settled payout out of [platform]. The share never goes
-     * below zero: it moves only what the app balance actually holds.
+     * Moves every auto-transfer share of a settled payout out of [platform], in saved order. Each
+     * share never takes the app balance below zero: it moves only what the app actually holds.
      */
     private fun applyAutoTransfer(state: AppState, platform: Account, landedCents: Long): Pair<AppState, Long> {
-        val rule = state.settings.autoTransfer?.takeIf { it.valid && it.from.id == platform.id }
-            ?: return state to 0L
-        if (rule.to !in state.allAccounts() || rule.to.id == platform.id) return state to 0L
-        val movable = minOf(rule.shareCents(landedCents), state.balance(platform).coerceAtLeast(0L))
-        if (movable <= 0L) return state to 0L
-        val credited = runCatching { Math.addExact(state.balance(rule.to), movable) }.getOrNull()
-            ?: return state to 0L
-        return state.copy(
-            balances = state.balances + mapOf(
-                platform to state.balance(platform) - movable,
-                rule.to to credited,
-            ),
-        ) to movable
+        val rules = state.settings.autoTransferRulesFor(platform)
+            .filter { it.to in state.allAccounts() && it.to.id != platform.id }
+        if (rules.isEmpty()) return state to 0L
+        var current = state
+        var movedTotal = 0L
+        for (rule in rules) {
+            val movable = minOf(rule.shareCents(landedCents), current.balance(platform).coerceAtLeast(0L))
+            if (movable <= 0L) continue
+            val credited = runCatching { Math.addExact(current.balance(rule.to), movable) }.getOrNull()
+                ?: continue
+            current = current.copy(
+                balances = current.balances + mapOf(
+                    platform to current.balance(platform) - movable,
+                    rule.to to credited,
+                ),
+            )
+            movedTotal += movable
+        }
+        return current to movedTotal
     }
 
     /**
@@ -1360,10 +1445,23 @@ class BudgetRepository internal constructor(private val context: Context) {
      */
     fun markPayoutLanded() {
         val before = _state.value
-        val rule = before.settings.autoTransfer?.takeIf {
-            it.valid && before.payoutTiming(it.from) == PayoutTiming.WEEKLY && before.pendingBalance(it.from) > 0L
+        val rules = before.gigAccounts().flatMap { platform ->
+            if (before.payoutTiming(platform) != PayoutTiming.WEEKLY || before.pendingBalance(platform) <= 0L) {
+                emptyList()
+            } else {
+                before.settings.autoTransferRulesFor(platform).filter {
+                    it.to in before.allAccounts() && it.to.id != platform.id
+                }
+            }
         }
-        val label = if (rule != null) "Payout landed · ${rule.percent}% → ${rule.to.label}" else "Payout landed"
+        val label = if (rules.isNotEmpty()) {
+            DomainText.t(
+                "Payout landed · " + rules.joinToString(", ") { "${it.percent}% → ${it.to.label}" },
+                "Pago recibido · " + rules.joinToString(", ") { "${it.percent}% → ${it.to.label}" },
+            )
+        } else {
+            DomainText.t("Payout landed", "Pago recibido")
+        }
         update(label) { state ->
             val landed = state.gigAccounts().mapNotNull { platform ->
                 state.pendingBalance(platform).takeIf {
@@ -1392,11 +1490,17 @@ class BudgetRepository internal constructor(private val context: Context) {
     fun markPayoutLanded(platform: Account, cents: Long) {
         if (!platform.gig || cents <= 0L) return
         val before = _state.value
-        val rule = before.settings.autoTransfer?.takeIf { it.valid && it.from.id == platform.id }
-        val label = if (rule != null) {
-            "${platform.label} payout landed · ${rule.percent}% → ${rule.to.label}"
+        val rules = before.settings.autoTransferRulesFor(platform)
+            .filter { it.to in before.allAccounts() && it.to.id != platform.id }
+        val label = if (rules.isNotEmpty()) {
+                            DomainText.t(
+                    "${platform.label} payout landed · " +
+                        rules.joinToString(", ") { "${it.percent}% → ${it.to.label}" },
+                    "pago de ${platform.label} recibido · " +
+                        rules.joinToString(", ") { "${it.percent}% → ${it.to.label}" },
+                )
         } else {
-            "${platform.label} payout landed"
+                            DomainText.t("${platform.label} payout landed", "pago de ${platform.label} recibido")
         }
         update(label) { state ->
             if (state.payoutTiming(platform) != PayoutTiming.WEEKLY) return@update state
@@ -1434,8 +1538,15 @@ class BudgetRepository internal constructor(private val context: Context) {
         val held = before.items.firstOrNull { it.id == itemId }?.setAsideCents ?: 0L
         val released = if (paused) held else 0L
         if (released > 0L) {
-            val name = before.items.firstOrNull { it.id == itemId }?.name ?: "a bill"
-            rememberMoneyMove("Paused $name · ${Money.format(released)} released", before)
+            val name = before.items.firstOrNull { it.id == itemId }?.name
+            ?: DomainText.t("a bill", "una factura")
+            rememberMoneyMove(
+            DomainText.t(
+                "Paused $name · ${Money.format(released)} released",
+                "$name en pausa · se liberaron ${Money.format(released)}",
+            ),
+            before,
+        )
         }
     }
 
@@ -1487,7 +1598,13 @@ class BudgetRepository internal constructor(private val context: Context) {
         }
         val name = before.items.firstOrNull { it.id == itemId }?.name
         if (released > 0L && name != null) {
-            rememberMoneyMove("Skipped $name · ${Money.format(released)} released", before)
+            rememberMoneyMove(
+            DomainText.t(
+                "Skipped $name · ${Money.format(released)} released",
+                "$name omitida · se liberaron ${Money.format(released)}",
+            ),
+            before,
+        )
         }
     }
 
@@ -1525,11 +1642,17 @@ class BudgetRepository internal constructor(private val context: Context) {
         val restored = BudgetStore.readSnapshot(context, name) ?: return false
         val safety = BudgetStore.snapshot(context, _state.value, "before-restore")
         if (safety == null) {
-            _saveError.value = "Could not make a restore point. Nothing was replaced. Free some storage and try again."
+            _saveError.value = DomainText.t(
+            "Could not make a restore point. Nothing was replaced. Free some storage and try again.",
+            "No se pudo crear un punto de restauración. No se reemplazó nada. Libera espacio e inténtalo de nuevo.",
+        )
             return false
         }
         if (!BudgetStore.rememberUndo(context, safety)) {
-            _saveError.value = "Could not register the restore point. Nothing was replaced. Try again."
+            _saveError.value = DomainText.t(
+            "Could not register the restore point. Nothing was replaced. Try again.",
+            "No se pudo registrar el punto de restauración. No se reemplazó nada. Inténtalo de nuevo.",
+        )
             return false
         }
         val committed = commit(restored.copy(settings = restored.settings.copy(onboarded = true)))
@@ -1544,11 +1667,17 @@ class BudgetRepository internal constructor(private val context: Context) {
     fun importBackup(incoming: AppState): Boolean {
         val safety = BudgetStore.snapshot(context, _state.value, "before-import")
         if (safety == null) {
-            _saveError.value = "Could not make a restore point. Nothing was replaced. Free some storage and try again."
+            _saveError.value = DomainText.t(
+            "Could not make a restore point. Nothing was replaced. Free some storage and try again.",
+            "No se pudo crear un punto de restauración. No se reemplazó nada. Libera espacio e inténtalo de nuevo.",
+        )
             return false
         }
         if (!BudgetStore.rememberUndo(context, safety)) {
-            _saveError.value = "Could not register the restore point. Nothing was replaced. Try again."
+            _saveError.value = DomainText.t(
+            "Could not register the restore point. Nothing was replaced. Try again.",
+            "No se pudo registrar el punto de restauración. No se reemplazó nada. Inténtalo de nuevo.",
+        )
             return false
         }
         val imported = replaceAll(incoming)
@@ -1569,7 +1698,10 @@ class BudgetRepository internal constructor(private val context: Context) {
         lastMoneyMove = null
         val fitted = SetAside.fit(next)
         if (!BudgetStore.save(context, fitted)) {
-            _saveError.value = "Could not save this change. Your previous budget is safe."
+            _saveError.value = DomainText.t(
+            "Could not save this change. Your previous budget is safe.",
+            "No se pudo guardar este cambio. Tu presupuesto anterior está a salvo.",
+        )
             return false
         }
         _saveError.value = null
@@ -1584,6 +1716,7 @@ class BudgetRepository internal constructor(private val context: Context) {
             fitted.settings.remindersEnabled,
             fitted.settings,
         )
+        runCatching { BackupScheduler.sync(context) }
         Reminders.syncPace(context, fitted.settings.paceAlertEnabled, fitted.settings.paceAlertHour)
         Reminders.syncRollover(
             context,
@@ -1641,7 +1774,7 @@ class BudgetRepository internal constructor(private val context: Context) {
         paidOn: LocalDate = LocalDate.now(),
     ) {
         if (cents <= 0L) return
-        val label = name.trim().take(60).ifBlank { "Expense" }
+        val label = name.trim().take(60).ifBlank { DomainText.t("Expense", "Gasto") }
         if (paidFrom == null) {
             addItem(
                 BudgetItem(
@@ -1656,7 +1789,7 @@ class BudgetRepository internal constructor(private val context: Context) {
         }
         val before = _state.value
         var applied = false
-        update("Expense paid · $label") { state ->
+        update(DomainText.t("Expense paid · $label", "Gasto pagado · $label")) { state ->
             // A payment never records money that did not leave an account.
             if (state.balance(paidFrom) < cents) return@update state
             applied = true
@@ -1674,11 +1807,11 @@ class BudgetRepository internal constructor(private val context: Context) {
                 ),
             )
         }
-        if (applied) rememberMoneyMove("Expense paid · $label", before)
+        if (applied) rememberMoneyMove(DomainText.t("Expense paid · $label", "Gasto pagado · $label"), before)
     }
 
     fun addItem(item: BudgetItem) = update { state ->
-        state.copy(items = state.items + item.copy(name = item.name.trim().ifBlank { "Untitled item" }))
+        state.copy(items = state.items + item.copy(name = item.name.trim().ifBlank { DomainText.t("Untitled item", "Artículo sin título") }))
     }
 
     fun updateItem(item: BudgetItem) = update { state ->
@@ -1725,7 +1858,7 @@ class BudgetRepository internal constructor(private val context: Context) {
         val now = _state.value.items.firstOrNull { it.id == itemId }?.setAsideCents ?: 0L
         val name = before.items.firstOrNull { it.id == itemId }?.name
         if (now > was && name != null) {
-            rememberMoneyMove("Held ${Money.format(now - was)} for $name", before)
+            rememberMoneyMove(DomainText.t("Held ${Money.format(now - was)} for $name", "Reservados ${Money.format(now - was)} para $name"), before)
         }
     }
 
@@ -1751,7 +1884,7 @@ class BudgetRepository internal constructor(private val context: Context) {
         val now = _state.value.items.firstOrNull { it.id == itemId }?.setAsideCents ?: 0L
         val name = before.items.firstOrNull { it.id == itemId }?.name
         if (now < was && name != null) {
-            rememberMoneyMove("Released ${Money.format(was - now)} from $name", before)
+            rememberMoneyMove(DomainText.t("Released ${Money.format(was - now)} from $name", "Liberados ${Money.format(was - now)} de $name"), before)
         }
     }
 
@@ -1764,8 +1897,9 @@ class BudgetRepository internal constructor(private val context: Context) {
     fun markPaid(itemId: String, allocations: Map<Account, Long>, paidOn: LocalDate): Boolean {
         var applied = false
         val before = _state.value
-        val itemName = _state.value.items.firstOrNull { it.id == itemId }?.name ?: "Bill"
-        update("Payment · $itemName", itemId = itemId) { state ->
+        val itemName = _state.value.items.firstOrNull { it.id == itemId }?.name
+            ?: DomainText.t("Bill", "Factura")
+        update(DomainText.t("Payment · $itemName", "Pago · $itemName"), itemId = itemId) { state ->
             val item = state.items.firstOrNull { it.id == itemId } ?: return@update state
             val total = allocations.values.sum()
             // The one-off amount, less whatever has already been paid toward it. With set-aside on,
@@ -1803,7 +1937,7 @@ class BudgetRepository internal constructor(private val context: Context) {
                 items = state.items.map { if (it.id == itemId) advanced else it },
             )
         }
-        if (applied && _saveError.value == null) rememberMoneyMove("Payment · $itemName", before)
+        if (applied && _saveError.value == null) rememberMoneyMove(DomainText.t("Payment · $itemName", "Pago · $itemName"), before)
         return applied && _saveError.value == null
     }
 
@@ -1840,13 +1974,22 @@ class BudgetRepository internal constructor(private val context: Context) {
      */
     fun logShift(shift: Shift) {
         val replacing = _state.value.shifts.any { it.date == shift.date && it.id != shift.id }
-        update(if (replacing) "Shift replaced · ${shift.date}" else "Shift logged · ${shift.date}") {
+        update(
+            if (replacing) DomainText.t("Shift replaced · ${shift.date}", "Turno reemplazado · ${shift.date}")
+            else DomainText.t("Shift logged · ${shift.date}", "Turno registrado · ${shift.date}"),
+        ) {
             state -> ShiftProjection.log(state, shift)
         }
     }
 
     /** Logs several budget nights atomically, using the same replacement rules as a single close-out. */
-    fun logShifts(shifts: List<Shift>) = update("Shifts logged · ${shifts.size} budget nights") { state ->
+    fun logShifts(shifts: List<Shift>) = update(
+        DomainText.t(
+            "Shifts logged · ${shifts.size} budget nights",
+            if (shifts.size == 1) "1 turno registrado · 1 noche del presupuesto"
+            else "${shifts.size} turnos registrados · ${shifts.size} noches del presupuesto",
+        ),
+    ) { state ->
         shifts.distinctBy { it.date }.fold(state) { current, shift ->
             ShiftProjection.log(current, shift)
         }
@@ -1880,10 +2023,13 @@ class BudgetRepository internal constructor(private val context: Context) {
             tipInCash = tipInCash,
         )
         val label = buildString {
-            if (cents > 0L) append("${Money.format(cents)} fare")
+            if (cents > 0L) append(DomainText.t("${Money.format(cents)} fare", "tarifa de ${Money.format(cents)}"))
             if (tipCents > 0L) {
                 if (isNotEmpty()) append(" + ")
-                append("${Money.format(tipCents)} ${if (tipInCash) "cash " else ""}tip")
+                append(
+                    if (tipInCash) DomainText.t("${Money.format(tipCents)} cash tip", "propina en efectivo de ${Money.format(tipCents)}")
+                    else DomainText.t("${Money.format(tipCents)} tip", "propina de ${Money.format(tipCents)}"),
+                )
             }
         }
         update("${platform.label} · $label") { state ->
@@ -1926,7 +2072,7 @@ class BudgetRepository internal constructor(private val context: Context) {
     }
 
     /** An edit may move a night onto a date that already has a row, so it merges the same way. */
-    fun updateShift(shift: Shift) = update("Shift corrected · ${shift.date}") { state ->
+    fun updateShift(shift: Shift) = update(DomainText.t("Shift corrected · ${shift.date}", "Turno corregido · ${shift.date}")) { state ->
         val previous = state.shifts.firstOrNull { it.id == shift.id } ?: return@update state
         val classified = classifyPendingEarnings(state, previous, shift)
         val merged = Shifts.upsert(state.shifts.filterNot { it.id == shift.id }, classified)
@@ -1957,9 +2103,9 @@ class BudgetRepository internal constructor(private val context: Context) {
         if (cents <= 0L) return
         // Before the cut-off hour a late dinner still belongs to the night that started yesterday.
         val date = Dates.key(night ?: Dates.nightDateAt(_state.value.settings))
-        update("Food · ${Money.format(cents)}") { state ->
+        update(DomainText.t("Food · ${Money.format(cents)}", "Comida · ${Money.format(cents)}")) { state ->
             val existing = state.shifts.firstOrNull { it.date == date }
-            val cost = NightCost("Food", cents, account)
+            val cost = NightCost(DomainText.t("Food", "Comida"), cents, account)
             val row = existing?.copy(
                 foodCents = existing.foodCents + cents,
                 // Each meal keeps the account it was paid from, so a dinner off the bank and a
@@ -2008,7 +2154,7 @@ class BudgetRepository internal constructor(private val context: Context) {
     ): String? {
         if (cents <= 0L) return null
         val before = _state.value
-        val what = label.trim().take(40).ifBlank { "Spend" }
+        val what = label.trim().take(40).ifBlank { DomainText.t("Spend", "Gasto") }
         val date = Dates.key(night ?: Dates.nightDateAt(_state.value.settings))
         update("$what · ${Money.format(cents)}") { state ->
             val existing = state.shifts.firstOrNull { it.date == date }
@@ -2036,7 +2182,7 @@ class BudgetRepository internal constructor(private val context: Context) {
             )
         }
         if (_state.value === before) return null
-        val move = "Spend · $what · ${Money.format(cents)}"
+        val move = DomainText.t("Spend · $what · ${Money.format(cents)}", "Gasto · $what · ${Money.format(cents)}")
         rememberMoneyMove(move, before)
         return move
     }
@@ -2064,7 +2210,7 @@ class BudgetRepository internal constructor(private val context: Context) {
             cashCents = cashCents,
             uberCents = uberCents,
         )
-        update("Cash ride · ${Money.format(cashCents)}") { state ->
+        update(DomainText.t("Cash ride · ${Money.format(cashCents)}", "Viaje en efectivo · ${Money.format(cashCents)}")) { state ->
             val existing = state.shifts.firstOrNull { it.date == date }
             val row = existing?.copy(cashRides = existing.cashRides + ride) ?: Shift(
                 id = UUID.randomUUID().toString(),
@@ -2086,7 +2232,7 @@ class BudgetRepository internal constructor(private val context: Context) {
         }
     }
 
-    fun deleteShift(id: String) = update("Shift removed") { state ->
+    fun deleteShift(id: String) = update(DomainText.t("Shift removed", "Turno eliminado")) { state ->
         val previous = state.shifts.firstOrNull { it.id == id } ?: return@update state
         state.copy(
             balances = applyShift(state.balances, previous, -1),

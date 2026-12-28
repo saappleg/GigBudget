@@ -54,7 +54,14 @@ fun PassphraseDialog(
                     state = first,
                     label = { Text(stringResource(R.string.ui_passphrasedialog_passphrase)) },
                     supportingText = if (sealing && firstText.isNotBlank() && !longEnough) {
-                        { Text("At least $MIN_LENGTH characters.") }
+                        {
+                            Text(
+                                stringResource(
+                                    R.string.ui_passphrasedialog_min_chars,
+                                    MIN_LENGTH,
+                                ),
+                            )
+                        }
                     } else {
                         null
                     },
@@ -81,7 +88,7 @@ fun PassphraseDialog(
                     )
                 }
                 Text(
-                    "There is no way to recover this passphrase. Without it the file stays closed.",
+                    stringResource(R.string.ui_passphrasedialog_recovery_note),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

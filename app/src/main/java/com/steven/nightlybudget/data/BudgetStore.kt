@@ -7,6 +7,7 @@ import com.steven.nightlybudget.domain.MoneyActivity
 import com.steven.nightlybudget.domain.Account
 import com.steven.nightlybudget.domain.AccountKind
 import com.steven.nightlybudget.domain.AutoTransfer
+import com.steven.nightlybudget.domain.AutoTransfers
 import com.steven.nightlybudget.domain.BackupBalancePrograms
 import com.steven.nightlybudget.domain.BackupRepayment
 import com.steven.nightlybudget.domain.AppState
@@ -296,7 +297,9 @@ object BudgetStore {
             if (now == null) {
                 fresh.put(key, old ?: JSONObject.NULL)
             } else if (old is JSONObject && now is JSONObject) {
-                mergeUnknown(now, old)
+                // payoutDays is a keyed map where a missing app means "follow the budget day".
+                // Merging old keys back would undo a cleared per-app day on the next write.
+                if (key != "payoutDays") mergeUnknown(now, old)
             } else if (old is JSONArray && now is JSONArray) {
                 mergeRows(now, old)
             }
@@ -560,6 +563,11 @@ object BudgetStore {
             put("nightCutoffFollowsShiftEnd", state.settings.nightCutoffFollowsShiftEnd)
             put("drivingDays", JSONArray(state.settings.drivingDays.map { it.value }))
             put("payoutDay", state.settings.payoutDay.name)
+            put("payoutDays", JSONObject().apply {
+                state.settings.payoutDays.forEach { (account, day) ->
+                    if (account.gig) put(account.name, day.name)
+                }
+            })
             put("remindersEnabled", state.settings.remindersEnabled)
             put("onboarded", state.settings.onboarded)
             put("autoAcceptEnabled", state.settings.autoAcceptEnabled)
@@ -603,10 +611,13 @@ object BudgetStore {
             put("nightFloorCents", state.settings.nightFloorCents)
             put("taxPercent", state.settings.taxPercent)
             put("taxPaidThrough", state.settings.taxPaidThrough)
+            put("mileageRateCents", state.settings.mileageRateCents)
             put("serviceIntervalMiles", state.settings.serviceIntervalMiles)
             put("lastServiceMiles", state.settings.lastServiceMiles)
             put("lastServiceDate", state.settings.lastServiceDate)
             put("logNudgeEnabled", state.settings.logNudgeEnabled)
+            put("payoutReminderEnabled", state.settings.payoutReminderEnabled)
+            put("taxReminderEnabled", state.settings.taxReminderEnabled)
             put("enabledPlatforms", JSONArray(state.settings.enabledPlatforms.map { it.name }))
             put("customAccounts", JSONArray().apply {
                 state.settings.customAccounts.forEach { account ->
@@ -630,16 +641,18 @@ object BudgetStore {
                     })
                 }
             })
-            val autoRule = state.settings.autoTransfer?.takeIf {
-                it.valid && it.from in state.allAccounts() && it.to in state.allAccounts()
-            }
-            put("autoTransfer", autoRule?.let { rule ->
-                JSONObject().apply {
-                    put("from", rule.from.name)
-                    put("to", rule.to.name)
-                    put("percent", rule.percent)
+            put("autoTransfers", JSONArray().apply {
+                state.settings.autoTransfers.forEach { rule ->
+                    if (!rule.valid || rule.from !in state.allAccounts() || rule.to !in state.allAccounts()) {
+                        return@forEach
+                    }
+                    put(JSONObject().apply {
+                        put("from", rule.from.name)
+                        put("to", rule.to.name)
+                        put("percent", rule.percent)
+                    })
                 }
-            } ?: JSONObject.NULL)
+            })
             put("themeMode", state.settings.themeMode.name)
             put("tier", state.settings.tier.name)
             put("unlockedFeatures", JSONArray(state.settings.unlockedFeatures.map { it.name }))
@@ -926,6 +939,19 @@ object BudgetStore {
                 runCatching { DayOfWeek.of(daysJson.optInt(index, 1)) }.getOrNull()
             }.toSet()
         }
+        fun readAutoRule(rule: JSONObject?): AutoTransfer? {
+            rule ?: return null
+            val from = accountOf(rule.optString("from", ""))?.takeIf { it in accounts && it.gig }
+                ?: return null
+            val to = accountOf(rule.optString("to", ""))?.takeIf { it in accounts }
+                ?: return null
+            return AutoTransfer(from, to, rule.optInt("percent", 0)).takeIf { it.valid }
+        }
+        // A budget saved before several rules existed has one autoTransfer object; it is read as
+        // the first rule of the list so nothing changes for it.
+        val storedRules = settingsJson.optJSONArray("autoTransfers")?.let { array ->
+            (0 until array.length()).mapNotNull { index -> readAutoRule(array.optJSONObject(index)) }
+        } ?: listOfNotNull(readAutoRule(settingsJson.optJSONObject("autoTransfer")))
         val settings = Settings(
             gasAllowanceCents = settingsJson.optLong("gasAllowanceCents", 3000L),
             foodAllowanceCents = settingsJson.optLong("foodAllowanceCents", 3000L),
@@ -943,6 +969,13 @@ object BudgetStore {
             nightCutoffFollowsShiftEnd = settingsJson.optBoolean("nightCutoffFollowsShiftEnd", false),
             payoutDay = runCatching { DayOfWeek.valueOf(settingsJson.optString("payoutDay", DayOfWeek.MONDAY.name)) }
                 .getOrDefault(DayOfWeek.MONDAY),
+            payoutDays = settingsJson.optJSONObject("payoutDays")?.let { days ->
+                accounts.filter { it.gig }.mapNotNull { account ->
+                    val day = runCatching { DayOfWeek.valueOf(days.optString(account.name)) }
+                        .getOrNull() ?: return@mapNotNull null
+                    account to day
+                }.toMap()
+            }.orEmpty(),
             remindersEnabled = settingsJson.optBoolean("remindersEnabled", true),
             onboarded = settingsJson.optBoolean("onboarded", false),
             autoAcceptEnabled = settingsJson.optBoolean("autoAcceptEnabled", false),
@@ -989,10 +1022,13 @@ object BudgetStore {
             nightFloorCents = settingsJson.optLong("nightFloorCents", 0L).coerceIn(0L, 50_000L),
             taxPercent = settingsJson.optInt("taxPercent", 0).coerceIn(0, 40),
             taxPaidThrough = settingsJson.optString("taxPaidThrough", "").takeIf { Dates.parse(it) != null }.orEmpty(),
+            mileageRateCents = settingsJson.optLong("mileageRateCents", 0L).coerceIn(0L, 500L),
             serviceIntervalMiles = settingsJson.optInt("serviceIntervalMiles", 0).coerceIn(0, 100_000),
             lastServiceMiles = settingsJson.optInt("lastServiceMiles", 0).coerceIn(0, 2_000_000),
             lastServiceDate = settingsJson.optString("lastServiceDate", "").takeIf { Dates.parse(it) != null }.orEmpty(),
             logNudgeEnabled = settingsJson.optBoolean("logNudgeEnabled", false),
+            payoutReminderEnabled = settingsJson.optBoolean("payoutReminderEnabled", false),
+            taxReminderEnabled = settingsJson.optBoolean("taxReminderEnabled", false),
             // A file saved before this setting existed has no list, so every app stays on, which
             // is how those budgets read when they were written.
             enabledPlatforms = settingsJson.optJSONArray("enabledPlatforms")?.let { array ->
@@ -1004,13 +1040,7 @@ object BudgetStore {
             } ?: Account.GIGS.toSet(),
             customAccounts = customAccounts,
             retiredAccounts = retiredAccounts,
-            autoTransfer = settingsJson.optJSONObject("autoTransfer")?.let { rule ->
-                val from = accountOf(rule.optString("from", ""))?.takeIf { it in accounts && it.gig }
-                    ?: return@let null
-                val to = accountOf(rule.optString("to", ""))?.takeIf { it in accounts }
-                    ?: return@let null
-                AutoTransfer(from, to, rule.optInt("percent", 0)).takeIf { it.valid }
-            },
+            autoTransfers = AutoTransfers.clean(storedRules, accounts),
             // A file saved before these existed follows the phone and is on the free tier, which is
             // how every budget read when it was written.
             themeMode = runCatching {

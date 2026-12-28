@@ -18,10 +18,9 @@ import com.steven.nightlybudget.R
 import com.steven.nightlybudget.data.AppLog
 import com.steven.nightlybudget.data.BudgetRepository
 import com.steven.nightlybudget.domain.AppState
+import com.steven.nightlybudget.domain.DomainText
 import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 /** Exact local alarm for the selected shift end, with an inexact fallback and startup recovery. */
 object ShiftEndAlarm {
@@ -70,8 +69,13 @@ object ShiftEndAlarm {
         val channelId = "shift_end"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(
-                NotificationChannel(channelId, "Shift end", NotificationManager.IMPORTANCE_DEFAULT)
-                    .apply { description = "A reminder to finish logging a shift that reached its saved end time." },
+                NotificationChannel(
+                    channelId,
+                    context.getString(R.string.ui_shiftendalarm_channel_name),
+                    NotificationManager.IMPORTANCE_DEFAULT,
+                ).apply {
+                    description = context.getString(R.string.ui_shiftendalarm_channel_description)
+                },
             )
         }
         val open = PendingIntent.getActivity(
@@ -82,12 +86,12 @@ object ShiftEndAlarm {
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val time = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
+        val time = DomainText.formatter("h:mm a")
             .withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(deadline))
         val notification = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Shift ended at $time")
-            .setContentText("Open Gig Budget to finish logging this night.")
+            .setContentTitle(context.getString(R.string.ui_shiftendalarm_title, time))
+            .setContentText(context.getString(R.string.ui_shiftendalarm_body))
             .setContentIntent(open)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)

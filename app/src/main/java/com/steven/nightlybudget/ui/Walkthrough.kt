@@ -17,30 +17,12 @@ import androidx.compose.ui.res.stringResource
 import com.steven.nightlybudget.R
 
 private val STEPS = listOf(
-    "1 · Say when you drive" to
-        "Setup asks for the days you normally drive, the day you get paid, what a shift costs in " +
-        "gas and food, and what each account holds right now. Plan and Money change the schedule and " +
-        "the balances later; Settings holds your shift window — any time of day — cut-off and " +
-        "notifications.",
-    "2 · Add the bills" to
-        "Bills → Add bill. Give it an amount and its payment date. Only bills due within the next " +
-        "seven days join tonight's target, and a bill is divided across the nights before its date.",
-    "3 · Log tonight" to
-        "Tonight → Log shift for what Uber and Lyft paid, plus the gas and food you spent. A " +
-        "skipped night moves its share onto the nights that remain. Scanning the earnings screen " +
-        "is quicker: say which app it is and each night is listed before it is saved.",
-    "4 · Track gas" to
-        "Money → Gas & miles → Log fill-up with the gallons and the total. It is a plain spending " +
-        "log, and the money comes out of the account you pick.",
-    "5 · Let the coach learn" to
-        "Tap Coach at the top of the app to read offer screenshots on this phone. Every offer you log, taken or declined, " +
-        "tightens the per-mile and per-hour floor it suggests. With a Gemini key added, it will " +
-        "also give a second opinion on tonight's figures.",
-    "6 · Keep a copy" to
-        "Everything is stored on this phone only, apart from the optional Gemini second opinion on " +
-        "Coach, which sends tonight's figures and nothing else when you tap it. " +
-        "Settings → Export writes one JSON file; " +
-        "Restore puts it back on a new phone or after a reinstall.",
+    R.string.ui_walkthrough_step1_title to R.string.ui_walkthrough_step1_body,
+    R.string.ui_walkthrough_step2_title to R.string.ui_walkthrough_step2_body,
+    R.string.ui_walkthrough_step3_title to R.string.ui_walkthrough_step3_body,
+    R.string.ui_walkthrough_step4_title to R.string.ui_walkthrough_step4_body,
+    R.string.ui_walkthrough_step5_title to R.string.ui_walkthrough_step5_body,
+    R.string.ui_walkthrough_step6_title to R.string.ui_walkthrough_step6_body,
 )
 
 /**
@@ -59,15 +41,18 @@ fun WalkthroughDialog(onDismiss: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    "Six steps from an empty app to tonight's number, all on this phone.",
+                    stringResource(R.string.ui_walkthrough_intro),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                STEPS.forEach { (title, body) ->
+                STEPS.forEach { (titleRes, bodyRes) ->
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(title, style = MaterialTheme.typography.titleSmall)
                         Text(
-                            body,
+                            stringResource(titleRes),
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Text(
+                            stringResource(bodyRes),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -75,8 +60,7 @@ fun WalkthroughDialog(onDismiss: () -> Unit) {
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "A new install starts deliberately empty: no balances, no bills and no shifts " +
-                        "until you enter your own.",
+                    stringResource(R.string.ui_walkthrough_footer),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
                 )

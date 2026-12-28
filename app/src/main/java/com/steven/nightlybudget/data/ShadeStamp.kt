@@ -1,10 +1,9 @@
 package com.steven.nightlybudget.data
 
 import android.content.Context
+import com.steven.nightlybudget.domain.DomainText
 import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 /**
  * When the ongoing notification last computed its figures.
@@ -16,7 +15,6 @@ import java.util.Locale
 object ShadeStamp {
     private const val PREFS = "nightly_budget_shade"
     private const val POSTED_AT = "posted_at"
-    private val CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
 
     fun mark(context: Context, millis: Long = System.currentTimeMillis()) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -31,14 +29,14 @@ object ShadeStamp {
     /** "9:12 PM" for the moment the shade was computed. */
     fun format(millis: Long): String {
         val time = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalTime()
-        return time.format(CLOCK)
+        return time.format(DomainText.formatter("h:mm a"))
     }
 
     /** "as of 9:12 PM", or null before the shade has ever been posted. */
     fun label(context: Context): String? {
         val millis = postedAt(context)
         if (millis <= 0L) return null
-        return "as of ${format(millis)}"
+        return DomainText.t("as of ${format(millis)}", "a las ${format(millis)}")
     }
 
     /** Whole hours since the shade was last posted, or null when it never was. */

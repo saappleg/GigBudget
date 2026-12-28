@@ -41,6 +41,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -119,6 +120,26 @@ fun BalancesScreen(
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    // Templates read in composition; click handlers format them without touching resources from
+    // LocalContext inside a composable.
+    val receiptUnreadable = stringResource(R.string.ui_balancesscreen_receipt_unreadable)
+    val noFillupFigures = stringResource(R.string.ui_balancesscreen_no_fillup_figures)
+    val savedAmountTemplate = stringResource(R.string.ui_balancesscreen_saved_amount)
+    val balancesSavedFreedTemplate = stringResource(R.string.ui_balancesscreen_balances_saved_freed)
+    val balancesSaved = stringResource(R.string.ui_balancesscreen_balances_saved)
+    val saveBalancesFailed = stringResource(R.string.ui_balancesscreen_save_failed)
+    val putBackTemplate = stringResource(R.string.ui_balancesscreen_put_back)
+    val nothingToPutBack = stringResource(R.string.ui_balancesscreen_nothing_to_put_back)
+    val fillupDeleted = stringResource(R.string.ui_balancesscreen_fillup_deleted)
+    val fillupSavedTemplate = stringResource(R.string.ui_balancesscreen_fillup_saved)
+    val vehicleSaved = stringResource(R.string.ui_balancesscreen_vehicle_saved)
+    val transferFailed = stringResource(R.string.ui_balancesscreen_transfer_failed)
+    val transferMovedFeeTemplate = stringResource(R.string.ui_balancesscreen_transfer_moved_fee)
+    val transferMovedTemplate = stringResource(R.string.ui_balancesscreen_transfer_moved)
+    val noPayoutsAdded = stringResource(R.string.ui_balancesscreen_no_payouts_added)
+    val onePayoutAdded = stringResource(R.string.ui_balancesscreen_one_payout_added)
+    val payoutsAddedTemplate = stringResource(R.string.ui_balancesscreen_payouts_added)
+    val accountAddedTemplate = stringResource(R.string.ui_balancesscreen_account_added)
     val receiptPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
@@ -128,12 +149,12 @@ fun BalancesScreen(
             val text = ScreenshotTextReader.read(context, uri)
             scanningReceipt = false
             if (text.isNullOrBlank()) {
-                onMessage("Could not read that receipt — type the figures instead")
+                onMessage(receiptUnreadable)
                 return@launch
             }
             val parsed = ReceiptScanner.parse(text)
             if (parsed.isEmpty) {
-                onMessage("No fill-up figures on that photo — type them instead")
+                onMessage(noFillupFigures)
                 return@launch
             }
             fillDraft = parsed
@@ -148,7 +169,9 @@ fun BalancesScreen(
     fun supportingFor(account: Account): String? {
         val entered = drafts[account]?.toCentsOrZero() ?: return null
         val current = state.balance(account)
-        val changed = if (entered == current) null else "saved ${Money.format(current)}"
+        val changed = if (entered == current) null else {
+            String.format(Locale.getDefault(), savedAmountTemplate, Money.format(current))
+        }
         return listOfNotNull(account.hint?.takeIf { !account.builtIn }, changed).joinToString(" · ")
             .ifBlank { null }
     }
@@ -176,7 +199,7 @@ fun BalancesScreen(
             ) {
                 Column(Modifier.fillMaxWidth().padding(24.dp)) {
                     Text(
-                        "Available for bill targets",
+                        stringResource(R.string.ui_balancesscreen_available_for_bill_targets),
                         style = MaterialTheme.typography.labelSmall,
                         color = hero.muted,
                     )
@@ -184,9 +207,12 @@ fun BalancesScreen(
                     MoneyFigure(cents = state.unassigned(), color = hero.accent)
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "From ${Money.format(state.totalBalance())} in accounts · budget night " +
-                            "${Dates.short(target.today)} · closes " +
+                        stringResource(
+                            R.string.ui_balancesscreen_total_from,
+                            Money.format(state.totalBalance()),
+                            Dates.short(target.today),
                             budgetNightEndLabel(state.settings, target.today),
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = hero.muted,
                     )
@@ -195,32 +221,47 @@ fun BalancesScreen(
                     Spacer(Modifier.height(12.dp))
                     if (state.settings.setAsideEnabled) {
                         Text(
-                            "Reserved for bills · ${Money.format(state.reservedForItems())}",
+                            stringResource(
+                                R.string.ui_balancesscreen_reserved_for_bills,
+                                Money.format(state.reservedForItems()),
+                            ),
                             style = MaterialTheme.typography.bodyMedium,
                             color = hero.content,
                         )
                     }
                     Text(
-                        "Still to earn for open bills · ${Money.format(state.neededForEverything())}",
+                        stringResource(
+                            R.string.ui_balancesscreen_still_to_earn,
+                            Money.format(state.neededForEverything()),
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = hero.content,
                     )
                     val upcomingAllowanceNeeds = state.scheduledAllowanceNeed(target)
                     Text(
-                        "Gas & food for the next 7 nights · ${Money.format(upcomingAllowanceNeeds)}",
+                        stringResource(
+                            R.string.ui_balancesscreen_gas_food_next_7,
+                            Money.format(upcomingAllowanceNeeds),
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = hero.muted,
                     )
                     if (state.pendingTotal() > 0L) {
                         Text(
-                            "Pending payouts · ${Money.format(state.pendingTotal())} not in hand",
+                            stringResource(
+                                R.string.ui_balancesscreen_pending_payouts_not_in_hand,
+                                Money.format(state.pendingTotal()),
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = hero.muted,
                         )
                     }
                     if (state.totalBackupBalanceOwed() > 0L) {
                         Text(
-                            "Backup advances owed · ${Money.format(state.totalBackupBalanceOwed())}",
+                            stringResource(
+                                R.string.ui_balancesscreen_backup_advances_owed,
+                                Money.format(state.totalBackupBalanceOwed()),
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = hero.muted,
                         )
@@ -228,9 +269,7 @@ fun BalancesScreen(
                     if (state.settings.setAsideEnabled) {
                         Spacer(Modifier.height(10.dp))
                         Text(
-                            "Set aside never claims more than the accounts hold: take money out of " +
-                                "one and the reserved amount comes down with it, so what is still to " +
-                                "earn goes back up.",
+                            stringResource(R.string.ui_balancesscreen_set_aside_note),
                             style = MaterialTheme.typography.bodySmall,
                             color = hero.muted,
                         )
@@ -239,12 +278,12 @@ fun BalancesScreen(
                     Spacer(Modifier.height(6.dp))
                     val safeToSpend = state.safeToSpend(target)
                     Text(
-                        "Safe to spend now · ${Money.format(safeToSpend)}",
+                        stringResource(R.string.ui_balancesscreen_safe_to_spend, Money.format(safeToSpend)),
                         style = MaterialTheme.typography.titleSmall,
                         color = hero.accent,
                     )
                     Text(
-                        "After open bill targets, next week's gas and food, set-asides, pending payouts and backup advances.",
+                        stringResource(R.string.ui_balancesscreen_safe_to_spend_note),
                         style = MaterialTheme.typography.bodySmall,
                         color = hero.muted,
                     )
@@ -255,7 +294,10 @@ fun BalancesScreen(
                     if (cashCut > 0L) {
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "Uber's cut on cash rides so far · ${Money.format(cashCut)}",
+                            stringResource(
+                                R.string.ui_balancesscreen_uber_cash_cut,
+                                Money.format(cashCut),
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = hero.muted,
                         )
@@ -269,14 +311,16 @@ fun BalancesScreen(
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            "Account balances",
+                            stringResource(R.string.ui_balancesscreen_account_balances),
                             style = MaterialTheme.typography.titleSmall,
                             modifier = Modifier.weight(1f),
                         )
-                        TextButton(onClick = { addingAccount = true }) { Text("Add account") }
+                        TextButton(onClick = { addingAccount = true }) {
+                            Text(stringResource(R.string.ui_accountmanager_add_account))
+                        }
                     }
                     Text(
-                        "Pending payouts and backup advances are listed separately below; they are not added to this total.",
+                        stringResource(R.string.ui_balancesscreen_account_balances_note),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -293,7 +337,10 @@ fun BalancesScreen(
                                 }
                                 if (pending != null) {
                                     Text(
-                                        "Pending payout · ${Money.format(pending)}",
+                                        stringResource(
+                                            R.string.ui_balancesscreen_pending_payout_line,
+                                            Money.format(pending),
+                                        ),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -315,11 +362,11 @@ fun BalancesScreen(
 
         item(key = "update") {
             ExpandablePanel(
-                title = "Edit account balances",
+                title = stringResource(R.string.ui_balancesscreen_edit_account_balances),
                 summary = if (changed) {
-                    "Unsaved changes · save Cash, Bank and gig balances together"
+                    stringResource(R.string.ui_balancesscreen_unsaved_balances)
                 } else {
-                    "Cash, Bank and gig accounts · saved together"
+                    stringResource(R.string.ui_balancesscreen_saved_balances)
                 },
             ) {
                 Column(
@@ -327,20 +374,20 @@ fun BalancesScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        "Enter what each account holds right now, then save once. Tonight's target, the week's plan, your item gauges and the widget all read the same numbers.",
+                        stringResource(R.string.ui_balancesscreen_edit_balances_note),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         DraftMoneyField(
-                            label = "Cash",
+                            label = stringResource(R.string.ui_balancesscreen_cash),
                             value = drafts[Account.CASH].orEmpty(),
                             onValueChange = { onBalanceDraftsChange(drafts + (Account.CASH to it)) },
                             modifier = Modifier.weight(1f),
                             supporting = supportingFor(Account.CASH),
                         )
                         DraftMoneyField(
-                            label = "Bank",
+                            label = stringResource(R.string.ui_balancesscreen_bank),
                             value = drafts[Account.BANK].orEmpty(),
                             onValueChange = { onBalanceDraftsChange(drafts + (Account.BANK to it)) },
                             modifier = Modifier.weight(1f),
@@ -377,7 +424,7 @@ fun BalancesScreen(
                     }
                     if (invalid) {
                         Text(
-                            "Every account needs an amount, for example 24.59.",
+                            stringResource(R.string.ui_balancesscreen_invalid_balance),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                         )
@@ -397,34 +444,49 @@ fun BalancesScreen(
                                     onBalanceDraftsChange(emptyMap())
                                     onMessage(
                                         if (freed > 0L) {
-                                            "Balances saved — ${Money.format(freed)} of what was set " +
-                                                "aside came out with it, so it is back in what you need " +
-                                                "to earn"
+                                            String.format(
+                                                Locale.getDefault(),
+                                                balancesSavedFreedTemplate,
+                                                Money.format(freed),
+                                            )
                                         } else {
-                                            "Balances saved — targets and widget updated"
+                                            balancesSaved
                                         },
                                     )
                                 } else {
-                                    onMessage("Could not save balances. Your previous amounts are kept.")
+                                    onMessage(saveBalancesFailed)
                                 }
                             },
                             enabled = changed,
                             modifier = Modifier.weight(1f),
-                        ) { Text("Save balances", maxLines = 1) }
+                        ) {
+                            Text(
+                                stringResource(R.string.ui_balancesscreen_save_balances),
+                                maxLines = 1,
+                            )
+                        }
                         OutlinedButton(
                             onClick = { onBalanceDraftsChange(saved) },
                             enabled = changed,
                             modifier = Modifier.weight(1f),
-                        ) { Text("Reset", maxLines = 1) }
+                        ) {
+                            Text(
+                                stringResource(R.string.ui_balancesscreen_reset),
+                                maxLines = 1,
+                            )
+                        }
                     }
                     if (changed) {
                         val projectedTotal = parsed.values.filterNotNull().sum()
                         Text(
-                            "New total: ${Money.format(projectedTotal)} · unassigned " +
+                            stringResource(
+                                R.string.ui_balancesscreen_new_total,
+                                Money.format(projectedTotal),
                                 Money.format(
                                     (projectedTotal - state.reservedForItems() - state.pendingTotal())
                                         .coerceAtLeast(0L),
                                 ),
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -475,7 +537,7 @@ fun BalancesScreen(
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text(
-                                "Last money move",
+                                stringResource(R.string.ui_balancesscreen_last_money_move),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary,
                             )
@@ -484,8 +546,11 @@ fun BalancesScreen(
                         TextButton(onClick = {
                             val undone = actions.undoMoneyMove()
                             onMessage(
-                                if (undone != null) "Put back · $undone"
-                                else "There is nothing to put back",
+                                if (undone != null) {
+                                    String.format(Locale.getDefault(), putBackTemplate, undone)
+                                } else {
+                                    nothingToPutBack
+                                },
                             )
                         }) { Text(stringResource(R.string.ui_balancesscreen_undo)) }
                     }
@@ -493,7 +558,12 @@ fun BalancesScreen(
             }
         }
 
-        item(key = "flow-header") { SectionHeader(text = "Cash flow", trailing = "today") }
+        item(key = "flow-header") {
+            SectionHeader(
+                text = stringResource(R.string.ui_balancesscreen_cash_flow),
+                trailing = stringResource(R.string.ui_balancesscreen_today),
+            )
+        }
 
         item(key = "projection") { ProjectionCard(state = state, today = target.today) }
 
@@ -518,10 +588,12 @@ fun BalancesScreen(
         item(key = "transfer") {
             PanelCard(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text("Move money", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "When Uber or Lyft pays out, move it from the platform balance to Bank or " +
-                            "Cash. Your total stays the same and the move is listed below.",
+                        stringResource(R.string.ui_balancesscreen_move_money),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        stringResource(R.string.ui_balancesscreen_transfer_note),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -550,21 +622,32 @@ fun BalancesScreen(
             val other = state.spentOtherBetween(weekStart, weekEnd)
             PanelCard(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text("Spending this week", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Gas, food and everything else logged for this pay week. Anything spent " +
-                            "that is not in here is money the numbers cannot see.",
+                        stringResource(R.string.ui_balancesscreen_spending_this_week),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        stringResource(R.string.ui_balancesscreen_spending_note),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(10.dp))
-                    KeyValueRow("Gas · pump & nights", Money.format(gas))
-                    KeyValueRow("Food", Money.format(food))
-                    KeyValueRow("Everything else", Money.format(other))
+                    KeyValueRow(
+                        stringResource(R.string.ui_balancesscreen_gas_pump_nights),
+                        Money.format(gas),
+                    )
+                    KeyValueRow(stringResource(R.string.ui_balancesscreen_food), Money.format(food))
+                    KeyValueRow(
+                        stringResource(R.string.ui_balancesscreen_everything_else),
+                        Money.format(other),
+                    )
                     Spacer(Modifier.height(4.dp))
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
                     Spacer(Modifier.height(4.dp))
-                    KeyValueRow("Total spent", Money.format(gas + food + other))
+                    KeyValueRow(
+                        stringResource(R.string.ui_balancesscreen_total_spent),
+                        Money.format(gas + food + other),
+                    )
                     Spacer(Modifier.height(10.dp))
                     OutlinedButton(
                         onClick = { loggingSpend = true },
@@ -576,11 +659,14 @@ fun BalancesScreen(
 
         item(key = "fuel-header") {
             SectionHeader(
-                text = "Gas & miles",
+                text = stringResource(R.string.ui_balancesscreen_gas_miles),
                 trailing = when (state.fillUps.size) {
-                    0 -> "nothing logged"
-                    1 -> "1 fill-up"
-                    else -> "${state.fillUps.size} fill-ups"
+                    0 -> stringResource(R.string.ui_balancesscreen_nothing_logged)
+                    1 -> stringResource(R.string.ui_balancesscreen_one_fill_up)
+                    else -> stringResource(
+                        R.string.ui_balancesscreen_fill_ups_count,
+                        state.fillUps.size,
+                    )
                 },
             )
         }
@@ -615,12 +701,19 @@ fun BalancesScreen(
             val latest = state.fillUps.maxByOrNull { it.date }
             val latestDate = latest?.let { Dates.short(Dates.parse(it.date) ?: target.today) }
             ExpandablePanel(
-                title = "Fill-up history",
-                summary = buildString {
-                    append("${state.fillUps.size} logged")
-                    if (latest != null) {
-                        append(" · latest ${latestDate} · ${Money.format(latest.costCents)}")
-                    }
+                title = stringResource(R.string.ui_balancesscreen_fillup_history),
+                summary = if (latest != null) {
+                    stringResource(
+                        R.string.ui_balancesscreen_logged_latest,
+                        state.fillUps.size,
+                        latestDate.orEmpty(),
+                        Money.format(latest.costCents),
+                    )
+                } else {
+                    stringResource(
+                        R.string.ui_balancesscreen_logged_count,
+                        state.fillUps.size,
+                    )
                 },
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -629,7 +722,7 @@ fun BalancesScreen(
                             fill = fill,
                             onDelete = {
                                 actions.deleteFillUp(fill.id)
-                                onUndo("Fill-up deleted", { actions.logFillUp(fill) })
+                                onUndo(fillupDeleted, { actions.logFillUp(fill) })
                             },
                         )
                     }
@@ -645,11 +738,26 @@ fun BalancesScreen(
                         .atZone(ZoneId.systemDefault()).toLocalDate())
                 }
                 ExpandablePanel(
-                    title = "Recent money moves",
-                    summary = buildString {
-                        append("${activity.size} recent entr")
-                        append(if (activity.size == 1) "y" else "ies")
-                        if (latest != null) append(" · latest ${latest}")
+                    title = stringResource(R.string.ui_balancesscreen_recent_money_moves),
+                    summary = if (latest != null) {
+                        stringResource(
+                            if (activity.size == 1) {
+                                R.string.ui_balancesscreen_recent_entry_latest
+                            } else {
+                                R.string.ui_balancesscreen_recent_entries_latest
+                            },
+                            activity.size,
+                            latest,
+                        )
+                    } else {
+                        stringResource(
+                            if (activity.size == 1) {
+                                R.string.ui_balancesscreen_recent_entry
+                            } else {
+                                R.string.ui_balancesscreen_recent_entries
+                            },
+                            activity.size,
+                        )
                     },
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -663,17 +771,24 @@ fun BalancesScreen(
             val reserved = state.items.filter { !it.closed && it.setAsideCents > 0 }
             val reservedTotal = reserved.sumOf { it.setAsideCents }
             ExpandablePanel(
-                title = "Bill envelopes",
+                title = stringResource(R.string.ui_balancesscreen_bill_envelopes),
                 summary = if (reserved.isEmpty()) {
-                    "No money reserved yet"
+                    stringResource(R.string.ui_balancesscreen_no_money_reserved)
                 } else {
-                    "${Money.format(reservedTotal)} across ${reserved.size} open bill" +
-                        if (reserved.size == 1) "" else "s"
+                    stringResource(
+                        if (reserved.size == 1) {
+                            R.string.ui_balancesscreen_reserved_summary_one
+                        } else {
+                            R.string.ui_balancesscreen_reserved_summary_many
+                        },
+                        Money.format(reservedTotal),
+                        reserved.size,
+                    )
                 },
             ) {
                     if (reserved.isEmpty()) {
                         Text(
-                            "Nothing reserved yet. Reserving labels money you already have and lowers the nightly target; it never moves money between accounts.",
+                            stringResource(R.string.ui_balancesscreen_nothing_reserved_note),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -683,7 +798,7 @@ fun BalancesScreen(
                         }
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "Reservations are virtual envelopes. The account balances above are unchanged.",
+                            stringResource(R.string.ui_balancesscreen_reservations_note),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -693,8 +808,7 @@ fun BalancesScreen(
 
         item(key = "disclaimer") {
             Text(
-                "Cash and gig-platform balances are entered by hand. Assigned bank accounts can be " +
-                    "reviewed and synced from Plaid. Gig Budget does not connect directly to Uber or Lyft.",
+                stringResource(R.string.ui_balancesscreen_disclaimer),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -702,7 +816,11 @@ fun BalancesScreen(
 
         item(key = "version") {
             Text(
-                "Version ${BuildConfig.VERSION_NAME} · build ${BuildConfig.VERSION_CODE}",
+                stringResource(
+                    R.string.ui_balancesscreen_version,
+                    BuildConfig.VERSION_NAME,
+                    BuildConfig.VERSION_CODE,
+                ),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -725,7 +843,13 @@ fun BalancesScreen(
                 fillDraft = null
                 val move = actions.logFillUp(fillUp)
                 if (move != null) {
-                    onUndo("Fill-up saved — ${Money.format(fillUp.costCents)} of gas") {
+                    onUndo(
+                        String.format(
+                            Locale.getDefault(),
+                            fillupSavedTemplate,
+                            Money.format(fillUp.costCents),
+                        ),
+                    ) {
                         actions.undoMoneyMove(move)
                     }
                 }
@@ -763,7 +887,7 @@ fun BalancesScreen(
                     carYearlyMilesTenths = edit.carYearlyMilesTenths,
                 )
                 editingVehicle = false
-                onMessage("Vehicle costs saved")
+                onMessage(vehicleSaved)
             },
         )
     }
@@ -780,10 +904,21 @@ fun BalancesScreen(
                 transferring = false
                 onMessage(
                     when {
-                        !ok -> "That transfer could not be applied"
-                        fee > 0L -> "Moved ${Money.format(cents - fee)} to ${to.label} after a " +
-                            "${Money.format(fee)} fee"
-                        else -> "Moved ${Money.format(cents)} from ${from.label} to ${to.label}"
+                        !ok -> transferFailed
+                        fee > 0L -> String.format(
+                            Locale.getDefault(),
+                            transferMovedFeeTemplate,
+                            Money.format(cents - fee),
+                            to.label,
+                            Money.format(fee),
+                        )
+                        else -> String.format(
+                            Locale.getDefault(),
+                            transferMovedTemplate,
+                            Money.format(cents),
+                            from.label,
+                            to.label,
+                        )
                     },
                 )
             },
@@ -800,9 +935,13 @@ fun BalancesScreen(
                 importingPayout = false
                 onMessage(
                     when (payouts.size) {
-                        0 -> "No payouts added"
-                        1 -> "1 payout added"
-                        else -> "${payouts.size} payouts added"
+                        0 -> noPayoutsAdded
+                        1 -> onePayoutAdded
+                        else -> String.format(
+                            Locale.getDefault(),
+                            payoutsAddedTemplate,
+                            payouts.size,
+                        )
                     },
                 )
             },
@@ -817,7 +956,11 @@ fun BalancesScreen(
             onDismiss = { addingAccount = false },
             onAdd = { label, kind ->
                 actions.addAccount(label, kind).also { added ->
-                    if (added) onMessage("$label added")
+                    if (added) {
+                        onMessage(
+                            String.format(Locale.getDefault(), accountAddedTemplate, label),
+                        )
+                    }
                 }
             },
         )
@@ -837,20 +980,19 @@ private fun FuelPanel(
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             if (summary.fills == 0) {
                 Text(
-                    text = "No fill-ups yet. Log the gallons and the total off the receipt — this is a " +
-                        "spending log, so nothing is worked out from a full tank.",
+                    text = stringResource(R.string.ui_balancesscreen_no_fillups_note),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     StatTile(
-                        label = "Gallons",
+                        label = stringResource(R.string.ui_dialogs_gallons),
                         value = if (summary.hasGallons) Fuel.gallonsText(summary.gallonsThousandths) else "—",
                         modifier = Modifier.weight(1f),
                     )
                     StatTile(
-                        label = "Per gallon",
+                        label = stringResource(R.string.ui_balancesscreen_per_gallon),
                         value = if (summary.pricePerGallonCents > 0L) {
                             Money.format(summary.pricePerGallonCents)
                         } else {
@@ -859,29 +1001,39 @@ private fun FuelPanel(
                         modifier = Modifier.weight(1f),
                     )
                     StatTile(
-                        label = "Fill-ups",
+                        label = stringResource(R.string.ui_balancesscreen_fill_ups),
                         value = summary.fills.toString(),
                         modifier = Modifier.weight(1f),
                     )
                 }
                 Spacer(Modifier.height(12.dp))
-                KeyValueRow("Gas this pay week", Money.format(weekSpendCents))
-                KeyValueRow("Gas logged in total", Money.format(summary.spentCents))
+                KeyValueRow(
+                    stringResource(R.string.ui_balancesscreen_gas_this_pay_week),
+                    Money.format(weekSpendCents),
+                )
+                KeyValueRow(
+                    stringResource(R.string.ui_balancesscreen_gas_logged_total),
+                    Money.format(summary.spentCents),
+                )
                 if (summary.hasMpg) {
                     KeyValueRow(
-                        "Miles per gallon",
-                        String.format(Locale.US, "%.1f mpg", summary.mpg),
+                        stringResource(R.string.ui_balancesscreen_miles_per_gallon),
+                        stringResource(R.string.ui_balancesscreen_mpg_value, summary.mpg),
                     )
-                    KeyValueRow("Fuel per mile", "${Money.format(summary.costPerMileCents)}/mi")
+                    KeyValueRow(
+                        stringResource(R.string.ui_balancesscreen_fuel_per_mile),
+                        stringResource(
+                            R.string.ui_balancesscreen_per_mile_value,
+                            Money.format(summary.costPerMileCents),
+                        ),
+                    )
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
                     text = if (summary.hasMpg) {
-                        "Measured between the last two fills marked as full tanks, with an odometer at both " +
-                            "ends and no partial fill in between."
+                        stringResource(R.string.ui_balancesscreen_mpg_note)
                     } else {
-                        "Gallons and the total come straight off the receipt. Mark two fills as full tanks " +
-                            "and the app will measure your mileage between them; otherwise it does not guess."
+                        stringResource(R.string.ui_balancesscreen_no_mpg_note)
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -895,11 +1047,14 @@ private fun FuelPanel(
                 enabled = !scanning,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(if (scanning) "Reading receipt…" else "Scan a receipt")
+                Text(
+                    if (scanning) stringResource(R.string.ui_balancesscreen_reading_receipt)
+                    else stringResource(R.string.ui_balancesscreen_scan_receipt),
+                )
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "A fill-up is gas money for that night too, which lowers that night's allowance.",
+                text = stringResource(R.string.ui_balancesscreen_fillup_allowance_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -918,7 +1073,7 @@ private fun VehicleCard(reading: VehicleReading, electric: Boolean, onEdit: () -
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "What the car costs",
+                    stringResource(R.string.ui_dialogs_what_the_car_costs),
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f),
                 )
@@ -926,12 +1081,16 @@ private fun VehicleCard(reading: VehicleReading, electric: Boolean, onEdit: () -
             }
             if (reading.hasEnergy) {
                 KeyValueRow(
-                    if (electric) "Energy per mile" else "Fuel per mile",
-                    "${Money.format(reading.energyPerMileCents)}/mi",
+                    if (electric) stringResource(R.string.ui_balancesscreen_energy_per_mile)
+                    else stringResource(R.string.ui_balancesscreen_fuel_per_mile),
+                    stringResource(
+                        R.string.ui_balancesscreen_per_mile_value,
+                        Money.format(reading.energyPerMileCents),
+                    ),
                 )
                 if (electric) {
                     Text(
-                        "From the charger's rate and the car's miles per kWh, not from the pump.",
+                        stringResource(R.string.ui_balancesscreen_energy_note),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -939,10 +1098,9 @@ private fun VehicleCard(reading: VehicleReading, electric: Boolean, onEdit: () -
             } else {
                 Text(
                     text = if (electric) {
-                        "Add the charger rate and your car's miles per kWh and a mile of energy is " +
-                            "priced here."
+                        stringResource(R.string.ui_balancesscreen_energy_missing)
                     } else {
-                        "Mark two fill-ups as full tanks and the pump's cost per mile appears here."
+                        stringResource(R.string.ui_balancesscreen_fuel_missing)
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -950,62 +1108,86 @@ private fun VehicleCard(reading: VehicleReading, electric: Boolean, onEdit: () -
             }
             if (reading.hasWear) {
                 Spacer(Modifier.height(8.dp))
-                KeyValueRow("Wear per mile", "${Money.format(reading.wearPerMileCents)}/mi")
                 KeyValueRow(
-                    "All in per mile",
-                    "${Money.format(reading.allInPerMileCents)}/mi",
+                    stringResource(R.string.ui_balancesscreen_wear_per_mile),
+                    stringResource(
+                        R.string.ui_balancesscreen_per_mile_value,
+                        Money.format(reading.wearPerMileCents),
+                    ),
+                )
+                KeyValueRow(
+                    stringResource(R.string.ui_balancesscreen_all_in_per_mile),
+                    stringResource(
+                        R.string.ui_balancesscreen_per_mile_value,
+                        Money.format(reading.allInPerMileCents),
+                    ),
                     MaterialTheme.colorScheme.primary,
                 )
                 if (reading.rentalUsedTenths > 0) {
                     KeyValueRow(
-                        "This week's miles",
-                        "${Coach.tenthsToMiles(reading.rentalUsedTenths)} mi · " +
+                        stringResource(R.string.ui_balancesscreen_this_weeks_miles),
+                        stringResource(
+                            R.string.ui_balancesscreen_miles_and_cost,
+                            Coach.tenthsToMiles(reading.rentalUsedTenths),
                             Money.format(reading.weekCostCents),
+                        ),
                     )
                 }
                 Text(
-                    "Upkeep spread over the miles a year covers, added to fuel. A night that looks " +
-                        "fine on takings still costs this much to drive.",
+                    stringResource(R.string.ui_balancesscreen_wear_note),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Add a year of upkeep and the miles it covers and the car is priced whole, not " +
-                        "just at the pump.",
+                    stringResource(R.string.ui_balancesscreen_wear_missing),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             if (reading.hasRental) {
                 Spacer(Modifier.height(12.dp))
-                GaugeBar(reading.rentalUsedShare, label = "Rental miles used this pay week")
+                GaugeBar(
+                    reading.rentalUsedShare,
+                    label = stringResource(R.string.ui_balancesscreen_rental_miles_used),
+                )
                 Spacer(Modifier.height(6.dp))
                 KeyValueRow(
-                    "Included this week",
-                    "${Coach.tenthsToMiles(reading.rentalAllowanceTenths)} mi",
+                    stringResource(R.string.ui_balancesscreen_included_this_week),
+                    stringResource(
+                        R.string.ui_balancesscreen_miles_value,
+                        Coach.tenthsToMiles(reading.rentalAllowanceTenths),
+                    ),
                 )
                 KeyValueRow(
-                    "Driven this week",
-                    "${Coach.tenthsToMiles(reading.rentalUsedTenths)} mi",
+                    stringResource(R.string.ui_balancesscreen_driven_this_week),
+                    stringResource(
+                        R.string.ui_balancesscreen_miles_value,
+                        Coach.tenthsToMiles(reading.rentalUsedTenths),
+                    ),
                 )
                 if (reading.rentalOverTenths > 0) {
                     KeyValueRow(
-                        "Over the allowance",
-                        "${Coach.tenthsToMiles(reading.rentalOverTenths)} mi · " +
+                        stringResource(R.string.ui_balancesscreen_over_allowance),
+                        stringResource(
+                            R.string.ui_balancesscreen_miles_and_cost,
+                            Coach.tenthsToMiles(reading.rentalOverTenths),
                             Money.format(reading.rentalOverageCents),
+                        ),
                         MaterialTheme.colorScheme.error,
                     )
                 } else {
                     KeyValueRow(
-                        "Left before extra miles",
-                        "${Coach.tenthsToMiles(reading.rentalRemainingTenths)} mi",
+                        stringResource(R.string.ui_balancesscreen_left_before_extra_miles),
+                        stringResource(
+                            R.string.ui_balancesscreen_miles_value,
+                            Coach.tenthsToMiles(reading.rentalRemainingTenths),
+                        ),
                     )
                 }
                 Text(
-                    "The allowance follows your payout week, and the miles are the ones typed on " +
-                        "each night.",
+                    stringResource(R.string.ui_balancesscreen_rental_note),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1017,6 +1199,28 @@ private fun VehicleCard(reading: VehicleReading, electric: Boolean, onEdit: () -
 @Composable
 private fun FillUpRow(fill: FillUp, onDelete: () -> Unit) {
     val date = Dates.parse(fill.date)
+    val dateLabel = date?.let { Dates.short(it) } ?: fill.date
+    val heading = if (fill.odometerTenths > 0) {
+        stringResource(
+            R.string.ui_balancesscreen_date_odometer,
+            dateLabel,
+            Fuel.odometerText(fill.odometerTenths),
+        )
+    } else {
+        dateLabel
+    }
+    val gallonsLine = if (fill.pricePerGallonCents > 0L) {
+        stringResource(
+            R.string.ui_balancesscreen_gallons_price,
+            Fuel.gallonsText(fill.gallonsThousandths),
+            Money.format(fill.pricePerGallonCents),
+        )
+    } else {
+        stringResource(
+            R.string.ui_balancesscreen_gallons_only,
+            Fuel.gallonsText(fill.gallonsThousandths),
+        )
+    }
     PanelCard(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
@@ -1024,20 +1228,11 @@ private fun FillUpRow(fill: FillUp, onDelete: () -> Unit) {
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = (date?.let { Dates.short(it) } ?: fill.date) +
-                        if (fill.odometerTenths > 0) " · ${Fuel.odometerText(fill.odometerTenths)} mi" else "",
+                    text = heading,
                     style = MaterialTheme.typography.titleSmall,
                 )
                 Text(
-                    text = buildString {
-                        append(Fuel.gallonsText(fill.gallonsThousandths))
-                        append(" gal")
-                        if (fill.pricePerGallonCents > 0L) {
-                            append(" · ")
-                            append(Money.format(fill.pricePerGallonCents))
-                            append("/gal")
-                        }
-                    },
+                    text = gallonsLine,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1048,7 +1243,10 @@ private fun FillUpRow(fill: FillUp, onDelete: () -> Unit) {
             )
             Spacer(Modifier.width(4.dp))
             IconButton(onClick = onDelete) {
-                Icon(Icons.Filled.Delete, contentDescription = "Delete fill-up")
+                Icon(
+                    Icons.Filled.Delete,
+                    contentDescription = stringResource(R.string.ui_balancesscreen_delete_fillup),
+                )
             }
         }
     }
@@ -1083,7 +1281,10 @@ private fun TransferDialog(
         title = { Text(stringResource(R.string.ui_balancesscreen_move_money)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("From", style = MaterialTheme.typography.labelMedium)
+                Text(
+                    stringResource(R.string.ui_balancesscreen_from),
+                    style = MaterialTheme.typography.labelMedium,
+                )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     accounts.forEach { account ->
                         FilterChip(
@@ -1103,7 +1304,10 @@ private fun TransferDialog(
                         )
                     }
                 }
-                Text("To", style = MaterialTheme.typography.labelMedium)
+                Text(
+                    stringResource(R.string.ui_balancesscreen_to),
+                    style = MaterialTheme.typography.labelMedium,
+                )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     accounts.filter { it != from }.forEach { account ->
                         FilterChip(
@@ -1114,22 +1318,29 @@ private fun TransferDialog(
                     }
                 }
                 DraftMoneyField(
-                    label = "Amount",
+                    label = stringResource(R.string.ui_payoutimportdialog_amount),
                     value = amountText,
                     onValueChange = { amountText = it },
-                    supporting = "Available in ${from.label}: ${Money.format(available)}",
+                    supporting = stringResource(
+                        R.string.ui_balancesscreen_available_in,
+                        from.label,
+                        Money.format(available),
+                    ),
                 )
                 if (instantFrom) {
                     DraftMoneyField(
-                        label = "Instant payout fee (optional)",
+                        label = stringResource(R.string.ui_balancesscreen_instant_fee),
                         value = feeText,
                         onValueChange = { feeText = it },
-                        supporting = "What ${from.label} charged for this instant cash-out. " +
-                            "It comes off what reaches ${to.label} and counts as a cost.",
+                        supporting = stringResource(
+                            R.string.ui_balancesscreen_instant_fee_note,
+                            from.label,
+                            to.label,
+                        ),
                     )
                     if (feeTooHigh) {
                         Text(
-                            "The fee must be less than the amount.",
+                            stringResource(R.string.ui_balancesscreen_fee_too_high),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                         )
@@ -1137,7 +1348,7 @@ private fun TransferDialog(
                 }
                 if (from == to) {
                     Text(
-                        "Pick two different accounts.",
+                        stringResource(R.string.ui_balancesscreen_pick_two_accounts),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
@@ -1205,16 +1416,19 @@ private fun PendingCard(
     val waitingCents = waiting.sumOf { state.pendingBalance(it) }
     var partialPlatform by remember { mutableStateOf<Account?>(null) }
     var partialAmount by remember(partialPlatform) { mutableStateOf("") }
+    val payoutRecordedTemplate = stringResource(R.string.ui_balancesscreen_payout_recorded)
     ExpandablePanel(
-        title = "Weekly payouts still to arrive",
-        summary = "${Money.format(waitingCents)} pending · record a full or partial transfer",
+        title = stringResource(R.string.ui_balancesscreen_pending_title),
+        summary = stringResource(
+            R.string.ui_balancesscreen_pending_summary,
+            Money.format(waitingCents),
+        ),
         initiallyExpanded = initiallyExpanded,
         expandRequest = initiallyExpanded,
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                text = "These amounts stay out of unassigned money until each transfer arrives. " +
-                    "Record a full or partial payout for the platform that paid you.",
+                text = stringResource(R.string.ui_balancesscreen_pending_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1223,7 +1437,10 @@ private fun PendingCard(
                     Column(Modifier.weight(1f)) {
                         Text(platform.label, style = MaterialTheme.typography.titleSmall)
                         Text(
-                            "${Money.format(state.pendingBalance(platform))} pending",
+                            stringResource(
+                                R.string.ui_balancesscreen_pending_amount,
+                                Money.format(state.pendingBalance(platform)),
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1232,7 +1449,14 @@ private fun PendingCard(
                     OutlinedButton(onClick = {
                         val amount = state.pendingBalance(platform)
                         actions.markPayoutLanded(platform, amount)
-                        onMessage("${platform.label} payout recorded · ${Money.format(amount)}")
+                        onMessage(
+                            String.format(
+                                Locale.getDefault(),
+                                payoutRecordedTemplate,
+                                platform.label,
+                                Money.format(amount),
+                            ),
+                        )
                     }) { Text(stringResource(R.string.ui_balancesscreen_full)) }
                 }
             }
@@ -1245,12 +1469,18 @@ private fun PendingCard(
         val maximum = state.pendingBalance(platform)
         AlertDialog(
             onDismissRequest = { partialPlatform = null },
-            title = { Text("Record ${platform.label} payout") },
+            title = {
+                Text(
+                    stringResource(R.string.ui_balancesscreen_record_platform_payout, platform.label),
+                )
+            },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "Enter what arrived. This clears up to ${Money.format(maximum)} from the " +
-                            "pending amount; any difference stays visible in payout history.",
+                        stringResource(
+                            R.string.ui_balancesscreen_partial_payout_note,
+                            Money.format(maximum),
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1272,7 +1502,14 @@ private fun PendingCard(
                         val cents = amount ?: return@TextButton
                         actions.markPayoutLanded(platform, cents)
                         partialPlatform = null
-                        onMessage("${platform.label} payout recorded · ${Money.format(cents)}")
+                        onMessage(
+                            String.format(
+                                Locale.getDefault(),
+                                payoutRecordedTemplate,
+                                platform.label,
+                                Money.format(cents),
+                            ),
+                        )
                     },
                 ) { Text(stringResource(R.string.ui_balancesscreen_record_payout)) }
             },
@@ -1291,31 +1528,31 @@ private fun ReconcileCard(state: AppState, actions: AppActions, onMessage: (Stri
     val last = state.settings.lastReconciledMillis
     val edited = state.settings.lastBalancesEditedMillis
     val summary = when {
-        last <= 0L -> "No full account check yet"
-        edited > last -> "Edited since last full check · checked ${checkedAgo(last)}"
-        else -> "Last full check ${checkedAgo(last)}"
+        last <= 0L -> stringResource(R.string.ui_balancesscreen_no_full_check)
+        edited > last -> stringResource(
+            R.string.ui_balancesscreen_edited_since_check,
+            checkedAgo(last),
+        )
+        else -> stringResource(R.string.ui_balancesscreen_last_full_check, checkedAgo(last))
     }
 
     ExpandablePanel(
-        title = "Reconcile balances",
+        title = stringResource(R.string.ui_balancesscreen_reconcile_balances),
         summary = summary,
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
                 text = if (last <= 0L) {
-                    "These balances have never had a full check against the real accounts. A quick " +
-                        "check now keeps every target honest."
+                    stringResource(R.string.ui_balancesscreen_reconcile_never_note)
                 } else {
-                    "Last full check ${checkedAgo(last)}. Compare the accounts and log any " +
-                        "difference as one money move."
+                    stringResource(R.string.ui_balancesscreen_reconcile_last_note, checkedAgo(last))
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (edited > 0L) {
                 Text(
-                    "Balances last edited ${checkedAgo(edited)}. A manual edit does not replace a " +
-                        "full account check.",
+                    stringResource(R.string.ui_balancesscreen_edited_note, checkedAgo(edited)),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1325,14 +1562,14 @@ private fun ReconcileCard(state: AppState, actions: AppActions, onMessage: (Stri
                 Text(stringResource(R.string.ui_balancesscreen_refresh_balances))
             }
             Text(
-                "The hero's refresh only re-reads the clock and the bills. This is the one that " +
-                    "changes the money.",
+                stringResource(R.string.ui_balancesscreen_refresh_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
 
+    val balancesReconciled = stringResource(R.string.ui_balancesscreen_balances_reconciled)
     if (open) {
         ReconcileDialog(
             state = state,
@@ -1340,7 +1577,7 @@ private fun ReconcileCard(state: AppState, actions: AppActions, onMessage: (Stri
             onSubmit = { actual ->
                 actions.reconcile(actual)
                 open = false
-                onMessage("Balances reconciled")
+                onMessage(balancesReconciled)
             },
         )
     }
@@ -1352,6 +1589,7 @@ private fun ReconcileDialog(
     onDismiss: () -> Unit,
     onSubmit: (Map<Account, Long>) -> Unit,
 ) {
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.ROOT
     val accounts = state.visibleAccounts()
     var drafts by remember(accounts) {
         mutableStateOf(accounts.associateWith { Money.plain(state.balance(it)) })
@@ -1364,6 +1602,7 @@ private fun ReconcileDialog(
         emptyList()
     }
     val total = drift.sumOf { it.deltaCents }
+    val differenceTemplate = stringResource(R.string.ui_balancesscreen_difference)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1374,23 +1613,33 @@ private fun ReconcileDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    "Enter what each account actually holds. Anything different is shown as a " +
-                        "difference and saved as one logged adjustment.",
+                    stringResource(R.string.ui_balancesscreen_compare_note),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 accounts.forEach { account ->
+                    val driftSupporting = drift.firstOrNull { it.account == account }
+                        ?.takeIf { it.moved }
+                        ?.let {
+                            String.format(
+                                locale,
+                                differenceTemplate,
+                                Money.signed(it.deltaCents),
+                            )
+                        }
                     DraftMoneyField(
                         label = account.label,
                         value = drafts[account].orEmpty(),
                         onValueChange = { drafts = drafts + (account to it) },
-                        supporting = drift.firstOrNull { it.account == account }
-                            ?.takeIf { it.moved }
-                            ?.let { "${Money.signed(it.deltaCents)} difference" },
+                        supporting = driftSupporting,
                     )
                 }
                 Text(
-                    text = if (total == 0L) "Everything matches." else "Net difference ${Money.signed(total)}",
+                    text = if (total == 0L) {
+                        stringResource(R.string.ui_balancesscreen_everything_matches)
+                    } else {
+                        stringResource(R.string.ui_balancesscreen_net_difference, Money.signed(total))
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = if (total == 0L) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1428,42 +1677,72 @@ private fun ProjectionCard(state: AppState, today: LocalDate) {
     val low = projection.low ?: return
     val short = projection.short
     val summary = if (short != null) {
-        "Short ${Money.format((-short.balanceCents).coerceAtLeast(0L))} on " +
-            Dates.short(short.date)
+        stringResource(
+            R.string.ui_balancesscreen_short_on,
+            Money.format((-short.balanceCents).coerceAtLeast(0L)),
+            Dates.short(short.date),
+        )
     } else {
-        "Low point ${Money.format(low.balanceCents)} on ${Dates.short(low.date)}"
+        stringResource(
+            R.string.ui_balancesscreen_low_point,
+            Money.format(low.balanceCents),
+            Dates.short(low.date),
+        )
     }
     ExpandablePanel(
-        title = "Bill cash-flow outlook",
+        title = stringResource(R.string.ui_balancesscreen_projection_title),
         summary = summary,
         initiallyExpanded = short != null,
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
-                "What you hold now, carried through every bill already on the books. Nothing is " +
-                    "assumed about the nights still ahead, so this is the floor rather than a wish.",
+                stringResource(R.string.ui_balancesscreen_projection_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                "On hand ${Money.format(projection.startCents)}",
+                stringResource(R.string.ui_balancesscreen_on_hand, Money.format(projection.startCents)),
                 style = MaterialTheme.typography.bodyMedium,
             )
-            projection.arrivalsOn?.let { day ->
+            val arrivals = projection.arrivals
+            if (arrivals.isNotEmpty()) {
+                val text = if (arrivals.size == 1) {
+                    val arrival = arrivals.first()
+                    stringResource(
+                        R.string.ui_balancesscreen_arrival_single,
+                        Money.format(arrival.cents),
+                        arrival.account.label,
+                        Dates.short(arrival.date),
+                    )
+                } else {
+                    stringResource(
+                        R.string.ui_balancesscreen_arrivals_list,
+                        Money.format(projection.arrivalsCents),
+                        arrivals.joinToString(" · ") {
+                            "${it.account.label} ${Money.format(it.cents)} ${Dates.short(it.date)}"
+                        },
+                    )
+                }
                 Text(
-                    "Counting ${Money.format(projection.arrivalsCents)} landing " +
-                        "${Dates.short(day)} — already earned, not paid out yet.",
+                    text,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             Text(
                 if (short != null) {
-                    "The bills take it ${Money.format((-short.balanceCents).coerceAtLeast(0L))} " +
-                        "past zero on ${Dates.short(short.date)}."
+                    stringResource(
+                        R.string.ui_balancesscreen_bills_past_zero,
+                        Money.format((-short.balanceCents).coerceAtLeast(0L)),
+                        Dates.short(short.date),
+                    )
                 } else {
-                    "The low point is ${Money.format(low.balanceCents)} on " +
-                        "${Dates.short(low.date)}, after ${Money.format(low.billsCents)} of bills."
+                    stringResource(
+                        R.string.ui_balancesscreen_low_point_detail,
+                        Money.format(low.balanceCents),
+                        Dates.short(low.date),
+                        Money.format(low.billsCents),
+                    )
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = if (short != null) MaterialTheme.colorScheme.error
@@ -1475,29 +1754,43 @@ private fun ProjectionCard(state: AppState, today: LocalDate) {
             val dipDay = projection.dipDay
             if (dipped != null && dipDay != null) {
                 val cover = projection.dipCover
+                val base = stringResource(
+                    R.string.ui_balancesscreen_dipped_base,
+                    dipped.account.label,
+                    Money.format(dipDay.balanceCents),
+                    Dates.short(dipDay.date),
+                )
+                val coverText = if (cover != null) {
+                    " " + stringResource(
+                        R.string.ui_balancesscreen_dipped_cover,
+                        cover.account.label,
+                        Money.format(cover.balanceOn(dipDay.date)),
+                    )
+                } else {
+                    ""
+                }
                 Text(
-                    "${dipped.account.label} reaches ${Money.format(dipDay.balanceCents)} on " +
-                        "${Dates.short(dipDay.date)}, whatever the other accounts hold." +
-                        if (cover != null) {
-                            " ${cover.account.label} holds " +
-                                "${Money.format(cover.balanceOn(dipDay.date))} that day."
-                        } else {
-                            ""
-                        },
+                    base + coverText,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                 )
             } else if (projection.accounts.isNotEmpty()) {
                 Text(
-                    "Every account covers the bills that name it.",
+                    stringResource(R.string.ui_balancesscreen_all_accounts_cover),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
             Text(
-                "${projection.days.size} payment " +
-                    "date${if (projection.days.size == 1) "" else "s"} ahead, " +
-                    "${Money.format(horizon.totalCents)} in all.",
+                stringResource(
+                    if (projection.days.size == 1) {
+                        R.string.ui_balancesscreen_days_ahead_one
+                    } else {
+                        R.string.ui_balancesscreen_days_ahead_many
+                    },
+                    projection.days.size,
+                    Money.format(horizon.totalCents),
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1524,17 +1817,20 @@ private fun OffDeviceCard(state: AppState, onMessage: (String) -> Unit) {
     }
     // Last week's copy is fine; anything older means the weekly write is not happening.
     if (days != null && days < 7L) return
+    val sealedWritten = stringResource(R.string.ui_balancesscreen_sealed_written)
+    val sealedFailed = stringResource(R.string.ui_balancesscreen_sealed_failed)
 
     PanelCard(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("Off-device copy", style = MaterialTheme.typography.titleMedium)
+            Text(
+                stringResource(R.string.ui_balancesscreen_off_device_copy),
+                style = MaterialTheme.typography.titleMedium,
+            )
             Text(
                 if (days == null) {
-                    "The folder is set up but no sealed copy has landed in it yet. If this phone " +
-                        "went missing, the budget would go with it."
+                    stringResource(R.string.ui_balancesscreen_off_device_none)
                 } else {
-                    "The last sealed copy landed $days days ago. Nothing on this phone survives " +
-                        "losing it, so the copy in your folder is the backup."
+                    stringResource(R.string.ui_balancesscreen_off_device_days, days)
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1544,7 +1840,7 @@ private fun OffDeviceCard(state: AppState, onMessage: (String) -> Unit) {
                 scope.launch {
                     val ok = withContext(Dispatchers.IO) { BackupFolder.write(context, state) }
                     tick++
-                    onMessage(if (ok) "Sealed copy written" else "Could not write that copy")
+                    onMessage(if (ok) sealedWritten else sealedFailed)
                 }
             }) { Text(stringResource(R.string.ui_balancesscreen_copy_now)) }
         }
@@ -1552,12 +1848,13 @@ private fun OffDeviceCard(state: AppState, onMessage: (String) -> Unit) {
 }
 
 /** "2 days ago" without pulling in a date library. */
+@Composable
 private fun checkedAgo(millis: Long): String {
     val minutes = ((System.currentTimeMillis() - millis) / 60_000).coerceAtLeast(0)
     return when {
-        minutes < 60 -> "just now"
-        minutes < 1_440 -> "${minutes / 60}h ago"
-        minutes < 2_880 -> "yesterday"
-        else -> "${minutes / 1_440} days ago"
+        minutes < 60 -> stringResource(R.string.ui_balancesscreen_just_now)
+        minutes < 1_440 -> stringResource(R.string.ui_balancesscreen_hours_ago, minutes / 60)
+        minutes < 2_880 -> stringResource(R.string.ui_balancesscreen_yesterday)
+        else -> stringResource(R.string.ui_balancesscreen_days_ago, minutes / 1_440)
     }
 }

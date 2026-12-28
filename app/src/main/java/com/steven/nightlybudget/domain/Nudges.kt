@@ -43,7 +43,7 @@ object Nudges {
         return BalanceNudge(
             daysSince = days,
             pendingCents = pending,
-            arrivesOn = nextPayoutDay(state, today),
+            arrivesOn = nextPendingPayoutDay(state, today),
         )
     }
 
@@ -64,11 +64,37 @@ object Nudges {
         return null
     }
 
-    /** The next payout day on or after [today]. */
-    fun nextPayoutDay(state: AppState, today: LocalDate = LocalDate.now()): LocalDate {
+    /** The next payout day of [platform] on or after [today], following that app's own day. */
+    fun nextPayoutDay(
+        state: AppState,
+        today: LocalDate = LocalDate.now(),
+        platform: Account,
+    ): LocalDate = nextDayOfWeek(today, state.settings.payoutDayFor(platform))
+
+    /** The earliest next payout day of any weekly app, falling back to the shared pay-week day. */
+    fun nextPayoutDay(state: AppState, today: LocalDate = LocalDate.now()): LocalDate =
+        state.gigAccounts()
+            .filter { state.payoutTiming(it) == PayoutTiming.WEEKLY }
+            .map { nextPayoutDay(state, today, it) }
+            .minOrNull()
+            ?: nextDayOfWeek(today, state.settings.payoutDay)
+
+    /**
+     * The earliest next payout day of a weekly app that still holds pending money. Used by the
+     * balance nudge, so an overdue payout is judged on the app that actually owes the money.
+     */
+    fun nextPendingPayoutDay(state: AppState, today: LocalDate = LocalDate.now()): LocalDate =
+        state.gigAccounts()
+            .filter { state.payoutTiming(it) == PayoutTiming.WEEKLY && state.pendingBalance(it) > 0L }
+            .map { nextPayoutDay(state, today, it) }
+            .minOrNull()
+            ?: nextPayoutDay(state, today)
+
+    /** The next [day] on or after [today]. */
+    fun nextDayOfWeek(today: LocalDate, day: java.time.DayOfWeek): LocalDate {
         var cursor = today
         repeat(7) {
-            if (cursor.dayOfWeek == state.settings.payoutDay) return cursor
+            if (cursor.dayOfWeek == day) return cursor
             cursor = cursor.plusDays(1)
         }
         return today

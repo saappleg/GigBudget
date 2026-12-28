@@ -58,10 +58,10 @@ object Reminders {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "Shift target",
+            context.getString(R.string.ui_reminders_channel_name),
             NotificationManager.IMPORTANCE_DEFAULT,
         ).apply {
-            description = "Your shift's minimum to earn, sent an hour before it starts."
+            description = context.getString(R.string.ui_reminders_channel_description)
         }
         manager.createNotificationChannel(channel)
     }
@@ -89,9 +89,14 @@ object Reminders {
     /** Schedules the reminder against the next weekday-specific shift start. */
     fun sync(context: Context, enabled: Boolean, settings: Settings) {
         ensureChannel(context)
-        // The missing-log nudge has its own switch and alarm, so it is kept in step here too.
+        // The missing-log nudge, payout-day reminder and tax-deadline reminder have their own
+        // switches and alarms, so they are kept in step here too.
         runCatching { LogNudgeAlarm.sync(context, settings) }
             .onFailure { AppLog.record(context, "log nudge", it) }
+        runCatching { PayoutReminderAlarm.sync(context, settings) }
+            .onFailure { AppLog.record(context, "payout reminder", it) }
+        runCatching { TaxReminderAlarm.sync(context, settings) }
+            .onFailure { AppLog.record(context, "tax reminder", it) }
         val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return
         val pending = alarmPendingIntent(context)
         if (!enabled) {
@@ -208,14 +213,18 @@ object Reminders {
         val remaining = ((next?.totalCents ?: 0L) - (next?.coveredCents ?: 0L)).coerceAtLeast(0L)
         val nightWord = when {
             next == null -> ""
-            next.date == today -> "Today"
+            next.date == today -> context.getString(R.string.ui_reminders_today)
             else -> Dates.relative(next.date, today)
         }
 
         val title = when {
-            next == null -> "No driving night planned"
-            remaining <= 0L -> "$nightWord is covered"
-            else -> "$nightWord: ${Money.format(remaining)} to earn"
+            next == null -> context.getString(R.string.ui_reminders_no_night)
+            remaining <= 0L -> context.getString(R.string.ui_reminders_covered, nightWord)
+            else -> context.getString(
+                R.string.ui_reminders_to_earn,
+                nightWord,
+                Money.format(remaining),
+            )
         }
         val bills = next?.funded?.size ?: 0
         // A due date is the one thing the nightly number cannot say out loud: it catches a shortfall
@@ -229,14 +238,24 @@ object Reminders {
             }
             if (next != null) {
                 if (bills > 0) {
-                    append(bills)
-                    append(if (bills == 1) " bill" else " bills")
-                    append(" to fund · ")
+                    append(
+                        context.getString(
+                            if (bills == 1) R.string.ui_reminders_detail_bill
+                            else R.string.ui_reminders_detail_bills,
+                            bills,
+                            Money.format(next.allowanceCents),
+                        ),
+                    )
+                } else {
+                    append(
+                        context.getString(
+                            R.string.ui_reminders_detail_allowance,
+                            Money.format(next.allowanceCents),
+                        ),
+                    )
                 }
-                append(Money.format(next.allowanceCents))
-                append(" gas & food")
             } else {
-                append("Open Gig Budget to set your driving nights.")
+                append(context.getString(R.string.ui_reminders_detail_no_nights))
             }
             if (dueBill != null && !dueBill.overdue) {
                 append(" · ")
@@ -244,8 +263,13 @@ object Reminders {
             }
         }
         val second = if (week.nightsLeft > 0) {
-            "$detail · ${week.nightsLeft} night${if (week.nightsLeft == 1) "" else "s"} left to " +
-                Dates.short(week.end)
+            context.getString(
+                if (week.nightsLeft == 1) R.string.ui_reminders_nights_left_one
+                else R.string.ui_reminders_nights_left_many,
+                detail,
+                week.nightsLeft,
+                Dates.short(week.end),
+            )
         } else {
             detail
         }
@@ -281,8 +305,8 @@ object Reminders {
             .setContentText(second)
             .setStyle(NotificationCompat.BigTextStyle().bigText(second))
             .setContentIntent(open)
-            .addAction(0, "Log earnings", logShift)
-            .addAction(0, "Skip shift", skip)
+            .addAction(0, context.getString(R.string.ui_reminders_action_log_earnings), logShift)
+            .addAction(0, context.getString(R.string.ui_reminders_action_skip_shift), skip)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .build()
@@ -370,10 +394,17 @@ object PaceAlert {
         }
         if (pace.stage != PaceStage.DURING || pace.onPace) return
 
-        val title = "${Money.format(pace.remainingCents)} to go · " +
-            "${Money.format(pace.neededPerHourCents)}/hr needed"
-        val body = "${pace.minutesLeft} min left, ${Money.format(-pace.aheadCents)} behind pace. " +
-            "Your floor is ${Money.format(state.settings.minPerHourCents)}/hr."
+        val title = context.getString(
+            R.string.ui_reminders_pace_title,
+            Money.format(pace.remainingCents),
+            Money.format(pace.neededPerHourCents),
+        )
+        val body = context.getString(
+            R.string.ui_reminders_pace_body,
+            pace.minutesLeft,
+            Money.format(-pace.aheadCents),
+            Money.format(state.settings.minPerHourCents),
+        )
 
         val open = PendingIntent.getActivity(
             context,
@@ -418,10 +449,10 @@ object RolloverAlert {
         manager.createNotificationChannel(
             NotificationChannel(
                 CHANNEL_ID,
-                "New night",
+                context.getString(R.string.ui_reminders_channel_new_night),
                 NotificationManager.IMPORTANCE_DEFAULT,
             ).apply {
-                description = "One line when the cut-off hour starts a new night."
+                description = context.getString(R.string.ui_reminders_channel_new_night_description)
             },
         )
     }
@@ -470,20 +501,34 @@ object RolloverAlert {
         if (!plan.isNight) return
         val remaining = (plan.totalCents - plan.coveredCents).coerceAtLeast(0L)
         val title = if (remaining <= 0L) {
-            "New night is covered"
+            context.getString(R.string.ui_reminders_new_night_covered)
         } else {
-            "New night: ${Money.format(remaining)} to earn"
+            context.getString(
+                R.string.ui_reminders_new_night_to_earn,
+                Money.format(remaining),
+            )
         }
         val bills = plan.funded.size
         val body = buildString {
             if (bills > 0) {
-                append(bills)
-                append(if (bills == 1) " bill" else " bills")
-                append(" to fund · ")
+                append(
+                    context.getString(
+                        if (bills == 1) R.string.ui_reminders_new_night_body_bill
+                        else R.string.ui_reminders_new_night_body_bills,
+                        bills,
+                        Money.format(plan.allowanceCents),
+                        Dates.short(night),
+                    ),
+                )
+            } else {
+                append(
+                    context.getString(
+                        R.string.ui_reminders_new_night_body_plain,
+                        Money.format(plan.allowanceCents),
+                        Dates.short(night),
+                    ),
+                )
             }
-            append(Money.format(plan.allowanceCents))
-            append(" gas & food · ")
-            append(Dates.short(night))
         }
 
         val open = PendingIntent.getActivity(
@@ -625,9 +670,31 @@ class ReminderReceiver : BroadcastReceiver() {
         val logged = buildString {
             append(platform.label)
             if (entry.fareCents > 0L) append(" +${Money.format(entry.fareCents)}")
-            if (entry.tipCents > 0L) append(" · tip ${Money.format(entry.tipCents)}")
-            append(" · tonight ${Money.format(total)}")
-            if (tips > 0L) append(" (${Money.format(tips)} tips)")
+            if (entry.tipCents > 0L) {
+                append(" ")
+                append(
+                    context.getString(
+                        R.string.ui_reminders_toast_tip,
+                        Money.format(entry.tipCents),
+                    ),
+                )
+            }
+            append(" ")
+            append(
+                context.getString(
+                    R.string.ui_reminders_toast_tonight,
+                    Money.format(total),
+                ),
+            )
+            if (tips > 0L) {
+                append(" ")
+                append(
+                    context.getString(
+                        R.string.ui_reminders_toast_tips,
+                        Money.format(tips),
+                    ),
+                )
+            }
         }
         Toast.makeText(context, logged, Toast.LENGTH_SHORT).show()
     }

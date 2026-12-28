@@ -40,6 +40,7 @@ import com.steven.nightlybudget.domain.Money
 import com.steven.nightlybudget.domain.PriceDrift
 import com.steven.nightlybudget.domain.Repeat
 import com.steven.nightlybudget.domain.TargetResult
+import java.util.Locale
 import java.util.UUID
 import androidx.compose.ui.res.stringResource
 import com.steven.nightlybudget.R
@@ -70,6 +71,23 @@ fun ItemsScreen(
     val drifts = remember(state.activity, state.items) {
         BillDrift.read(state).associateBy { it.itemId }
     }
+
+    // Templates read in composition for callbacks, so the UI never queries LocalContext there.
+    val nowReadsTemplate = stringResource(R.string.ui_itemsscreen_now_reads)
+    val resumedTemplate = stringResource(R.string.ui_itemsscreen_resumed)
+    val pausedReleasedTemplate = stringResource(R.string.ui_itemsscreen_paused_released)
+    val pausedTemplate = stringResource(R.string.ui_itemsscreen_paused)
+    val skippedPaymentTemplate = stringResource(R.string.ui_itemsscreen_skipped_payment)
+    val deletedTemplate = stringResource(R.string.ui_itemsscreen_deleted)
+    val addedToNeedTemplate = stringResource(R.string.ui_itemsscreen_added_to_need)
+    val markedPaidFromTemplate = stringResource(R.string.ui_itemsscreen_marked_paid_from)
+    val addedTemplate = stringResource(R.string.ui_itemsscreen_added)
+    val savedTemplate = stringResource(R.string.ui_itemsscreen_saved)
+    val heldForTemplate = stringResource(R.string.ui_itemsscreen_held_for)
+    val releasedFromTemplate = stringResource(R.string.ui_itemsscreen_released_from)
+    val paymentFailedLabel = stringResource(R.string.ui_itemsscreen_payment_failed)
+    val partiallyPaidTemplate = stringResource(R.string.ui_itemsscreen_partially_paid)
+    val markedPaidTemplate = stringResource(R.string.ui_itemsscreen_marked_paid)
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -115,17 +133,32 @@ fun ItemsScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         if (state.settings.setAsideEnabled) {
-                            StatTile("Set aside", Money.format(state.reservedForItems()), Modifier.weight(1f))
-                            StatTile("Unassigned", Money.format(state.unassigned()), Modifier.weight(1f))
+                            StatTile(
+                                stringResource(R.string.ui_itemsscreen_set_aside),
+                                Money.format(state.reservedForItems()),
+                                Modifier.weight(1f),
+                            )
+                            StatTile(
+                                stringResource(R.string.ui_itemsscreen_unassigned),
+                                Money.format(state.unassigned()),
+                                Modifier.weight(1f),
+                            )
                         } else {
-                            StatTile("Unassigned", Money.format(state.unassigned()), Modifier.weight(1f))
+                            StatTile(
+                                stringResource(R.string.ui_itemsscreen_unassigned),
+                                Money.format(state.unassigned()),
+                                Modifier.weight(1f),
+                            )
                         }
                     }
                     Spacer(Modifier.height(10.dp))
                     // The whole need in one number: every open bill and expense, after what has been
                     // paid toward it and what is already reserved. A paid cost is not in here.
                     Text(
-                        "Everything still to earn · ${Money.format(state.neededForEverything())}",
+                        stringResource(
+                            R.string.ui_itemsscreen_still_to_earn,
+                            Money.format(state.neededForEverything()),
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -133,14 +166,19 @@ fun ItemsScreen(
             }
         }
 
-        item(key = "header") { SectionHeader(text = "Open bills", trailing = "${open.size} open") }
+        item(key = "header") {
+            SectionHeader(
+                text = stringResource(R.string.ui_itemsscreen_open_bills),
+                trailing = stringResource(R.string.ui_itemsscreen_open_count, open.size),
+            )
+        }
 
         item(key = "hint") {
             Text(
                 if (state.settings.setAsideEnabled) {
-                    "Pay unlocks once an item is fully funded."
+                    stringResource(R.string.ui_itemsscreen_pay_hint_set_aside)
                 } else {
-                    "Pay takes money straight from your balances — the whole bill, or part of it."
+                    stringResource(R.string.ui_itemsscreen_pay_hint_balances)
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -151,10 +189,13 @@ fun ItemsScreen(
             item(key = "empty") {
                 PanelCard(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                        Text("Start with one bill", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            stringResource(R.string.ui_itemsscreen_start_one_bill),
+                            style = MaterialTheme.typography.titleSmall,
+                        )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            "Add a payment date and amount. Gig Budget will split it across the driving nights before it is due.",
+                            stringResource(R.string.ui_itemsscreen_start_bill_detail),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -192,7 +233,14 @@ fun ItemsScreen(
                 drift = drifts[item.id],
                 onAdoptPrice = { cents ->
                     actions.adoptPaidAmount(item.id, cents)
-                    onMessage("${item.name} now reads ${Money.format(cents)}")
+                    onMessage(
+                        String.format(
+                            Locale.getDefault(),
+                            nowReadsTemplate,
+                            item.name,
+                            Money.format(cents),
+                        ),
+                    )
                 },
                 onReserve = { reserving = item },
                 onPay = { paying = item },
@@ -201,20 +249,38 @@ fun ItemsScreen(
                     actions.setPaused(item.id, !item.paused)
                     onMessage(
                         when {
-                            item.paused -> "${item.name} resumed"
-                            held > 0L -> "${item.name} paused · ${Money.format(held)} released"
-                            else -> "${item.name} paused"
+                            item.paused -> String.format(
+                                Locale.getDefault(),
+                                resumedTemplate,
+                                item.name,
+                            )
+                            held > 0L -> String.format(
+                                Locale.getDefault(),
+                                pausedReleasedTemplate,
+                                item.name,
+                                Money.format(held),
+                            )
+                            else -> String.format(
+                                Locale.getDefault(),
+                                pausedTemplate,
+                                item.name,
+                            )
                         },
                     )
                 },
                 onSkip = {
                     actions.skipOccurrence(item.id)
-                    onUndo("Skipped this ${item.name} payment") { actions.updateItem(item) }
+                    onUndo(
+                        String.format(Locale.getDefault(), skippedPaymentTemplate, item.name),
+                    ) { actions.updateItem(item) }
                 },
                 onEdit = { editing = item },
                 onDelete = {
                     actions.deleteItem(item.id)
-                    onUndo("Deleted ${item.name}", { actions.addItem(item) })
+                    onUndo(
+                        String.format(Locale.getDefault(), deletedTemplate, item.name),
+                        { actions.addItem(item) },
+                    )
                 },
             )
         }
@@ -222,8 +288,8 @@ fun ItemsScreen(
         if (closed.isNotEmpty()) {
             item(key = "settled-items") {
                 ExpandablePanel(
-                    title = "Settled items",
-                    summary = "${closed.size} paid, skipped or closed · excluded from what is left to earn",
+                    title = stringResource(R.string.ui_itemsscreen_settled_items),
+                    summary = stringResource(R.string.ui_itemsscreen_settled_summary, closed.size),
                 ) {
                     closed.forEachIndexed { index, item ->
                         if (index > 0) Spacer(Modifier.height(4.dp))
@@ -238,7 +304,11 @@ fun ItemsScreen(
                                 modifier = Modifier.weight(1f),
                             )
                             Text(
-                                text = if (item.closedBySkip) "skipped" else "paid",
+                                text = if (item.closedBySkip) {
+                                    stringResource(R.string.ui_itemsscreen_status_skipped)
+                                } else {
+                                    stringResource(R.string.ui_itemsscreen_status_paid)
+                                },
                                 style = MaterialTheme.typography.labelMedium,
                                 color = if (item.closedBySkip) {
                                     MaterialTheme.colorScheme.onSurfaceVariant
@@ -246,11 +316,18 @@ fun ItemsScreen(
                                     MaterialTheme.colorScheme.primary
                                 },
                             )
+                            val deleteAria = stringResource(
+                                R.string.ui_itemsscreen_delete_aria,
+                                item.name,
+                            )
                             IconButton(onClick = {
                                 actions.deleteItem(item.id)
-                                onUndo("Deleted ${item.name}", { actions.addItem(item) })
+                                onUndo(
+                                    String.format(Locale.getDefault(), deletedTemplate, item.name),
+                                    { actions.addItem(item) },
+                                )
                             }) {
-                                Icon(Icons.Filled.Delete, contentDescription = "Delete ${item.name}")
+                                Icon(Icons.Filled.Delete, contentDescription = deleteAria)
                             }
                         }
                     }
@@ -269,9 +346,20 @@ fun ItemsScreen(
                 addingExpense = false
                 onMessage(
                     if (paidFrom == null) {
-                        "${Money.format(cents)} · $name added to what you need"
+                        String.format(
+                            Locale.getDefault(),
+                            addedToNeedTemplate,
+                            Money.format(cents),
+                            name,
+                        )
                     } else {
-                        "${Money.format(cents)} · $name marked paid from ${paidFrom.label}"
+                        String.format(
+                            Locale.getDefault(),
+                            markedPaidFromTemplate,
+                            Money.format(cents),
+                            name,
+                            paidFrom.label,
+                        )
                     },
                 )
             },
@@ -286,7 +374,7 @@ fun ItemsScreen(
             onSubmit = { item ->
                 actions.addItem(item)
                 creating = false
-                onMessage("Added ${item.name}")
+                onMessage(String.format(Locale.getDefault(), addedTemplate, item.name))
             },
         )
     }
@@ -299,7 +387,7 @@ fun ItemsScreen(
             onSubmit = { updated ->
                 actions.updateItem(updated)
                 editing = null
-                onMessage("Saved ${updated.name}")
+                onMessage(String.format(Locale.getDefault(), savedTemplate, updated.name))
             },
         )
     }
@@ -312,12 +400,26 @@ fun ItemsScreen(
             onHold = { cents ->
                 actions.reserve(item.id, cents)
                 reserving = null
-                onMessage("Held ${Money.format(cents)} for ${item.name}")
+                onMessage(
+                    String.format(
+                        Locale.getDefault(),
+                        heldForTemplate,
+                        Money.format(cents),
+                        item.name,
+                    ),
+                )
             },
             onRelease = { cents ->
                 actions.releaseReservation(item.id, cents)
                 reserving = null
-                onMessage("Released ${Money.format(cents)} from ${item.name}")
+                onMessage(
+                    String.format(
+                        Locale.getDefault(),
+                        releasedFromTemplate,
+                        Money.format(cents),
+                        item.name,
+                    ),
+                )
             },
         )
     }
@@ -336,10 +438,20 @@ fun ItemsScreen(
                 paying = null
                 onMessage(
                     when {
-                        !ok -> "Payment could not be applied"
+                        !ok -> paymentFailedLabel
                         // A part payment is not a settled bill, and the message must not say it is.
-                        left > 0L -> "${Money.format(paid)} paid · ${Money.format(left)} still owed on ${item.name}"
-                        else -> "${item.name} marked paid"
+                        left > 0L -> String.format(
+                            Locale.getDefault(),
+                            partiallyPaidTemplate,
+                            Money.format(paid),
+                            Money.format(left),
+                            item.name,
+                        )
+                        else -> String.format(
+                            Locale.getDefault(),
+                            markedPaidTemplate,
+                            item.name,
+                        )
                     },
                 )
             },
@@ -380,22 +492,32 @@ private fun ItemCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(item.name, style = MaterialTheme.typography.titleMedium)
+                    val metaParts = mutableListOf(item.recurrence.label)
+                    metaParts += if (item.due != null) {
+                        stringResource(R.string.ui_itemsscreen_due_label, item.dueLabel)
+                    } else {
+                        stringResource(R.string.ui_itemsscreen_no_due_date)
+                    }
+                    if (item.paused) {
+                        metaParts += stringResource(R.string.ui_itemsscreen_paused_suffix)
+                    }
+                    if (item.countNow) {
+                        metaParts += stringResource(R.string.ui_itemsscreen_counts_from_tonight)
+                    }
+                    // A time on the due date is what decides this: a 9:30 PM payment is not
+                    // overdue at one in the morning, which the date alone would claim.
+                    if (item.lateSince(java.time.LocalDateTime.now()) != null) {
+                        metaParts += stringResource(R.string.ui_itemsscreen_overdue)
+                    }
+                    if (item.graceDays > 0) {
+                        metaParts += stringResource(
+                            if (item.graceDays == 1) R.string.ui_itemsscreen_grace_one
+                            else R.string.ui_itemsscreen_grace_many,
+                            item.graceDays,
+                        )
+                    }
                     Text(
-                        text = buildString {
-                            append(item.recurrence.label)
-                            append(" · ")
-                            append(if (item.due != null) "due ${item.dueLabel}" else "no due date")
-                            if (item.paused) append(" · paused")
-                            if (item.countNow) append(" · counts from tonight")
-                            // A time on the due date is what decides this: a 9:30 PM payment is not
-                            // overdue at one in the morning, which the date alone would claim.
-                            if (item.lateSince(java.time.LocalDateTime.now()) != null) append(" · overdue")
-                            if (item.graceDays > 0) {
-                                append(" · ")
-                                append(item.graceDays)
-                                append(if (item.graceDays == 1) " day grace" else " days grace")
-                            }
-                        },
+                        text = metaParts.joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -410,9 +532,12 @@ private fun ItemCard(
             if (item.partPaid) {
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "${Money.format(item.paidTowardCents)} of " +
-                        "${Money.format(item.currentAmountCents)} paid · " +
-                        "${Money.format(item.amountDueCents)} left",
+                    text = stringResource(
+                        R.string.ui_itemsscreen_part_paid_line,
+                        Money.format(item.paidTowardCents),
+                        Money.format(item.currentAmountCents),
+                        Money.format(item.amountDueCents),
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -421,7 +546,10 @@ private fun ItemCard(
             if (item.onceAmountCents != null) {
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "This payment only · usually ${Money.format(item.amountCents)}",
+                    text = stringResource(
+                        R.string.ui_itemsscreen_once_amount,
+                        Money.format(item.amountCents),
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -430,8 +558,12 @@ private fun ItemCard(
             if (paidCount > 0) {
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "$paidCount payment${if (paidCount == 1) "" else "s"} · " +
-                        "${Money.format(paidTotalCents)} paid so far",
+                    text = stringResource(
+                        if (paidCount == 1) R.string.ui_itemsscreen_payments_so_far_one
+                        else R.string.ui_itemsscreen_payments_so_far_many,
+                        paidCount,
+                        Money.format(paidTotalCents),
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -445,9 +577,9 @@ private fun ItemCard(
                 val more = if (fundingNights.size > 4) " +${fundingNights.size - 4}" else ""
                 Text(
                     text = if (fundingNights.size == 1) {
-                        "Carried by $names — the only night before it"
+                        stringResource(R.string.ui_itemsscreen_carried_only_night, names)
                     } else {
-                        "Carried by $names$more"
+                        stringResource(R.string.ui_itemsscreen_carried_by, names, more)
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
@@ -457,9 +589,11 @@ private fun ItemCard(
                 Spacer(Modifier.height(2.dp))
                 val names = droppedNights.take(3).joinToString(" · ") { Dates.short(it) }
                 Text(
-                    text = "$names ${if (droppedNights.size == 1) "is" else "are"} not a night " +
-                        "(skipped or planned off), so ${if (droppedNights.size == 1) "it is" else "they are"} " +
-                        "not carrying any of this.",
+                    text = if (droppedNights.size == 1) {
+                        stringResource(R.string.ui_itemsscreen_dropped_one, names)
+                    } else {
+                        stringResource(R.string.ui_itemsscreen_dropped_many, names)
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -473,7 +607,7 @@ private fun ItemCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(
-                            "Paid at a different price",
+                            stringResource(R.string.ui_itemsscreen_paid_different_price),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.tertiary,
                         )
@@ -484,7 +618,13 @@ private fun ItemCard(
                         )
                     }
                     TextButton(onClick = { onAdoptPrice(reading.paidCents) }) {
-                        Text("Use ${Money.format(reading.paidCents)}", maxLines = 1)
+                        Text(
+                            stringResource(
+                                R.string.ui_itemsscreen_use_amount,
+                                Money.format(reading.paidCents),
+                            ),
+                            maxLines = 1,
+                        )
                     }
                 }
             }
@@ -515,7 +655,7 @@ private fun ItemCard(
                             Spacer(Modifier.weight(1f))
                             if (occurrence.last) {
                                 Text(
-                                    "last",
+                                    stringResource(R.string.ui_itemsscreen_last),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.primary,
                                 )
@@ -525,7 +665,11 @@ private fun ItemCard(
                     if (occurrences.size == Repeat.VISIBLE && occurrences.none { it.last }) {
                         val more = Repeat.remaining(item)?.minus(occurrences.size)?.takeIf { it > 0 }
                         Text(
-                            text = more?.let { "… and $it more" } ?: "… and more",
+                            text = if (more != null) {
+                                stringResource(R.string.ui_itemsscreen_and_more_count, more)
+                            } else {
+                                stringResource(R.string.ui_itemsscreen_and_more)
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -543,13 +687,20 @@ private fun ItemCard(
 
             if (setAsideEnabled) {
                 Spacer(Modifier.height(10.dp))
-                GaugeBar(item.progress, label = "${item.name} set aside")
+                GaugeBar(
+                    item.progress,
+                    label = stringResource(R.string.ui_itemsscreen_set_aside_gauge, item.name),
+                )
                 Spacer(Modifier.height(6.dp))
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (setAsideEnabled) {
                     Text(
-                        text = "${Money.format(item.setAsideCents)} set aside · ${(item.progress * 100).toInt()}%",
+                        text = stringResource(
+                            R.string.ui_itemsscreen_set_aside_percent,
+                            Money.format(item.setAsideCents),
+                            (item.progress * 100).toInt(),
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f),
@@ -559,13 +710,16 @@ private fun ItemCard(
                 }
                 if (urgent) {
                     Text(
-                        "at risk",
+                        stringResource(R.string.ui_itemsscreen_at_risk),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.error,
                     )
                 } else if (pinnedOn != null) {
                     Text(
-                        "one night · ${Dates.short(pinnedOn)}",
+                        stringResource(
+                            R.string.ui_itemsscreen_one_night_date,
+                            Dates.short(pinnedOn),
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.primary,
@@ -575,9 +729,16 @@ private fun ItemCard(
                     // two nights it really has rather than one night carrying the lot.
                     Text(
                         if (nightsBeforeDue == 1) {
-                            "1 night · ${Money.format(perNight)}"
+                            stringResource(
+                                R.string.ui_itemsscreen_one_night_amount,
+                                Money.format(perNight),
+                            )
                         } else {
-                            "$nightsBeforeDue nights · ${Money.format(perNight)}/night"
+                            stringResource(
+                                R.string.ui_itemsscreen_nights_per_night,
+                                nightsBeforeDue,
+                                Money.format(perNight),
+                            )
                         },
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Medium,
@@ -585,7 +746,7 @@ private fun ItemCard(
                     )
                 } else if (startsOn != null) {
                     Text(
-                        "from ${Dates.short(startsOn)}",
+                        stringResource(R.string.ui_itemsscreen_from_date, Dates.short(startsOn)),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -606,7 +767,8 @@ private fun ItemCard(
                         modifier = Modifier.weight(1f).pressScale(reservePress),
                     ) {
                         Text(
-                            if (item.setAsideCents > 0L) "Held" else "Reserve",
+                            if (item.setAsideCents > 0L) stringResource(R.string.ui_itemsscreen_held)
+                            else stringResource(R.string.ui_itemsscreen_reserve),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -621,9 +783,19 @@ private fun ItemCard(
                     interactionSource = payPress,
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     modifier = Modifier.weight(1f).pressScale(payPress),
-                ) { Text("Pay", maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                IconButton(onClick = onEdit) { Icon(Icons.Filled.Edit, contentDescription = "Edit ${item.name}") }
-                IconButton(onClick = onDelete) { Icon(Icons.Filled.Delete, contentDescription = "Delete ${item.name}") }
+                ) {
+                    Text(
+                        stringResource(R.string.ui_itemsscreen_pay),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                val editAria = stringResource(R.string.ui_itemsscreen_edit_aria, item.name)
+                val deleteAria = stringResource(R.string.ui_itemsscreen_delete_aria, item.name)
+                IconButton(onClick = onEdit) { Icon(Icons.Filled.Edit, contentDescription = editAria) }
+                IconButton(onClick = onDelete) {
+                    Icon(Icons.Filled.Delete, contentDescription = deleteAria)
+                }
             }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -634,7 +806,10 @@ private fun ItemCard(
                     TextButton(onClick = onSkip) { Text(stringResource(R.string.ui_itemsscreen_skip_next)) }
                 }
                 TextButton(onClick = onPause) {
-                    Text(if (item.paused) "Resume" else "Pause")
+                    Text(
+                        if (item.paused) stringResource(R.string.ui_itemsscreen_resume)
+                        else stringResource(R.string.ui_itemsscreen_pause),
+                    )
                 }
             }
         }

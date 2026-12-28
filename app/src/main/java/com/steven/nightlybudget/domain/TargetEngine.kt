@@ -157,7 +157,8 @@ object TargetEngine {
     const val LABEL_HORIZON_DAYS = 120
 
     const val CARRY_ID = "carry-over"
-    const val CARRY_NAME = "Last week's gap"
+    val CARRY_NAME: String
+        get() = DomainText.t("Last week's gap", "Faltante de la semana pasada")
     /** Carry-over only applies to a week that was actually driven, not to an empty install. */
     private const val MIN_CARRY_NIGHTS = 2
 

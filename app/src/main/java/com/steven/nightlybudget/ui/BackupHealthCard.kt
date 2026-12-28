@@ -18,6 +18,8 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import com.steven.nightlybudget.R
 import com.steven.nightlybudget.domain.BackupState
 import com.steven.nightlybudget.domain.BackupStatus
 
@@ -41,7 +43,10 @@ fun BackupHealthCard(
     val failed = status.state == BackupState.FAILED
     PanelCard(modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("Weekly sealed copy", style = MaterialTheme.typography.titleMedium)
+            Text(
+                stringResource(R.string.ui_backuphealthcard_title),
+                style = MaterialTheme.typography.titleMedium,
+            )
             Spacer(Modifier.height(2.dp))
             Text(
                 text = status.headline,
@@ -55,8 +60,14 @@ fun BackupHealthCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(8.dp))
-            KeyValueRow("Last copy", lastWrittenLabel ?: "Not yet")
-            KeyValueRow("Last test", lastCheckLabel ?: "Not tested yet")
+            KeyValueRow(
+                stringResource(R.string.ui_backuphealthcard_last_copy),
+                lastWrittenLabel ?: stringResource(R.string.ui_dialogs_not_yet),
+            )
+            KeyValueRow(
+                stringResource(R.string.ui_backuphealthcard_last_test),
+                lastCheckLabel ?: stringResource(R.string.ui_backuphealthcard_not_tested),
+            )
             if (message != null) {
                 Spacer(Modifier.height(6.dp))
                 Text(
@@ -68,7 +79,7 @@ fun BackupHealthCard(
             }
             if (busy) {
                 Spacer(Modifier.height(8.dp))
-                InlineLoading("Working on the backup folder…")
+                InlineLoading(stringResource(R.string.ui_backuphealthcard_working))
             }
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -76,17 +87,27 @@ fun BackupHealthCard(
                     onClick = onCheckNow,
                     enabled = !busy && status.state != BackupState.OFF,
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                ) { Text("Test backup", maxLines = 1) }
+                ) {
+                    Text(
+                        stringResource(R.string.ui_backuphealthcard_test_backup),
+                        maxLines = 1,
+                    )
+                }
                 Button(
                     onClick = onWriteNow,
                     enabled = !busy && status.state != BackupState.OFF,
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                ) { Text("Back up now", maxLines = 1) }
+                ) {
+                    Text(
+                        stringResource(R.string.ui_backuphealthcard_back_up_now),
+                        maxLines = 1,
+                    )
+                }
             }
             if (status.state == BackupState.OFF) {
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "The folder and the passphrase above turn the weekly copy on.",
+                    text = stringResource(R.string.ui_backuphealthcard_off_note),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

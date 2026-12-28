@@ -86,13 +86,31 @@ object Repeat {
         val total = total(item)
         val left = remaining(item)
         return when {
-            end != null && total != null ->
-                "$total payments, or ${Dates.withYear(end)}, whichever comes first"
-            end != null -> "Stops after ${Dates.withYear(end)}"
+            end != null && total != null -> {
+                val endLabel = Dates.withYear(end)
+                DomainText.t(
+                    "$total payments, or $endLabel, whichever comes first",
+                    if (total == 1) "1 pago, o $endLabel, lo que ocurra primero"
+                    else "$total pagos, o $endLabel, lo que ocurra primero",
+                )
+            }
+            end != null -> DomainText.t(
+                "Stops after ${Dates.withYear(end)}",
+                "Termina después del ${Dates.withYear(end)}",
+            )
             total != null && left != null -> when {
-                left <= 0 -> "All $total payments logged"
-                left == 1 -> "Last of $total payments"
-                else -> "$left of $total payments left"
+                left <= 0 -> DomainText.t(
+                    "All $total payments logged",
+                    if (total == 1) "1 pago registrado" else "Los $total pagos registrados",
+                )
+                left == 1 -> DomainText.t(
+                    "Last of $total payments",
+                    if (total == 1) "Último pago" else "Último de $total pagos",
+                )
+                else -> DomainText.t(
+                    "$left of $total payments left",
+                    if (left == 1) "Queda 1 de $total pagos" else "Quedan $left de $total pagos",
+                )
             }
             else -> null
         }

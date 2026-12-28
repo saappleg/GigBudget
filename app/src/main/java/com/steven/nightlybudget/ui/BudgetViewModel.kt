@@ -7,6 +7,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.steven.nightlybudget.data.BudgetRepository
 import com.steven.nightlybudget.domain.Account
+import com.steven.nightlybudget.domain.AutoTransfer
 import com.steven.nightlybudget.domain.AccountKind
 import com.steven.nightlybudget.domain.AppState
 import com.steven.nightlybudget.domain.BudgetItem
@@ -73,6 +74,9 @@ class BudgetViewModel(private val repository: BudgetRepository) : ViewModel(), A
     override fun setDrivingDays(days: Set<DayOfWeek>) = repository.setDrivingDays(days)
 
     override fun setPayoutDay(day: DayOfWeek) = repository.setPayoutDay(day)
+
+    override fun setPayoutDayFor(platform: Account, day: DayOfWeek?) =
+        repository.setPayoutDayFor(platform, day)
 
     override fun setBackupBalanceLimit(platform: Account, cents: Long) =
         repository.setBackupBalanceLimit(platform, cents)
@@ -175,6 +179,9 @@ class BudgetViewModel(private val repository: BudgetRepository) : ViewModel(), A
     override fun setAutoTransfer(from: Account?, to: Account?, percent: Int): Boolean =
         repository.setAutoTransfer(from, to, percent)
 
+    override fun setAutoTransfers(rules: List<AutoTransfer>): Boolean =
+        repository.setAutoTransfers(rules)
+
     override fun markPayoutLanded() = repository.markPayoutLanded()
 
     override fun markPayoutLanded(platform: Account, cents: Long) =
@@ -214,6 +221,8 @@ class BudgetViewModel(private val repository: BudgetRepository) : ViewModel(), A
 
     override fun setTaxPercent(percent: Int) = repository.setTaxPercent(percent)
 
+    override fun setMileageRate(cents: Long) = repository.setMileageRate(cents)
+
     override fun recordTaxPayment(paidThrough: LocalDate) = repository.recordTaxPayment(paidThrough)
 
     override fun setServiceTracking(
@@ -223,6 +232,12 @@ class BudgetViewModel(private val repository: BudgetRepository) : ViewModel(), A
     ) = repository.setServiceTracking(intervalMiles, lastServiceMiles, lastServiceDate)
 
     override fun setLogNudgeEnabled(enabled: Boolean) = repository.setLogNudgeEnabled(enabled)
+
+    override fun setPayoutReminderEnabled(enabled: Boolean) =
+        repository.setPayoutReminderEnabled(enabled)
+
+    override fun setTaxReminderEnabled(enabled: Boolean) =
+        repository.setTaxReminderEnabled(enabled)
 
     override fun addCarCost(cost: CarCost) = repository.addCarCost(cost)
 

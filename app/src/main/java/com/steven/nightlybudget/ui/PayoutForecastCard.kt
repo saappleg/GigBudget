@@ -37,10 +37,12 @@ fun PayoutForecastCard(
 ) {
     PanelCard(modifier = modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("Next payout", style = MaterialTheme.typography.titleMedium)
             Text(
-                "What each weekly app should deposit next, from money already earned and not " +
-                    "paid out yet. Landed payouts are the usual amount, not added on top.",
+                stringResource(R.string.ui_payoutforecastcard_title),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                stringResource(R.string.ui_payoutforecastcard_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -49,8 +51,7 @@ fun PayoutForecastCard(
             val weekly = forecast.weeklyLines
             if (weekly.isEmpty()) {
                 Text(
-                    "No weekly payout apps are switched on. Set an app to Weekly in Settings " +
-                        "→ Payout timing by app to see its next deposit here.",
+                    stringResource(R.string.ui_payoutforecastcard_empty),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -60,7 +61,7 @@ fun PayoutForecastCard(
             }
             forecast.instantLines.forEach { line ->
                 Text(
-                    "${line.platform.label} · instant payouts, no scheduled deposit",
+                    stringResource(R.string.ui_payoutforecastcard_instant_line, line.platform.label),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 2.dp),
@@ -72,14 +73,19 @@ fun PayoutForecastCard(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
                 Spacer(Modifier.height(6.dp))
                 forecast.expectedDate?.let { day ->
-                    KeyValueRow("Payout day", Dates.short(day))
+                    KeyValueRow(
+                        stringResource(R.string.ui_payoutforecastcard_next_payout_day),
+                        Dates.short(day),
+                    )
                 }
-                KeyValueRow("Expected next", Money.format(forecast.totalPendingCents))
+                KeyValueRow(
+                    stringResource(R.string.ui_payoutforecastcard_expected_next),
+                    Money.format(forecast.totalPendingCents),
+                )
             } else if (weekly.isNotEmpty()) {
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "No pending weekly payout yet. Log a shift on a weekly app and its next " +
-                        "deposit shows here.",
+                    stringResource(R.string.ui_payoutforecastcard_no_pending_payout),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -87,7 +93,7 @@ fun PayoutForecastCard(
 
             Spacer(Modifier.height(6.dp))
             Text(
-                "An estimate only: each platform's own cutoff and fees decide the exact amount.",
+                stringResource(R.string.ui_payoutforecastcard_footnote),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -111,14 +117,21 @@ private fun ForecastLine(line: PlatformForecast) {
                 Text(line.platform.label, style = MaterialTheme.typography.titleSmall)
                 line.expectedDate?.let { day ->
                     Text(
-                        "Expected ${Dates.short(day)}",
+                        stringResource(
+                            R.string.ui_payoutforecastcard_expected,
+                            Dates.short(day),
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
             Text(
-                text = if (line.hasPending) Money.format(line.pendingCents) else "None pending",
+                text = if (line.hasPending) {
+                    Money.format(line.pendingCents)
+                } else {
+                    stringResource(R.string.ui_payoutforecastcard_none_pending)
+                },
                 style = if (line.hasPending) MaterialTheme.typography.titleMedium
                 else MaterialTheme.typography.bodySmall,
                 color = if (line.hasPending) MaterialTheme.colorScheme.onSurface
@@ -134,9 +147,15 @@ private fun ForecastLine(line: PlatformForecast) {
         line.versusTypicalCents?.let { diff ->
             Text(
                 text = when {
-                    diff > 0L -> "${Money.format(diff)} more than the usual payout"
-                    diff < 0L -> "${Money.format(-diff)} less than the usual payout"
-                    else -> "Matches the usual payout"
+                    diff > 0L -> stringResource(
+                        R.string.ui_payoutforecastcard_more_than_usual,
+                        Money.format(diff),
+                    )
+                    diff < 0L -> stringResource(
+                        R.string.ui_payoutforecastcard_less_than_usual,
+                        Money.format(-diff),
+                    )
+                    else -> stringResource(R.string.ui_payoutforecastcard_matches_usual)
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = if (diff >= 0L) MaterialTheme.colorScheme.primary
@@ -146,15 +165,25 @@ private fun ForecastLine(line: PlatformForecast) {
     }
 }
 
+@Composable
 private fun historyLine(line: PlatformForecast): String {
     val typical = line.typicalCents
-        ?: return "Not enough history yet: no landed payout logged in the last four weeks. " +
-            "Log each payout when it lands to see the usual amount here."
-    val range = if (line.lowCents != null && line.highCents != null && line.lowCents != line.highCents) {
-        " (${Money.format(line.lowCents)}–${Money.format(line.highCents)})"
+        ?: return stringResource(R.string.ui_payoutforecastcard_no_history)
+    val count = if (line.historyCount == 1) {
+        stringResource(R.string.ui_payoutforecastcard_one_payout)
     } else {
-        ""
+        stringResource(R.string.ui_payoutforecastcard_payouts_count, line.historyCount)
     }
-    val count = if (line.historyCount == 1) "1 payout" else "${line.historyCount} payouts"
-    return "Last $count averaged ${Money.format(typical)}$range"
+    val average = Money.format(typical)
+    return if (line.lowCents != null && line.highCents != null && line.lowCents != line.highCents) {
+        stringResource(
+            R.string.ui_payoutforecastcard_last_average_range,
+            count,
+            average,
+            Money.format(line.lowCents),
+            Money.format(line.highCents),
+        )
+    } else {
+        stringResource(R.string.ui_payoutforecastcard_last_average, count, average)
+    }
 }

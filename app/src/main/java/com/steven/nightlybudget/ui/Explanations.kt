@@ -75,17 +75,19 @@ fun SkipNightDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Skip ${Dates.short(night.date)}?") },
+        title = { Text(stringResource(R.string.ui_explanations_skip_title, Dates.short(night.date))) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Its ${Money.format(night.totalCents)} moves onto the nights that remain, " +
-                        "so none of it disappears.",
+                    text = stringResource(
+                        R.string.ui_explanations_skip_body,
+                        Money.format(night.totalCents),
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 if (moves.isEmpty()) {
                     Text(
-                        text = "No other night is scheduled, so the amount waits for the next night you add.",
+                        text = stringResource(R.string.ui_explanations_skip_no_other),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -100,7 +102,11 @@ fun SkipNightDialog(
                                 modifier = Modifier.weight(1f),
                             )
                             Text(
-                                text = "${Money.format(move.beforeCents)} → ${Money.format(move.afterCents)}",
+                                text = stringResource(
+                                    R.string.ui_explanations_move_amount,
+                                    Money.format(move.beforeCents),
+                                    Money.format(move.afterCents),
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
@@ -150,10 +156,16 @@ fun ShowTheMath(
 
     Column(modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)) {
         Column {
-            Text("Target details", style = MaterialTheme.typography.titleSmall)
             Text(
-                text = if (ahead) "For ${Dates.short(night.targetDate)}"
-                else "For ${Dates.short(target.today)}",
+                stringResource(R.string.ui_explanations_target_details),
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Text(
+                text = if (ahead) {
+                    stringResource(R.string.ui_explanations_for_date, Dates.short(night.targetDate))
+                } else {
+                    stringResource(R.string.ui_explanations_for_date, Dates.short(target.today))
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -161,12 +173,18 @@ fun ShowTheMath(
                 onClick = { open = !open },
                 contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
             ) {
-                Text(if (open) "Hide math" else "Show math")
+                Text(
+                    if (open) stringResource(R.string.ui_explanations_hide_math)
+                    else stringResource(R.string.ui_explanations_show_math),
+                )
             }
         }
         changeSummary?.let { summary ->
             Spacer(Modifier.height(4.dp))
-            Text("What changed?", style = MaterialTheme.typography.labelMedium)
+            Text(
+                stringResource(R.string.ui_explanations_what_changed),
+                style = MaterialTheme.typography.labelMedium,
+            )
             Text(
                 summary,
                 style = MaterialTheme.typography.bodySmall,
@@ -176,64 +194,76 @@ fun ShowTheMath(
         if (open) {
             val activeNight = target.week.firstOrNull { it.date == target.today }
             MathRow(
-                label = "Active budget night",
+                label = stringResource(R.string.ui_explanations_active_budget_night),
                 value = Dates.short(target.today),
-                note = "Ends ${budgetNightEndLabel(settings, target.today)}.",
+                note = stringResource(
+                    R.string.ui_explanations_ends,
+                    budgetNightEndLabel(settings, target.today),
+                ),
             )
             if (night.targetDate != target.today) {
                 MathRow(
-                    label = "Target date",
+                    label = stringResource(R.string.ui_explanations_target_date),
                     value = Dates.short(night.targetDate),
                     note = when {
                         activeNight?.isNight == true && activeNight.shortfallCents == 0L ->
-                            "The active budget night is covered; this is the next target."
+                            stringResource(R.string.ui_explanations_active_covered)
                         activeNight?.isNight == false ->
-                            "No driving night is scheduled for the active budget date."
-                        else -> "This is the next scheduled target after the active budget night."
+                            stringResource(R.string.ui_explanations_no_driving_night)
+                        else -> stringResource(R.string.ui_explanations_next_target)
                     },
                 )
             }
             MathRow(
-                label = "Gas & food allowance",
+                label = stringResource(R.string.ui_explanations_allowance),
                 value = Money.format(plan?.allowanceCents ?: 0L),
-                note = "What you set aside to spend on a shift, in Money.",
+                note = stringResource(R.string.ui_explanations_allowance_note),
             )
             MathRow(
-                label = "Bills due by ${Dates.short(night.windowEnd ?: target.windowEnd)}",
+                label = stringResource(
+                    R.string.ui_explanations_bills_due_by,
+                    Dates.short(night.windowEnd ?: target.windowEnd),
+                ),
                 value = Money.format(dueCents),
                 note = if (carriedCents > 0L) {
-                    "Includes ${Money.format(carriedCents)} carried from earlier nights; it is already part of this amount."
+                    stringResource(
+                        R.string.ui_explanations_includes_carried,
+                        Money.format(carriedCents),
+                    )
                 } else {
-                    "Each bill is split over the nights before its own due date."
+                    stringResource(R.string.ui_explanations_bills_split)
                 },
             )
             val goalCents = plan?.goalCents ?: 0L
             if (goalCents > 0L) {
                 MathRow(
-                    label = "Goals counted in the number",
+                    label = stringResource(R.string.ui_explanations_goals_counted),
                     value = Money.format(goalCents),
-                    note = "The rest of a goal spread over the nights before its date.",
+                    note = stringResource(R.string.ui_explanations_goals_note),
                 )
             }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
             MathRow(
-                label = "Nightly minimum",
+                label = stringResource(R.string.ui_explanations_nightly_minimum),
                 value = Money.format(night.targetCents),
                 note = null,
                 emphasise = true,
             )
             if (night.targetCents > 0L) {
                 MathRow(
-                    label = "Covered by money you already have",
-                    value = "− ${Money.format(night.coveredCents)}",
+                    label = stringResource(R.string.ui_explanations_covered_by_money),
+                    value = stringResource(
+                        R.string.ui_explanations_covered_value,
+                        Money.format(night.coveredCents),
+                    ),
                     note = if (ahead) {
-                        "Available after the active budget night is covered, counted once."
+                        stringResource(R.string.ui_explanations_available_after)
                     } else {
-                        "Unassigned balances count toward the night, so you earn less."
+                        stringResource(R.string.ui_explanations_unassigned_count)
                     },
                 )
                 MathRow(
-                    label = "Still to earn",
+                    label = stringResource(R.string.ui_explanations_still_to_earn),
                     value = Money.format(night.remainingCents),
                     note = null,
                     emphasise = true,
@@ -242,9 +272,11 @@ fun ShowTheMath(
             if (night.laterCents > 0L) {
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "${Money.format(night.laterCents)} of bills due after " +
-                        "${Dates.short(night.windowEnd ?: target.windowEnd)} is held back until it comes inside the " +
-                        "week, so no single night carries it.",
+                    text = stringResource(
+                        R.string.ui_explanations_later_bills,
+                        Money.format(night.laterCents),
+                        Dates.short(night.windowEnd ?: target.windowEnd),
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

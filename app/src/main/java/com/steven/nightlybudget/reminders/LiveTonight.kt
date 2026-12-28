@@ -39,10 +39,10 @@ object LiveTonight {
         manager.createNotificationChannel(
             NotificationChannel(
                 CHANNEL_ID,
-                "Tonight's number",
+                context.getString(R.string.ui_livetonight_channel_name),
                 NotificationManager.IMPORTANCE_LOW,
             ).apply {
-                description = "An ongoing, silent summary of tonight's target."
+                description = context.getString(R.string.ui_livetonight_channel_description)
                 setShowBadge(false)
             },
         )
@@ -79,7 +79,7 @@ object LiveTonight {
         // reads it so the notification cannot describe the figure that was on screen before.
         val postedAt = System.currentTimeMillis()
         ShadeStamp.mark(context, postedAt)
-        val stamp = ShadeStamp.label(context) ?: "as of ${ShadeStamp.format(postedAt)}"
+        val stamp = context.getString(R.string.ui_livetonight_stamp, ShadeStamp.format(postedAt))
 
         val open = PendingIntent.getActivity(
             context,
@@ -143,7 +143,7 @@ object LiveTonight {
                             tipPlatform,
                             QuickEntryActivity.MODE_TIP,
                             requestCode = 7,
-                            label = "Tip",
+                            label = context.getString(R.string.ui_livetonight_action_tip),
                         ),
                     )
                 }

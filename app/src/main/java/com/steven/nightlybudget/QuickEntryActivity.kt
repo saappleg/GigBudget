@@ -27,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -114,14 +115,47 @@ class QuickEntryActivity : ComponentActivity() {
             val tonight = state.shifts.filter { it.date == today }
             val line = buildString {
                 append(account.label)
-                if (fareCents > 0L) append(" +${Money.format(fareCents)}")
-                if (tipCents > 0L) {
-                    val tipLabel = if (tipInCash) "cash tip" else "tip"
-                    if (fareCents > 0L) append(" · $tipLabel ${Money.format(tipCents)}")
-                    else append(" $tipLabel +${Money.format(tipCents)}")
-                    if (tipInCash) append(" · Cash balance")
+                if (fareCents > 0L) {
+                    append(
+                        getString(
+                            R.string.ui_quickentryactivity_toast_fare_suffix,
+                            Money.format(fareCents),
+                        ),
+                    )
                 }
-                append(" · tonight ${Money.format(tonight.sumOf { it.earningsCents })}")
+                if (tipCents > 0L) {
+                    val tipLabel = if (tipInCash) {
+                        getString(R.string.ui_dialogs_cash_tip)
+                    } else {
+                        getString(R.string.ui_dialogs_tip_word)
+                    }
+                    if (fareCents > 0L) {
+                        append(
+                            getString(
+                                R.string.ui_quickentryactivity_toast_tip_with_fare,
+                                tipLabel,
+                                Money.format(tipCents),
+                            ),
+                        )
+                    } else {
+                        append(
+                            getString(
+                                R.string.ui_quickentryactivity_toast_tip_only,
+                                tipLabel,
+                                Money.format(tipCents),
+                            ),
+                        )
+                    }
+                    if (tipInCash) {
+                        append(getString(R.string.ui_quickentryactivity_toast_cash_balance))
+                    }
+                }
+                append(
+                    getString(
+                        R.string.ui_quickentryactivity_toast_tonight,
+                        Money.format(tonight.sumOf { it.earningsCents }),
+                    ),
+                )
             }
             Toast.makeText(this, line, Toast.LENGTH_SHORT).show()
         }
@@ -168,18 +202,30 @@ private fun QuickEntryDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (tipOnly) "Add a tip" else "Log a fare") },
+        title = {
+            Text(
+                stringResource(
+                    if (tipOnly) R.string.ui_dialogs_add_a_tip else R.string.shortcut_fare_short,
+                ),
+            )
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (platforms.isEmpty()) {
                     Text(
-                        "No gig app is switched on. Turn one on in Settings → Accounts & apps, then come back.",
+                        stringResource(R.string.ui_quickentryactivity_no_gig_app),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
                 Text(
-                    if (tipOnly) "Which platform was the tip for?" else "Which app",
+                    stringResource(
+                        if (tipOnly) {
+                            R.string.ui_quickentryactivity_which_platform_tip
+                        } else {
+                            R.string.ui_quickentryactivity_which_app
+                        },
+                    ),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -196,12 +242,18 @@ private fun QuickEntryDialog(
                     FilterChip(
                         selected = tipInCash,
                         onClick = { tipInCash = !tipInCash },
-                        label = { Text("Paid in cash") },
+                        label = { Text(stringResource(R.string.ui_quickentryactivity_paid_in_cash)) },
                     )
                 }
                 if (picks.isNotEmpty()) {
                     Text(
-                        if (tipOnly) "Recent tips — one tap logs it" else "Recent fares — one tap logs it",
+                        stringResource(
+                            if (tipOnly) {
+                                R.string.ui_quickentryactivity_recent_tips
+                            } else {
+                                R.string.ui_quickentryactivity_recent_fares
+                            },
+                        ),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -224,8 +276,28 @@ private fun QuickEntryDialog(
                 BudgetField(
                     value = text,
                     onValueChange = { text = it },
-                    label = { Text(if (tipOnly) "Tip" else "Fare") },
-                    placeholder = { Text(if (tipOnly) "2.00" else "6.50 or 6.50+2") },
+                    label = {
+                        Text(
+                            stringResource(
+                                if (tipOnly) {
+                                    R.string.ui_quickentryactivity_tip_label
+                                } else {
+                                    R.string.ui_quickentryactivity_fare_label
+                                },
+                            ),
+                        )
+                    },
+                    placeholder = {
+                        Text(
+                            stringResource(
+                                if (tipOnly) {
+                                    R.string.ui_quickentryactivity_tip_placeholder
+                                } else {
+                                    R.string.ui_mountedscreen_6_50_or_6_50
+                                },
+                            ),
+                        )
+                    },
                     prefix = { Text("$") },
                     // The one figure the pad exists for, so it is set as a figure: large, centred,
                     // tabular, with the dollar sign already in front of it.
@@ -233,18 +305,23 @@ private fun QuickEntryDialog(
                     singleLine = true,
                     isError = text.isNotBlank() && !valid,
                     supportingText = {
-                        if (!tipOnly) Text("6.50 adds a fare · 6.50+2 adds a fare and its tip")
+                        if (!tipOnly) {
+                            Text(stringResource(R.string.ui_quickentryactivity_syntax_help))
+                        }
                     },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     focusRequester = focus,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Text(
-                    if (tipOnly && tipInCash) {
-                        "Recorded as a ${platform.label} tip and added to your Cash balance."
-                    } else {
-                        "Goes into tonight's total and your ${platform.label} balance."
-                    },
+                    stringResource(
+                        if (tipOnly && tipInCash) {
+                            R.string.ui_quickentryactivity_cash_tip_note
+                        } else {
+                            R.string.ui_quickentryactivity_balance_note
+                        },
+                        platform.label,
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -262,10 +339,18 @@ private fun QuickEntryDialog(
                         onSubmit(platform, parsed.fareCents, parsed.tipCents, false)
                     }
                 },
-            ) { Text(if (tipOnly) "Add tip" else "Log it") }
+            ) {
+                Text(
+                    stringResource(
+                        if (tipOnly) R.string.ui_dialogs_add_tip else R.string.ui_dialogs_log_it,
+                    ),
+                )
+            }
         },
         dismissButton = {
-            TextButton(onClick = { onOpenPad(platform) }) { Text("Open pad") }
+            TextButton(onClick = { onOpenPad(platform) }) {
+                Text(stringResource(R.string.ui_quickentryactivity_open_pad))
+            }
         },
     )
 }

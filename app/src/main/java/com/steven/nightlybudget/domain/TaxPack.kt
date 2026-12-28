@@ -11,7 +11,7 @@ import kotlin.math.abs
 data class TaxQuarter(val year: Int, val quarter: Int) {
     val start: LocalDate get() = LocalDate.of(year, (quarter - 1) * 3 + 1, 1)
     val end: LocalDate get() = start.plusMonths(3).minusDays(1)
-    val label: String get() = "Q$quarter $year"
+    val label: String get() = DomainText.t("Q$quarter $year", "T$quarter $year")
     val rangeLabel: String get() = "${Dates.withYear(start)} – ${Dates.withYear(end)}"
 
     fun previous(): TaxQuarter =
@@ -150,97 +150,211 @@ object TaxPackBuilder {
     /** A CSV the driver can hand to a preparer; amounts are integer cents, as everywhere in the app. */
     fun csv(pack: TaxPack): String = buildString {
         appendLine(HEADER)
-        row("summary", "", "${pack.quarter.label} (${pack.quarter.rangeLabel})", 0L, 0, "Quarterly figures from the nights logged in Gig Budget")
-        row("summary", "", "Total earnings (with tips)", pack.grossCents, 0, "Platform pay, tips, cash rides and adjustments as logged")
-        row("summary", "", "  of which tips", pack.tipsCents, 0, "Included in total earnings")
+        row(
+            "summary", "", "${pack.quarter.label} (${pack.quarter.rangeLabel})", 0L, 0,
+            DomainText.t(
+                "Quarterly figures from the nights logged in Gig Budget",
+                "Cifras trimestrales de las noches registradas en Gig Budget",
+            ),
+        )
+        row(
+            "summary", "",
+            DomainText.t("Total earnings (with tips)", "Ganancias totales (con propinas)"),
+            pack.grossCents, 0,
+            DomainText.t(
+                "Platform pay, tips, cash rides and adjustments as logged",
+                "Pago de plataformas, propinas, viajes en efectivo y ajustes según lo registrado",
+            ),
+        )
+        row(
+            "summary", "", DomainText.t("  of which tips", "  de las cuales propinas"),
+            pack.tipsCents, 0, DomainText.t("Included in total earnings", "Incluidas en las ganancias totales"),
+        )
         pack.platformGross.forEach { (account, cents) ->
             if (cents > 0L) {
-                row("summary", "", "${account.label} gross (with tips)", cents, 0, "")
+                row(
+                    "summary", "",
+                    DomainText.t("${account.label} gross (with tips)", "${account.label} bruto (con propinas)"),
+                    cents, 0, "",
+                )
             }
         }
         row(
-            "summary", "", "Business miles", 0L, pack.milesTenths,
-            "miles_tenths is tenths of a mile (${pack.milesLabel}). No mileage rate or deduction is applied.",
+            "summary", "", DomainText.t("Business miles", "Millas de negocio"), 0L, pack.milesTenths,
+            DomainText.t(
+                "miles_tenths is tenths of a mile (${pack.milesLabel}). No mileage rate or deduction is applied.",
+                "miles_tenths son décimas de milla (${pack.milesLabel}). No se aplica tarifa por milla ni deducción.",
+            ),
         )
-        row("summary", "", "Fuel", pack.gasCents, 0, "From fill-ups, or gas typed on a night when no fill-up is logged for that date")
-        row("summary", "", "Car costs", pack.carCostsCents, 0, "Dated repairs, tyres, service, insurance and similar costs")
+        row(
+            "summary", "", DomainText.t("Fuel", "Gasolina"), pack.gasCents, 0,
+            DomainText.t(
+                "From fill-ups, or gas typed on a night when no fill-up is logged for that date",
+                "De las cargas de gasolina, o de la gasolina escrita en una noche sin carga registrada para esa fecha",
+            ),
+        )
+        row(
+            "summary", "", DomainText.t("Car costs", "Costos del auto"), pack.carCostsCents, 0,
+            DomainText.t(
+                "Dated repairs, tyres, service, insurance and similar costs",
+                "Reparaciones, llantas, servicio, seguro y costos similares con fecha",
+            ),
+        )
         if (pack.setAsidePercent > 0) {
-            row("summary", "", "Tax set aside", pack.setAsideCents, 0, "Driver's own rate: ${pack.setAsidePercent}% of total earnings")
+            row(
+                "summary", "", DomainText.t("Tax set aside", "Impuestos reservados"), pack.setAsideCents, 0,
+                DomainText.t(
+                    "Driver's own rate: ${pack.setAsidePercent}% of total earnings",
+                    "Tasa del conductor: ${pack.setAsidePercent}% de las ganancias totales",
+                ),
+            )
         }
         // The preparer's mileage log: one row per date with miles, then the quarter total. Reported
         // as miles only; the rate and the deduction stay with the driver or preparer.
         if (pack.mileage.isNotEmpty()) {
-            row("mileage_log", "", "Mileage log", 0L, 0, "Logged miles by date. No mileage rate or deduction is applied.")
+            row(
+                "mileage_log", "", DomainText.t("Mileage log", "Registro de millas"), 0L, 0,
+                DomainText.t(
+                    "Logged miles by date. No mileage rate or deduction is applied.",
+                    "Millas registradas por fecha. No se aplica tarifa por milla ni deducción.",
+                ),
+            )
             pack.mileage.forEach { day ->
-                row("mileage_log", Dates.key(day.date), "Miles", 0L, day.milesTenths, day.label)
+                row(
+                    "mileage_log", Dates.key(day.date), DomainText.t("Miles", "Millas"),
+                    0L, day.milesTenths, day.label,
+                )
             }
-            row("mileage_log", "", "Total miles", 0L, pack.milesTenths, pack.milesLabel)
+            row(
+                "mileage_log", "", DomainText.t("Total miles", "Millas totales"),
+                0L, pack.milesTenths, pack.milesLabel,
+            )
         }
         pack.shifts.forEach { shift ->
             val apps = shift.gigAccountsOn
                 .filter { shift.earningsFor(it) > 0L || shift.tipsFor(it) > 0L }
                 .joinToString("/") { "${it.label} ${shift.earningsFor(it) + shift.tipsFor(it)}" }
-                .ifBlank { "Cash" }
+                .ifBlank { DomainText.t("Cash", "Efectivo") }
             val notes = listOfNotNull(
-                shift.tipsCents.takeIf { it > 0L }?.let { "tips $it" },
+                shift.tipsCents.takeIf { it > 0L }?.let { DomainText.t("tips $it", "propinas $it") },
                 shift.note.takeIf { it.isNotBlank() },
             ).joinToString("; ")
             row("night", shift.date, apps, shift.earningsCents.coerceAtLeast(0L), shift.milesTenths, notes)
         }
         pack.fillUps.forEach { fill ->
-            row("fillup", fill.date, fill.account.label, fill.costCents, 0, "Fuel")
+            row("fillup", fill.date, fill.account.label, fill.costCents, 0, DomainText.t("Fuel", "Gasolina"))
         }
         pack.carCosts.forEach { cost ->
             row("car_cost", cost.date, cost.label, cost.cents, 0, cost.kind.label)
         }
         row(
-            "note", "", "What this file is", 0L, 0,
-            "Figures as logged in Gig Budget. It is not a tax return; mileage rate, deductions and brackets stay with the driver or preparer.",
+            "note", "", DomainText.t("What this file is", "Qué es este archivo"), 0L, 0,
+            DomainText.t(
+                "Figures as logged in Gig Budget. It is not a tax return; mileage rate, deductions and brackets stay with the driver or preparer.",
+                "Cifras según lo registrado en Gig Budget. No es una declaración de impuestos; la tarifa por milla, las deducciones y los tramos quedan con el conductor o el preparador.",
+            ),
         )
         if (!pack.hasData) {
-            row("note", "", "Empty quarter", 0L, 0, "No shifts, fill-ups or car costs are logged for ${pack.quarter.label}.")
+            row(
+                "note", "", DomainText.t("Empty quarter", "Trimestre vacío"), 0L, 0,
+                DomainText.t(
+                    "No shifts, fill-ups or car costs are logged for ${pack.quarter.label}.",
+                    "No hay turnos, cargas de gasolina ni costos del auto registrados para ${pack.quarter.label}.",
+                ),
+            )
         }
     }
 
     /** The same quarter as short plain-text lines. */
     fun summary(pack: TaxPack): String = buildString {
-        appendLine("Gig Budget · quarterly tax pack")
+        appendLine(DomainText.t("Gig Budget · quarterly tax pack", "Gig Budget · paquete de impuestos trimestral"))
         appendLine("${pack.quarter.label} · ${pack.quarter.rangeLabel}")
         appendLine()
         if (!pack.hasData) {
-            appendLine("Nothing logged for ${pack.quarter.label}.")
-            appendLine("No shifts, fill-ups or car costs have been logged for this quarter.")
+            appendLine(
+                DomainText.t(
+                    "Nothing logged for ${pack.quarter.label}.",
+                    "No hay nada registrado para ${pack.quarter.label}.",
+                ),
+            )
+            appendLine(
+                DomainText.t(
+                    "No shifts, fill-ups or car costs have been logged for this quarter.",
+                    "No se registraron turnos, cargas de gasolina ni costos del auto en este trimestre.",
+                ),
+            )
             return@buildString
         }
-        appendLine("Nights            ${pack.nights}")
-        appendLine("Total earnings    ${Money.format(pack.grossCents)}")
+        appendLine(
+            DomainText.t(
+                "Nights            ${pack.nights}",
+                "Noches            ${pack.nights}",
+            ),
+        )
+        appendLine(
+            DomainText.t(
+                "Total earnings    ${Money.format(pack.grossCents)}",
+                "Ganancias totales ${Money.format(pack.grossCents)}",
+            ),
+        )
         pack.platformGross.forEach { (account, cents) ->
             if (cents > 0L) appendLine("  ${account.label.padEnd(14)}${Money.format(cents)}")
         }
-        appendLine("  of which tips   ${Money.format(pack.tipsCents)}")
-        appendLine("Business miles    ${pack.milesLabel}")
+        appendLine(
+            DomainText.t(
+                "  of which tips   ${Money.format(pack.tipsCents)}",
+                "  de propinas     ${Money.format(pack.tipsCents)}",
+            ),
+        )
+        appendLine(
+            DomainText.t(
+                "Business miles    ${pack.milesLabel}",
+                "Millas de negocio ${pack.milesLabel}",
+            ),
+        )
         if (pack.mileage.isNotEmpty()) {
-            appendLine("Miles by date")
+            appendLine(DomainText.t("Miles by date", "Millas por fecha"))
             pack.mileage.forEach { day ->
                 appendLine("  ${Dates.key(day.date)}    ${day.label}")
             }
-            appendLine("  Total           ${pack.milesLabel}")
+            appendLine(
+                DomainText.t(
+                    "  Total           ${pack.milesLabel}",
+                    "  Total           ${pack.milesLabel}",
+                ),
+            )
         }
-        appendLine("Fuel              ${Money.format(pack.gasCents)}")
-        appendLine("Car costs         ${Money.format(pack.carCostsCents)}")
+        appendLine(
+            DomainText.t(
+                "Fuel              ${Money.format(pack.gasCents)}",
+                "Gasolina          ${Money.format(pack.gasCents)}",
+            ),
+        )
+        appendLine(
+            DomainText.t(
+                "Car costs         ${Money.format(pack.carCostsCents)}",
+                "Costos del auto   ${Money.format(pack.carCostsCents)}",
+            ),
+        )
         pack.carCostsByKind.forEach { line ->
             appendLine("  ${line.label.padEnd(14)}${Money.format(line.cents)}")
         }
         if (pack.setAsidePercent > 0) {
             appendLine(
-                "Tax set aside      ${Money.format(pack.setAsideCents)} (${pack.setAsidePercent}% of total earnings)",
+                DomainText.t(
+                    "Tax set aside      ${Money.format(pack.setAsideCents)} (${pack.setAsidePercent}% of total earnings)",
+                    "Impuestos reservados ${Money.format(pack.setAsideCents)} (${pack.setAsidePercent}% de las ganancias totales)",
+                ),
             )
         } else {
-            appendLine("Tax set aside      off")
+            appendLine(DomainText.t("Tax set aside      off", "Impuestos reservados sin reserva"))
         }
         appendLine()
         appendLine(
-            "No mileage rate, deduction or tax bracket is worked out here. The figures are as logged.",
+            DomainText.t(
+                "No mileage rate, deduction or tax bracket is worked out here. The figures are as logged.",
+                "Aquí no se calcula tarifa por milla, deducción ni tramo fiscal. Las cifras son las registradas.",
+            ),
         )
     }
 
@@ -316,33 +430,40 @@ object Form1099K {
         }
     }
 
-    /** [uberCents] and [lyftCents] are the form amounts; null means the driver did not enter one. */
-    fun check(state: AppState, year: Int, uberCents: Long?, lyftCents: Long?): Tax1099Check =
-        Tax1099Check(
+    /**
+     * [forms] holds each gig app's form amount; a missing or null entry means the driver did not
+     * enter one. Every gig app in the budget gets a line, including the built-ins and added apps,
+     * because each platform issues its own 1099-K.
+     */
+    fun check(state: AppState, year: Int, forms: Map<Account, Long?>): Tax1099Check {
+        val platforms = (state.gigAccounts() + forms.keys).filter { it.gig }.distinct()
+        return Tax1099Check(
             year = year,
-            lines = listOf(
+            lines = platforms.map { platform ->
                 Tax1099Line(
-                    platform = Account.UBER,
-                    reportedCents = uberCents?.takeIf { it >= 0L },
-                    loggedCents = loggedGross(state, Account.UBER, year),
-                ),
-                Tax1099Line(
-                    platform = Account.LYFT,
-                    reportedCents = lyftCents?.takeIf { it >= 0L },
-                    loggedCents = loggedGross(state, Account.LYFT, year),
-                ),
-            ),
+                    platform = platform,
+                    reportedCents = forms[platform]?.takeIf { it >= 0L },
+                    loggedCents = loggedGross(state, platform, year),
+                )
+            },
         )
+    }
 
     fun verdictText(line: Tax1099Line): String {
         val difference = line.differenceCents
         return when (line.verdict) {
-            Tax1099Line.Verdict.NOT_ENTERED -> "No form amount entered"
-            Tax1099Line.Verdict.MATCH -> "Matches the logged nights"
-            Tax1099Line.Verdict.LOGGED_LOWER ->
-                "Logged nights are ${Money.format(abs(difference ?: 0L))} lower than this form"
-            Tax1099Line.Verdict.LOGGED_HIGHER ->
-                "Logged nights are ${Money.format(abs(difference ?: 0L))} higher than this form"
+            Tax1099Line.Verdict.NOT_ENTERED ->
+                DomainText.t("No form amount entered", "No se ingresó el monto del formulario")
+            Tax1099Line.Verdict.MATCH ->
+                DomainText.t("Matches the logged nights", "Coincide con las noches registradas")
+            Tax1099Line.Verdict.LOGGED_LOWER -> DomainText.t(
+                "Logged nights are ${Money.format(abs(difference ?: 0L))} lower than this form",
+                "Las noches registradas son ${Money.format(abs(difference ?: 0L))} menores que este formulario",
+            )
+            Tax1099Line.Verdict.LOGGED_HIGHER -> DomainText.t(
+                "Logged nights are ${Money.format(abs(difference ?: 0L))} higher than this form",
+                "Las noches registradas son ${Money.format(abs(difference ?: 0L))} mayores que este formulario",
+            )
         }
     }
 }

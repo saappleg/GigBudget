@@ -62,6 +62,7 @@ import com.steven.nightlybudget.domain.TonightNumber
 import kotlinx.coroutines.delay
 import java.time.LocalDate
 import java.time.LocalTime
+import java.util.Locale
 import java.util.UUID
 import androidx.compose.ui.res.stringResource
 import com.steven.nightlybudget.R
@@ -127,15 +128,28 @@ fun MountedScreen(
     val liveFloor = remember(state, night, now / 60_000) {
         LiveOfferFloor.read(state, night.remainingCents, now)
     }
-    val liveFloorNote = remember(state, night, liveFloor) {
+    val liveFloorStartNote = stringResource(R.string.ui_mountedscreen_live_floor_start)
+    val liveFloorCoveredNote = stringResource(R.string.ui_mountedscreen_live_floor_covered)
+    val liveFloorNoTimeNote = stringResource(R.string.ui_mountedscreen_live_floor_no_time)
+    val liveFloorNote = remember(
+        state,
+        night,
+        liveFloor,
+        liveFloorStartNote,
+        liveFloorCoveredNote,
+        liveFloorNoTimeNote,
+    ) {
         when {
             liveFloor != null -> null
-            state.activeShiftStartedAt == null ->
-                "Start the shift clock to see tonight's live floor."
-            night.remainingCents <= 0L -> "Tonight's target is covered."
-            else -> "No working time is left in this shift."
+            state.activeShiftStartedAt == null -> liveFloorStartNote
+            night.remainingCents <= 0L -> liveFloorCoveredNote
+            else -> liveFloorNoTimeNote
         }
     }
+    val budgetNightLoggedOneTemplate =
+        stringResource(R.string.ui_mountedscreen_budget_night_logged_one)
+    val budgetNightsLoggedManyTemplate =
+        stringResource(R.string.ui_mountedscreen_budget_nights_logged_many)
 
     Surface(
         modifier = modifier
@@ -236,8 +250,15 @@ fun MountedScreen(
             onSubmit = { shifts ->
                 actions.logShifts(shifts)
                 closingOut = false
-                onMessage("${shifts.size} budget night${if (shifts.size == 1) "" else "s"} logged · " +
-                    Money.format(shifts.sumOf { it.earningsCents }))
+                onMessage(
+                    String.format(
+                        Locale.getDefault(),
+                        if (shifts.size == 1) budgetNightLoggedOneTemplate
+                        else budgetNightsLoggedManyTemplate,
+                        shifts.size,
+                        Money.format(shifts.sumOf { it.earningsCents }),
+                    ),
+                )
             },
             onOpenFull = { draft ->
                 closingOut = false
@@ -261,16 +282,27 @@ private fun FigureBlock(
 ) {
     var choosingShift by remember { mutableStateOf(false) }
     val taps = rememberTaps()
+    val timerStartedEndsTemplate =
+        stringResource(R.string.ui_mountedscreen_timer_started_ends)
+    val timerStartedTemplate = stringResource(R.string.ui_mountedscreen_timer_started)
+    val breakStartedLabel = stringResource(R.string.ui_mountedscreen_break_started)
+    val backOnRoadLabel = stringResource(R.string.ui_mountedscreen_back_on_road)
     Column(modifier = modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = "Budget night · ${Dates.short(night.date)}",
+                    text = stringResource(
+                        R.string.ui_mountedscreen_budget_night,
+                        Dates.short(night.date),
+                    ),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    text = "Ends ${budgetNightEndLabel(state.settings, night.date)}",
+                    text = stringResource(
+                        R.string.ui_mountedscreen_ends,
+                        budgetNightEndLabel(state.settings, night.date),
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -286,11 +318,25 @@ private fun FigureBlock(
         )
         Text(
             text = when {
-                night.targetCents <= 0L -> "nothing due tonight"
-                night.remainingCents <= 0L -> "covered · ${Money.format(night.targetCents)} target"
-                !night.running -> "${Money.format(night.perHourCents)}/hr for the shift"
-                night.leftMinutes <= 0 -> "past the planned ${night.hoursLabel} shift"
-                else -> "${Money.format(night.perHourCents)}/hr for the ${night.leftLabel}"
+                night.targetCents <= 0L ->
+                    stringResource(R.string.ui_mountedscreen_nothing_due)
+                night.remainingCents <= 0L -> stringResource(
+                    R.string.ui_mountedscreen_covered_target,
+                    Money.format(night.targetCents),
+                )
+                !night.running -> stringResource(
+                    R.string.ui_mountedscreen_per_hour_shift,
+                    Money.format(night.perHourCents),
+                )
+                night.leftMinutes <= 0 -> stringResource(
+                    R.string.ui_mountedscreen_past_planned,
+                    night.hoursLabel,
+                )
+                else -> stringResource(
+                    R.string.ui_mountedscreen_per_hour_left,
+                    Money.format(night.perHourCents),
+                    night.leftLabel,
+                )
             },
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -298,14 +344,25 @@ private fun FigureBlock(
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
             Column {
-                Text("Logged", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    stringResource(R.string.ui_mountedscreen_logged),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 Text(Money.format(night.earnedCents), style = MaterialTheme.typography.headlineSmall)
             }
             Column {
-                Text("On the clock", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
-                    text = if (state.activeShiftStartedAt == null) "not running"
-                    else ShiftClock.short(ShiftClock.workingMinutes(state, now)),
+                    stringResource(R.string.ui_mountedscreen_on_clock),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = if (state.activeShiftStartedAt == null) {
+                        stringResource(R.string.ui_mountedscreen_not_running)
+                    } else {
+                        ShiftClock.short(ShiftClock.workingMinutes(state, now))
+                    },
                     style = MaterialTheme.typography.headlineSmall,
                 )
             }
@@ -330,15 +387,23 @@ private fun FigureBlock(
                         if (state.activeBreakStartedAt == null) {
                             taps.off()
                             actions.startBreak()
-                            onMessage("Break started · clock paused")
+                            onMessage(breakStartedLabel)
                         } else {
                             taps.on()
                             actions.endBreak()
-                            onMessage("Back on the road")
+                            onMessage(backOnRoadLabel)
                         }
                     },
                     modifier = Modifier.weight(1f),
-                ) { Text(if (state.activeBreakStartedAt == null) "Break" else "Resume") }
+                ) {
+                    Text(
+                        if (state.activeBreakStartedAt == null) {
+                            stringResource(R.string.ui_mountedscreen_break)
+                        } else {
+                            stringResource(R.string.ui_mountedscreen_resume)
+                        },
+                    )
+                }
                 OutlinedButton(
                     onClick = onEndShift,
                     modifier = Modifier.weight(1f),
@@ -358,8 +423,19 @@ private fun FigureBlock(
                 taps.on()
                 actions.startShift(minutes)
                 onMessage(
-                    if (minutes == null) "Shift timer started · ends ${settingsDateTime(scheduledEndAtMillis)}"
-                    else "Shift timer started · ${Coach.shiftHoursLabel(minutes)}",
+                    if (minutes == null) {
+                        String.format(
+                            Locale.getDefault(),
+                            timerStartedEndsTemplate,
+                            settingsDateTime(scheduledEndAtMillis),
+                        )
+                    } else {
+                        String.format(
+                            Locale.getDefault(),
+                            timerStartedTemplate,
+                            Coach.shiftHoursLabel(minutes),
+                        )
+                    },
                 )
                 choosingShift = false
             },
@@ -422,6 +498,10 @@ private fun OfferBlock(
         null
     }
     val clears = preview?.let { policy.accepts(it) }
+    val acceptedLabel = stringResource(R.string.ui_dialogs_accepted)
+    val declinedLabel = stringResource(R.string.ui_dialogs_declined)
+    val offerLoggedTemplate = stringResource(R.string.ui_mountedscreen_offer_logged)
+    val pickupSuffixTemplate = stringResource(R.string.ui_mountedscreen_offer_pickup_suffix)
 
     fun log(accepted: Boolean) {
         val payoutCents = cents ?: return
@@ -439,11 +519,20 @@ private fun OfferBlock(
                 accepted = accepted,
             ),
         )
-        onMessage(
-            "${if (accepted) "Accepted" else "Declined"} · ${Money.format(payoutCents)} · " +
-                "${Coach.tenthsToMiles(tenths)} mi · $span min" +
-                (if (pickup > 0) " · $pickup min pickup" else ""),
+        val logged = String.format(
+            Locale.getDefault(),
+            offerLoggedTemplate,
+            if (accepted) acceptedLabel else declinedLabel,
+            Money.format(payoutCents),
+            Coach.tenthsToMiles(tenths),
+            span,
         )
+        val pickupSuffix = if (pickup > 0) {
+            " " + String.format(Locale.getDefault(), pickupSuffixTemplate, pickup)
+        } else {
+            ""
+        }
+        onMessage(logged + pickupSuffix)
         payout = ""
         milesText = ""
         minutesText = ""
@@ -451,11 +540,11 @@ private fun OfferBlock(
     }
 
     ExpandablePanel(
-        title = "Log an offer",
+        title = stringResource(R.string.ui_coachscreen_log_an_offer),
         // While the clock runs the header carries the live floor, so the figure is readable with
         // the panel shut; otherwise it keeps describing what is behind the header.
         summary = liveFloor?.label
-            ?: "Payout, miles and minutes · checked against your floor as you type",
+            ?: stringResource(R.string.ui_mountedscreen_offer_summary),
         modifier = modifier,
     ) {
         if (liveFloor != null) {
@@ -529,11 +618,13 @@ private fun OfferBlock(
         val offerTimeInvalid = minutesInvalid || pickupInvalid || pickupTooLong
         Text(
             when {
-                minutesInvalid -> "Offer minutes must be between 1 and 600."
-                pickupInvalid -> "Pickup must be between 0 and 600 minutes."
-                pickupTooLong -> "Pickup cannot be longer than the whole offer."
-                else -> "Pickup is the minutes-away figure on the card. The coach caps it at " +
-                    "${policy.maxPickupMinutes} min."
+                minutesInvalid -> stringResource(R.string.ui_mountedscreen_minutes_invalid)
+                pickupInvalid -> stringResource(R.string.ui_mountedscreen_pickup_invalid)
+                pickupTooLong -> stringResource(R.string.ui_mountedscreen_pickup_too_long)
+                else -> stringResource(
+                    R.string.ui_mountedscreen_pickup_hint,
+                    policy.maxPickupMinutes,
+                )
             },
             style = MaterialTheme.typography.bodySmall,
             color = if (offerTimeInvalid) MaterialTheme.colorScheme.error
@@ -542,9 +633,13 @@ private fun OfferBlock(
         if (preview != null && clears != null) {
             Spacer(Modifier.height(6.dp))
             Text(
-                Money.format(preview.perMileCents) + "/mi · " +
-                    Money.format(preview.perHourCents) + "/hr · " +
-                    (if (clears) "clears the floor" else "under the floor"),
+                stringResource(
+                    R.string.ui_mountedscreen_floor_preview,
+                    Money.format(preview.perMileCents),
+                    Money.format(preview.perHourCents),
+                    if (clears) stringResource(R.string.ui_mountedscreen_clears_floor)
+                    else stringResource(R.string.ui_mountedscreen_under_floor),
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = if (clears) MaterialTheme.colorScheme.primary
                 else MaterialTheme.colorScheme.error,
@@ -566,7 +661,7 @@ private fun OfferBlock(
         if (platforms.isEmpty()) {
             Spacer(Modifier.height(6.dp))
             Text(
-                "No gig app is switched on. Turn one on in Settings → Gig apps.",
+                stringResource(R.string.ui_mountedscreen_no_gig_app),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
             )
@@ -617,9 +712,12 @@ private fun LiveFloorBar(
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = "Saved limits: ${Money.format(policy.minPerMileCents)}/mi · " +
-                        "${Money.format(policy.minPerHourCents)}/hr · " +
-                        "pickup ${policy.maxPickupMinutes} min",
+                    text = stringResource(
+                        R.string.ui_mountedscreen_saved_limits,
+                        Money.format(policy.minPerMileCents),
+                        Money.format(policy.minPerHourCents),
+                        policy.maxPickupMinutes,
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -644,15 +742,18 @@ private fun CostsBlock(
 ) {
     var loggingFillUp by remember { mutableStateOf(false) }
     var loggingSpend by remember { mutableStateOf(false) }
+    val fillUpSavedTemplate = stringResource(R.string.ui_mountedscreen_fillup_saved)
+    val fillUpNotSavedLabel = stringResource(R.string.ui_mountedscreen_fillup_not_saved)
+    val costLineTemplate = stringResource(R.string.ui_mountedscreen_cost_line)
+    val costNotSavedLabel = stringResource(R.string.ui_mountedscreen_cost_not_saved)
 
     ExpandablePanel(
-        title = "Fill-up / cost",
-        summary = "Gas at the pump, or a toll or parking charge",
+        title = stringResource(R.string.ui_mountedscreen_fillup_cost_title),
+        summary = stringResource(R.string.ui_mountedscreen_fillup_cost_summary),
         modifier = modifier,
     ) {
         Text(
-            "A fill-up leaves the account you pick and counts as that night's gas. " +
-                "Other costs — a toll, parking, a wash — go on the same budget night.",
+            stringResource(R.string.ui_mountedscreen_fillup_cost_detail),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -681,9 +782,14 @@ private fun CostsBlock(
                 val move = actions.logFillUp(fillUp)
                 onMessage(
                     if (move != null) {
-                        "Fill-up saved · ${Money.format(fillUp.costCents)} from ${fillUp.account.label}"
+                        String.format(
+                            Locale.getDefault(),
+                            fillUpSavedTemplate,
+                            Money.format(fillUp.costCents),
+                            fillUp.account.label,
+                        )
                     } else {
-                        "Fill-up was not saved"
+                        fillUpNotSavedLabel
                     },
                 )
             },
@@ -697,8 +803,17 @@ private fun CostsBlock(
             onSubmit = { what, cents, account ->
                 val move = actions.logSpend(what, cents, account)
                 onMessage(
-                    if (move != null) "${Money.format(cents)} · $what · ${account.label}"
-                    else "Cost was not saved",
+                    if (move != null) {
+                        String.format(
+                            Locale.getDefault(),
+                            costLineTemplate,
+                            Money.format(cents),
+                            what,
+                            account.label,
+                        )
+                    } else {
+                        costNotSavedLabel
+                    },
                 )
             },
         )
@@ -721,13 +836,16 @@ private fun DeliveryBlockCard(
     val blocks = remember(state.blocks, platforms) {
         state.blocks.filter { it.platform in platforms }.take(4)
     }
+    val blockLoggedTemplate = stringResource(R.string.ui_mountedscreen_block_logged)
+    val blockUpdatedLabel = stringResource(R.string.ui_mountedscreen_block_updated)
+    val blockRemovedLabel = stringResource(R.string.ui_mountedscreen_block_removed)
 
     ExpandablePanel(
-        title = "Delivery blocks",
+        title = stringResource(R.string.ui_mountedscreen_delivery_blocks),
         summary = if (blocks.isEmpty()) {
-            "None logged · quoted time against the time it actually took"
+            stringResource(R.string.ui_mountedscreen_blocks_none)
         } else {
-            "${blocks.size} logged · the rate you actually earned, not the one promised"
+            stringResource(R.string.ui_mountedscreen_blocks_count, blocks.size)
         },
         modifier = modifier,
     ) {
@@ -747,47 +865,59 @@ private fun DeliveryBlockCard(
                         "${block.platform.label} · ${Dates.short(block.day ?: today)}",
                         style = MaterialTheme.typography.bodyMedium,
                     )
+                    val offerPrefix = if (block.originalOfferCents > 0L) {
+                        stringResource(
+                            R.string.ui_mountedscreen_block_offer,
+                            Money.format(block.originalOfferCents),
+                        ) + " "
+                    } else {
+                        ""
+                    }
                     Text(
-                        buildString {
-                            if (block.originalOfferCents > 0L) {
-                                append("Offer ${Money.format(block.originalOfferCents)} → ")
-                            }
-                            append("${Money.format(block.payoutCents)} · ")
-                            append("${block.estimatedMinutes} min quoted")
-                        },
+                        offerPrefix + stringResource(
+                            R.string.ui_mountedscreen_block_quoted,
+                            Money.format(block.payoutCents),
+                            block.estimatedMinutes,
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     if (block.completed) {
                         val gap = block.gapPerHourCents
+                        val gapText = when {
+                            gap == 0L -> stringResource(R.string.ui_mountedscreen_block_matches_quote)
+                            gap < 0L -> stringResource(
+                                R.string.ui_mountedscreen_block_below_quote,
+                                Money.format(-gap),
+                            )
+                            else -> stringResource(
+                                R.string.ui_mountedscreen_block_above_quote,
+                                Money.format(gap),
+                            )
+                        }
                         Text(
-                            buildString {
-                                append("Actual ${block.actualMinutes} min · ")
-                                append("${Money.format(block.actualPerHourCents)}/hr")
-                                when {
-                                    gap == 0L -> append(" · matches the quote")
-                                    gap < 0L -> append(
-                                        " · ${Money.format(-gap)}/hr below the quote",
-                                    )
-                                    else -> append(
-                                        " · ${Money.format(gap)}/hr above the quote",
-                                    )
-                                }
-                            },
+                            stringResource(
+                                R.string.ui_mountedscreen_block_actual,
+                                block.actualMinutes,
+                                Money.format(block.actualPerHourCents),
+                            ) + " " + gapText,
                             style = MaterialTheme.typography.bodySmall,
                             color = if (gap < 0L) MaterialTheme.colorScheme.error
                             else MaterialTheme.colorScheme.primary,
                         )
                     } else {
                         Text(
-                            "Add the actual time to see the real rate.",
+                            stringResource(R.string.ui_mountedscreen_block_add_actual),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.tertiary,
                         )
                     }
                 }
                 TextButton(onClick = { editing = block }) {
-                    Text(if (block.completed) "Edit" else "Add time")
+                    Text(
+                        if (block.completed) stringResource(R.string.ui_balancesscreen_edit)
+                        else stringResource(R.string.ui_mountedscreen_add_time),
+                    )
                 }
             }
         }
@@ -811,10 +941,16 @@ private fun DeliveryBlockCard(
             onSubmit = { block ->
                 if (current == null) {
                     actions.logBlock(block)
-                    onMessage("Block logged · ${Money.format(block.payoutCents)}")
+                    onMessage(
+                        String.format(
+                            Locale.getDefault(),
+                            blockLoggedTemplate,
+                            Money.format(block.payoutCents),
+                        ),
+                    )
                 } else {
                     actions.updateBlock(block)
-                    onMessage("Block updated")
+                    onMessage(blockUpdatedLabel)
                 }
                 adding = false
                 editing = null
@@ -822,7 +958,7 @@ private fun DeliveryBlockCard(
             onDelete = current?.let { block ->
                 {
                     actions.deleteBlock(block.id)
-                    onMessage("Block removed")
+                    onMessage(blockRemovedLabel)
                     adding = false
                     editing = null
                 }
@@ -859,10 +995,13 @@ private fun FareBlock(
     // The same one-field syntax as the notification: 6.50 is a fare, 6.50+2 is a fare and a tip,
     // +2 is a tip on its own. Two entries for one ride was the pad's only remaining friction.
     val entry = QuickLog.entry(amount)
+    val fareTipLoggedTemplate = stringResource(R.string.ui_mountedscreen_fare_tip_logged)
+    val fareLoggedTemplate = stringResource(R.string.ui_mountedscreen_fare_logged)
+    val tipLoggedTemplate = stringResource(R.string.ui_mountedscreen_tip_logged)
 
     ExpandablePanel(
-        title = "Add a fare",
-        summary = "Fare, fare + tip, or just a tip · goes straight into tonight",
+        title = stringResource(R.string.ui_mountedscreen_add_fare),
+        summary = stringResource(R.string.ui_mountedscreen_add_fare_summary),
         initiallyExpanded = true,
         modifier = modifier,
     ) {
@@ -891,8 +1030,7 @@ private fun FareBlock(
         if (platforms.isEmpty()) {
             Spacer(Modifier.height(4.dp))
             Text(
-                "No gig app is switched on, so there is no balance to add this to. " +
-                    "Turn one on in Settings → Gig apps.",
+                stringResource(R.string.ui_mountedscreen_no_gig_app_fare),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
             )
@@ -902,13 +1040,13 @@ private fun FareBlock(
         // row of its own on a screen that is read through a windscreen.
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             WhenButton(
-                label = "Date",
+                label = stringResource(R.string.ui_mountedscreen_date),
                 value = Dates.short(fareDate),
                 onClick = { pickingDate = true },
                 modifier = Modifier.weight(1f),
             )
             WhenButton(
-                label = "Time",
+                label = stringResource(R.string.ui_mountedscreen_time),
                 value = Dates.clockLabel(fareTime),
                 onClick = { pickingTime = true },
                 modifier = Modifier.weight(1f),
@@ -916,7 +1054,10 @@ private fun FareBlock(
         }
         if (fareDate != today) {
             Text(
-                "This lands on ${Dates.short(fareDate)}, not tonight.",
+                stringResource(
+                    R.string.ui_mountedscreen_lands_on_not_tonight,
+                    Dates.short(fareDate),
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.tertiary,
             )
@@ -931,12 +1072,28 @@ private fun FareBlock(
                 actions.quickLog(platform, value.fareCents, value.tipCents, fareDate, atMinute)
                 onMessage(
                     when {
-                        value.fareCents > 0L && value.tipCents > 0L ->
-                            "${Money.format(value.fareCents)} + ${Money.format(value.tipCents)} tip " +
-                                "${platform.label} · $whenLabel"
-                        value.fareCents > 0L ->
-                            "${Money.format(value.fareCents)} ${platform.label} fare · $whenLabel"
-                        else -> "${Money.format(value.tipCents)} tip added to ${platform.label} · $whenLabel"
+                        value.fareCents > 0L && value.tipCents > 0L -> String.format(
+                            Locale.getDefault(),
+                            fareTipLoggedTemplate,
+                            Money.format(value.fareCents),
+                            Money.format(value.tipCents),
+                            platform.label,
+                            whenLabel,
+                        )
+                        value.fareCents > 0L -> String.format(
+                            Locale.getDefault(),
+                            fareLoggedTemplate,
+                            Money.format(value.fareCents),
+                            platform.label,
+                            whenLabel,
+                        )
+                        else -> String.format(
+                            Locale.getDefault(),
+                            tipLoggedTemplate,
+                            Money.format(value.tipCents),
+                            platform.label,
+                            whenLabel,
+                        )
                     },
                 )
                 amount = ""
@@ -945,11 +1102,21 @@ private fun FareBlock(
         ) {
             Text(
                 when {
-                    entry == null -> "Add"
-                    entry.fareCents > 0L && entry.tipCents > 0L ->
-                        "Add ${Money.format(entry.fareCents)} + ${Money.format(entry.tipCents)} tip"
-                    entry.fareCents > 0L -> "Add ${Money.format(entry.fareCents)} to ${platform.label}"
-                    else -> "Add ${Money.format(entry.tipCents)} tip"
+                    entry == null -> stringResource(R.string.ui_ideacards_add)
+                    entry.fareCents > 0L && entry.tipCents > 0L -> stringResource(
+                        R.string.ui_mountedscreen_add_fare_tip,
+                        Money.format(entry.fareCents),
+                        Money.format(entry.tipCents),
+                    )
+                    entry.fareCents > 0L -> stringResource(
+                        R.string.ui_mountedscreen_add_to_platform,
+                        Money.format(entry.fareCents),
+                        platform.label,
+                    )
+                    else -> stringResource(
+                        R.string.ui_mountedscreen_add_tip_amount,
+                        Money.format(entry.tipCents),
+                    )
                 },
             )
         }

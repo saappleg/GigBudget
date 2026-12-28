@@ -15,10 +15,12 @@
          default. With it, Compose's BackHandler (the mounted pad) gets the predictive-back preview
          instead of a hard pop. -->
     <application
+        android:name=".BudgetApplication"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"
+        android:localeConfig="@xml/locales_config"
         android:supportsRtl="true"
         android:enableOnBackInvokedCallback="true"
         android:theme="@style/Theme.NightlyBudget">
@@ -88,6 +90,14 @@
         <!-- The end-of-shift reminder when no shift is logged for that budget date. -->
         <receiver
             android:name=".reminders.LogNudgeReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".reminders.PayoutReminderReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".reminders.TaxReminderReceiver"
             android:exported="false" />
 
         <receiver

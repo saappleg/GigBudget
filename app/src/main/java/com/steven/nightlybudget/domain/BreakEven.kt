@@ -54,21 +54,40 @@ data class BreakEvenReading(
     /** The sentence the card leads with. */
     val headline: String
         get() = when {
-            !hasCost -> "Add the car's yearly upkeep in Settings → The car to price a mile."
-            !hasReading -> "Set an offer floor and this reads it against what a mile costs."
-            floorClearsMile && floorClearsHour ->
+            !hasCost -> DomainText.t(
+                "Add the car's yearly upkeep in Settings → The car to price a mile.",
+                "Agrega el mantenimiento anual del auto en Ajustes → El auto para calcular el costo de una milla.",
+            )
+            !hasReading -> DomainText.t(
+                "Set an offer floor and this reads it against what a mile costs.",
+                "Define un umbral de ofertas y esto lo compara con lo que cuesta una milla.",
+            )
+            floorClearsMile && floorClearsHour -> DomainText.t(
                 "The floor covers the car with room left: a mile must earn at least " +
-                    "${Money.format(requiredPerMileCents)} to pay for itself."
-            !floorClearsMile && hasHourCost && !floorClearsHour ->
+                    "${Money.format(requiredPerMileCents)} to pay for itself.",
+                "El umbral cubre el auto con margen: una milla debe ganar al menos " +
+                    "${Money.format(requiredPerMileCents)} para pagar su propio costo.",
+            )
+            !floorClearsMile && hasHourCost && !floorClearsHour -> DomainText.t(
                 "The floor is below what the car costs, in miles and in hours: it needs to be at " +
                     "least ${Money.format(requiredPerMileCents)} a mile or " +
-                    "${Money.format(requiredPerHourCents)} an hour to break even."
-            !floorClearsMile ->
+                    "${Money.format(requiredPerHourCents)} an hour to break even.",
+                "El umbral está por debajo de lo que cuesta el auto, en millas y en horas: debe ser " +
+                    "de al menos ${Money.format(requiredPerMileCents)} por milla o " +
+                    "${Money.format(requiredPerHourCents)} por hora para cubrir costos.",
+            )
+            !floorClearsMile -> DomainText.t(
                 "The floor is under the cost of the miles: a mile must earn at least " +
-                    "${Money.format(requiredPerMileCents)} before it pays for itself."
-            else ->
+                    "${Money.format(requiredPerMileCents)} before it pays for itself.",
+                "El umbral está por debajo del costo de las millas: una milla debe ganar al menos " +
+                    "${Money.format(requiredPerMileCents)} antes de pagar su propio costo.",
+            )
+            else -> DomainText.t(
                 "The miles are covered, but an hour at the floor does not cover the miles it runs: " +
-                    "it needs ${Money.format(requiredPerHourCents)}."
+                    "it needs ${Money.format(requiredPerHourCents)}.",
+                "Las millas están cubiertas, pero una hora con el umbral no cubre las millas que " +
+                    "recorre: necesita ${Money.format(requiredPerHourCents)}.",
+            )
         }
 
     /** [cents] with the tax share added back on, so the leftover covers the cost exactly. */

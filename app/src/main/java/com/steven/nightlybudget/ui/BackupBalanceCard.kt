@@ -38,6 +38,7 @@ import com.steven.nightlybudget.domain.BackupBalancePrograms
 import com.steven.nightlybudget.domain.Money
 import androidx.compose.ui.res.stringResource
 import com.steven.nightlybudget.R
+import java.util.Locale
 
 @Composable
 fun BackupBalanceCard(
@@ -52,13 +53,28 @@ fun BackupBalanceCard(
     }
     val owed = programs.sumOf { state.backupBalanceOwed(it) }
     val available = programs.sumOf { state.backupBalanceAvailable(it) }
+    // Read the message templates in composition so the click handlers below can format them
+    // without reading resources from LocalContext inside a composable.
+    val advanceDebtRecorded = stringResource(R.string.ui_backupbalancecard_advance_debt_recorded)
+    val advanceRecordedTemplate = stringResource(R.string.ui_backupbalancecard_advance_recorded)
+    val advanceInvalid = stringResource(R.string.ui_backupbalancecard_advance_invalid)
+    val repaymentWithheldTemplate = stringResource(R.string.ui_backupbalancecard_repayment_withheld)
+    val repaymentUnchangedTemplate = stringResource(
+        R.string.ui_backupbalancecard_repayment_recorded_unchanged,
+    )
+    val repaymentRecordedTemplate = stringResource(R.string.ui_backupbalancecard_repayment_recorded)
+    val repaymentInvalid = stringResource(R.string.ui_backupbalancecard_repayment_invalid)
 
     ExpandablePanel(
-        title = "Backup funds",
+        title = stringResource(R.string.ui_backupbalancecard_title),
         summary = if (owed == 0L && available == 0L) {
-            "Limits, advances and repayments · manual tracker"
+            stringResource(R.string.ui_backupbalancecard_manual_summary)
         } else {
-            "Available ${Money.format(available)} · owed ${Money.format(owed)}"
+            stringResource(
+                R.string.ui_backupbalancecard_available_owed_summary,
+                Money.format(available),
+                Money.format(owed),
+            )
         },
     ) {
         Column(
@@ -66,9 +82,7 @@ fun BackupBalanceCard(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
-                "Set the limit currently shown in each app; availability can change. Record a " +
-                    "draw and its repayment here. Borrowed money is tracked as debt, not earnings " +
-                    "or bill set-aside.",
+                stringResource(R.string.ui_backupbalancecard_intro_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -83,8 +97,7 @@ fun BackupBalanceCard(
                 )
             }
             Text(
-                "This is a manual tracker. Gig Budget does not request a loan or read repayment " +
-                    "activity from these apps.",
+                stringResource(R.string.ui_backupbalancecard_manual_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -100,12 +113,16 @@ fun BackupBalanceCard(
                 val recorded = actions.recordBackupAdvance(platform, depositedTo, cents)
                 if (recorded) {
                     onMessage(
-                        if (depositedTo == null) "Advance debt recorded. Money balances were unchanged."
-                        else "${platform.label} advance recorded as borrowed money.",
+                        if (depositedTo == null) advanceDebtRecorded
+                        else String.format(
+                            Locale.getDefault(),
+                            advanceRecordedTemplate,
+                            platform.label,
+                        ),
                     )
                     advancePlatform = null
                 } else {
-                    onMessage("Enter an amount no greater than the backup funds available.")
+                    onMessage(advanceInvalid)
                 }
             },
         )
@@ -125,15 +142,26 @@ fun BackupBalanceCard(
                 if (recorded) {
                     onMessage(
                         when {
-                            withheld -> "${platform.label} repayment withheld from the payout."
-                            paidFrom == null ->
-                                "${platform.label} repayment recorded; Money balances were unchanged."
-                            else -> "${platform.label} repayment recorded."
+                            withheld -> String.format(
+                                Locale.getDefault(),
+                                repaymentWithheldTemplate,
+                                platform.label,
+                            )
+                            paidFrom == null -> String.format(
+                                Locale.getDefault(),
+                                repaymentUnchangedTemplate,
+                                platform.label,
+                            )
+                            else -> String.format(
+                                Locale.getDefault(),
+                                repaymentRecordedTemplate,
+                                platform.label,
+                            )
                         },
                     )
                     repaymentPlatform = null
                 } else {
-                    onMessage("Check the amount owed and how the repayment appears in Money.")
+                    onMessage(repaymentInvalid)
                 }
             },
         )
@@ -156,7 +184,11 @@ private fun BackupProgramRow(
             Column(Modifier.weight(1f)) {
                 Text(backupProgramName(platform), style = MaterialTheme.typography.titleSmall)
                 Text(
-                    "Available ${Money.format(available)} · Owed ${Money.format(owed)}",
+                    stringResource(
+                        R.string.ui_backupbalancecard_available_owed,
+                        Money.format(available),
+                        Money.format(owed),
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -188,12 +220,20 @@ private fun BackupLimitSelector(
     var customLimitOpen by rememberSaveable(platform) { mutableStateOf(false) }
     Box {
         OutlinedButton(onClick = { expanded = true }) {
-            Text(if (selectedCents == 0L) "Set limit" else Money.format(selectedCents))
+            Text(
+                if (selectedCents == 0L) stringResource(R.string.ui_backupbalancecard_set_limit)
+                else Money.format(selectedCents),
+            )
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             BackupBalancePrograms.commonLimits(platform).forEach { cents ->
                 DropdownMenuItem(
-                    text = { Text(if (cents == 0L) "Unavailable" else Money.format(cents)) },
+                    text = {
+                        Text(
+                            if (cents == 0L) stringResource(R.string.ui_backupbalancecard_unavailable)
+                            else Money.format(cents),
+                        )
+                    },
                     onClick = {
                         expanded = false
                         onSelect(cents)
@@ -221,8 +261,12 @@ private fun BackupLimitSelector(
             title = { Text(stringResource(R.string.ui_backupbalancecard_set_lyft_balance_protection_limit)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Enter the amount Lyft currently shows, from $50 to $200.")
-                    DraftMoneyField("Available limit", amountText, { amountText = it })
+                    Text(stringResource(R.string.ui_backupbalancecard_custom_limit_note))
+                    DraftMoneyField(
+                        stringResource(R.string.ui_backupbalancecard_available_limit),
+                        amountText,
+                        { amountText = it },
+                    )
                 }
             },
             confirmButton = {
@@ -255,7 +299,9 @@ fun BackupAdvanceDialog(
     val depositedTo = choices.firstOrNull { it.id == depositedToId } ?: platform
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Record ${platform.label} advance") },
+        title = {
+            Text(stringResource(R.string.ui_backupbalancecard_record_advance_title, platform.label))
+        },
         text = {
             Column(
                 modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
@@ -264,8 +310,8 @@ fun BackupAdvanceDialog(
                 Text(stringResource(R.string.ui_backupbalancecard_does_the_money_balance_already))
                 Column(Modifier.selectableGroup()) {
                     listOf(
-                        true to "Yes, record debt only",
-                        false to "No, add the cash and record the debt",
+                        true to stringResource(R.string.ui_backupbalancecard_yes_debt_only),
+                        false to stringResource(R.string.ui_backupbalancecard_no_add_cash),
                     ).forEach { (choice, label) ->
                         Row(
                             Modifier.fillMaxWidth().selectable(
@@ -281,12 +327,19 @@ fun BackupAdvanceDialog(
                     }
                 }
                 if (alreadyReflected == false) {
-                    AccountChoice("Deposit to", depositedTo, choices) { depositedToId = it.id }
+                    AccountChoice(
+                        stringResource(R.string.ui_backupbalancecard_deposit_to),
+                        depositedTo,
+                        choices,
+                    ) { depositedToId = it.id }
                 } else if (alreadyReflected == true) {
                     Text(stringResource(R.string.ui_backupbalancecard_choose_this_if_plaid_or))
                 }
                 DraftMoneyField(
-                    "Advance amount · up to ${Money.format(state.backupBalanceAvailable(platform))}",
+                    stringResource(
+                        R.string.ui_backupbalancecard_advance_amount,
+                        Money.format(state.backupBalanceAvailable(platform)),
+                    ),
                     amountText,
                     { amountText = it },
                 )
@@ -334,7 +387,11 @@ fun BackupRepaymentDialog(
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Record ${platform.label} repayment") },
+        title = {
+            Text(
+                stringResource(R.string.ui_backupbalancecard_record_repayment_title, platform.label),
+            )
+        },
         text = {
             Column(
                 modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
@@ -381,11 +438,18 @@ fun BackupRepaymentDialog(
                     if (alreadyReflected) {
                         Text(stringResource(R.string.ui_backupbalancecard_only_the_debt_will_decrease))
                     } else {
-                        AccountChoice("Paid from", paidFrom, choices) { paidFromId = it.id }
+                        AccountChoice(
+                            stringResource(R.string.ui_backupbalancecard_paid_from),
+                            paidFrom,
+                            choices,
+                        ) { paidFromId = it.id }
                     }
                 }
                 DraftMoneyField(
-                    "Repayment · up to ${Money.format(maximum)}",
+                    stringResource(
+                        R.string.ui_backupbalancecard_repayment_amount,
+                        Money.format(maximum),
+                    ),
                     amountText,
                     { amountText = it },
                 )

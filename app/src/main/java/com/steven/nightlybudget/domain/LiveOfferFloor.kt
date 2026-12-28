@@ -28,18 +28,29 @@ data class LiveOfferFloor(
 
     /** Names the arithmetic behind the rate: remaining money ÷ the working time left. */
     val label: String
-        get() = "Live floor ${Money.format(perHourCents)}/hr · " +
-            "${Money.format(remainingCents)} left ÷ ${ShiftClock.short(minutesLeft.toLong())} left"
+        get() = DomainText.t(
+            "Live floor ${Money.format(perHourCents)}/hr · " +
+                "${Money.format(remainingCents)} left ÷ ${ShiftClock.short(minutesLeft.toLong())} left",
+            "Umbral en vivo ${Money.format(perHourCents)}/hora · faltan " +
+                "${Money.format(remainingCents)} ÷ faltan ${ShiftClock.short(minutesLeft.toLong())}",
+        )
 
     /** How the live floor sits against the saved floor, or null when the saved floor is off. */
     val savedFloorLabel: String?
         get() = when {
             savedFloorCents <= 0L -> null
-            perHourCents > savedFloorCents ->
-                "Above your ${Money.format(savedFloorCents)}/hr saved floor"
-            perHourCents == savedFloorCents ->
-                "Matches your ${Money.format(savedFloorCents)}/hr saved floor"
-            else -> "Below your ${Money.format(savedFloorCents)}/hr saved floor"
+            perHourCents > savedFloorCents -> DomainText.t(
+                "Above your ${Money.format(savedFloorCents)}/hr saved floor",
+                "Por encima de tu umbral guardado de ${Money.format(savedFloorCents)}/hora",
+            )
+            perHourCents == savedFloorCents -> DomainText.t(
+                "Matches your ${Money.format(savedFloorCents)}/hr saved floor",
+                "Igual a tu umbral guardado de ${Money.format(savedFloorCents)}/hora",
+            )
+            else -> DomainText.t(
+                "Below your ${Money.format(savedFloorCents)}/hr saved floor",
+                "Por debajo de tu umbral guardado de ${Money.format(savedFloorCents)}/hora",
+            )
         }
 
     companion object {

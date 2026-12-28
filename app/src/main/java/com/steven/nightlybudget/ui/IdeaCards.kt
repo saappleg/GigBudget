@@ -74,12 +74,15 @@ import com.steven.nightlybudget.R
 @Composable
 fun TaxCard(state: AppState, today: LocalDate, actions: AppActions) {
     val reading = remember(state, today) { Tax.reading(state, today) }
+    val estimatedTaxName = stringResource(R.string.ui_ideacards_estimated_tax)
     PanelCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("Tax envelope", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Hold back a share of what you have earned since the last estimated payment. " +
-                    "Your own rate — the app does not guess a bracket.",
+                stringResource(R.string.ui_ideacards_tax_envelope),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                stringResource(R.string.ui_ideacards_tax_intro),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -89,35 +92,49 @@ fun TaxCard(state: AppState, today: LocalDate, actions: AppActions) {
                     FilterChip(
                         selected = reading.percent == percent,
                         onClick = { actions.setTaxPercent(percent) },
-                        label = { Text(if (percent == 0) "Off" else "$percent%") },
+                        label = {
+                            Text(
+                                if (percent == 0) stringResource(R.string.ui_ideacards_off)
+                                else "$percent%",
+                            )
+                        },
                     )
                 }
             }
             if (!reading.enabled) {
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Off. Pick a rate and the next deadline is worked out from the payments you already make.",
+                    stringResource(R.string.ui_ideacards_tax_off_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 return@Column
             }
             Spacer(Modifier.height(10.dp))
-            KeyValueRow("Earned ${reading.periodLabel}", Money.format(reading.grossCents))
             KeyValueRow(
-                "Hold back ${reading.percent}%",
+                stringResource(R.string.ui_ideacards_earned_period, reading.periodLabel),
+                Money.format(reading.grossCents),
+            )
+            KeyValueRow(
+                stringResource(R.string.ui_ideacards_hold_back_percent, reading.percent),
                 Money.format(reading.setAsideCents),
                 MaterialTheme.colorScheme.primary,
             )
-            KeyValueRow("Next payment", Dates.withYear(reading.dueDate))
+            KeyValueRow(
+                stringResource(R.string.ui_ideacards_next_payment),
+                Dates.withYear(reading.dueDate),
+            )
             if (reading.setAsideCents > 0L) {
                 Text(
                     text = if (reading.nightsUntilDue > 0) {
-                        "That is ${Money.format(reading.perNightCents)} a night over the " +
-                            "${reading.nightsUntilDue} driving night" +
-                            "${if (reading.nightsUntilDue == 1) "" else "s"} before then."
+                        stringResource(
+                            R.string.ui_ideacards_tax_per_night,
+                            Money.format(reading.perNightCents),
+                            reading.nightsUntilDue,
+                            if (reading.nightsUntilDue == 1) "" else "s",
+                        )
                     } else {
-                        "No driving nights left before it: this one has to come out of what is already in hand."
+                        stringResource(R.string.ui_ideacards_tax_no_nights)
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
@@ -128,7 +145,7 @@ fun TaxCard(state: AppState, today: LocalDate, actions: AppActions) {
                         actions.addItem(
                             BudgetItem(
                                 id = UUID.randomUUID().toString(),
-                                name = "Estimated tax",
+                                name = estimatedTaxName,
                                 amountCents = reading.setAsideCents,
                                 dueDate = Dates.key(reading.dueDate),
                                 recurrence = Recurrence.ONE_TIME,
@@ -136,10 +153,17 @@ fun TaxCard(state: AppState, today: LocalDate, actions: AppActions) {
                         )
                     },
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text("Add a bill for ${Money.format(reading.setAsideCents)}") }
+                ) {
+                    Text(
+                        stringResource(
+                            R.string.ui_ideacards_add_bill_for,
+                            Money.format(reading.setAsideCents),
+                        ),
+                    )
+                }
             } else {
                 Text(
-                    "Nothing earned in this window yet, so there is nothing to hold back.",
+                    stringResource(R.string.ui_ideacards_tax_nothing_earned),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -176,17 +200,18 @@ fun NightsOffCard(state: AppState, today: LocalDate, actions: AppActions) {
 
     PanelCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("Nights off", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Price a night or a range before you take it off. A planned night off is not a missed " +
-                    "night: the week's bills spread over the nights left, and a whole week off carries " +
-                    "nothing into the next. A night you missed is a skip — use Skip on that day above.",
+                stringResource(R.string.ui_ideacards_nights_off),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                stringResource(R.string.ui_ideacards_nights_off_intro),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(10.dp))
             DatePickerRow(
-                label = "From",
+                label = stringResource(R.string.ui_ideacards_from),
                 date = from,
                 onDateSelected = {
                     from = it
@@ -195,9 +220,9 @@ fun NightsOffCard(state: AppState, today: LocalDate, actions: AppActions) {
             )
             Spacer(Modifier.height(6.dp))
             DatePickerRow(
-                label = "To",
+                label = stringResource(R.string.ui_ideacards_to),
                 date = to,
-                supporting = if (range) null else "Same as From for one night.",
+                supporting = if (range) null else stringResource(R.string.ui_ideacards_same_as_from),
                 onDateSelected = {
                     if (it.isBefore(from)) from = it
                     to = it
@@ -211,7 +236,12 @@ fun NightsOffCard(state: AppState, today: LocalDate, actions: AppActions) {
                     onClick = { actions.setTimeOff(from, to, true) },
                     enabled = reading.isNight,
                     modifier = Modifier.weight(1f),
-                ) { Text(if (range) "Take them off" else "Take it off") }
+                ) {
+                    Text(
+                        if (range) stringResource(R.string.ui_ideacards_take_them_off)
+                        else stringResource(R.string.ui_ideacards_take_it_off),
+                    )
+                }
                 when {
                     !range && fromKey in state.skipped -> OutlinedButton(
                         onClick = { actions.setSkipped(from, false) },
@@ -234,8 +264,20 @@ fun NightsOffCard(state: AppState, today: LocalDate, actions: AppActions) {
                 val contiguous = java.time.temporal.ChronoUnit.DAYS.between(days.first(), days.last()) ==
                     days.size - 1L
                 Text(
-                    "${days.size} day${if (days.size == 1) "" else "s"} off" +
-                        if (contiguous) " · ${Dates.short(days.first())} – ${Dates.short(days.last())}" else "",
+                    stringResource(
+                        R.string.ui_ideacards_days_off,
+                        days.size,
+                        if (days.size == 1) "" else "s",
+                    ) +
+                        if (contiguous) {
+                            stringResource(
+                                R.string.ui_ideacards_days_off_range,
+                                Dates.short(days.first()),
+                                Dates.short(days.last()),
+                            )
+                        } else {
+                            ""
+                        },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -250,28 +292,39 @@ private fun NightOffLines(reading: NightOffReading, from: LocalDate, to: LocalDa
     if (reading.alreadyOff) {
         Text(
             if (range) {
-                "${Dates.short(from)} – ${Dates.short(to)} are already not nights, so the plan " +
-                    "reads the same either way."
+                stringResource(
+                    R.string.ui_ideacards_already_off_range,
+                    Dates.short(from),
+                    Dates.short(to),
+                )
             } else {
-                "${Dates.short(reading.date)} is already not a night, so the plan reads the same either way."
+                stringResource(
+                    R.string.ui_ideacards_already_off_single,
+                    Dates.short(reading.date),
+                )
             },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         return
     }
-    KeyValueRow("Tonight", Money.format(reading.baselineTonightCents))
     KeyValueRow(
-        if (range) "Tonight with them off" else "Tonight without it",
+        stringResource(R.string.ui_ideacards_tonight),
+        Money.format(reading.baselineTonightCents),
+    )
+    KeyValueRow(
+        if (range) stringResource(R.string.ui_ideacards_tonight_with_them_off)
+        else stringResource(R.string.ui_ideacards_tonight_without_it),
         Money.format(reading.withoutTonightCents),
         MaterialTheme.colorScheme.primary,
     )
     KeyValueRow(
-        "This week",
+        stringResource(R.string.ui_ideacards_this_week),
         "${Money.format(reading.baselineWeekCents)} → ${Money.format(reading.withoutWeekCents)}",
     )
     KeyValueRow(
-        if (range) "A night after" else "A night",
+        if (range) stringResource(R.string.ui_ideacards_a_night_after)
+        else stringResource(R.string.ui_ideacards_a_night),
         "${Money.format(reading.baselinePerNightCents)} → " +
             "${Money.format(reading.withoutPerNightCents)} " +
             "(${Money.signed(reading.withoutPerNightCents - reading.baselinePerNightCents)})",
@@ -281,16 +334,22 @@ private fun NightOffLines(reading: NightOffReading, from: LocalDate, to: LocalDa
         text = when {
             reading.costsNothing ->
                 if (range) {
-                    "The week already had enough nights: taking them off costs the plan nothing."
+                    stringResource(R.string.ui_ideacards_costs_nothing_range)
                 } else {
-                    "The week already had enough nights: taking it off costs the plan nothing."
+                    stringResource(R.string.ui_ideacards_costs_nothing_single)
                 }
             reading.extraPerNightCents > 0L ->
-                "The ${reading.withoutNightsLeft} nights left would each carry " +
-                    "${Money.format(reading.extraPerNightCents)} more."
+                stringResource(
+                    R.string.ui_ideacards_nights_carry_more,
+                    reading.withoutNightsLeft,
+                    Money.format(reading.extraPerNightCents),
+                )
             else ->
-                "The week still asks for ${Money.format(reading.withoutWeekCents)} over " +
-                    "${reading.withoutNightsLeft} nights."
+                stringResource(
+                    R.string.ui_ideacards_week_still_asks,
+                    Money.format(reading.withoutWeekCents),
+                    reading.withoutNightsLeft,
+                )
         },
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.primary,
@@ -306,37 +365,48 @@ fun CarLedgerCard(state: AppState, today: LocalDate, actions: AppActions) {
     }
     var adding by remember { mutableStateOf(false) }
     val summary = when {
-        !reading.hasReading -> "No costs logged in the last ${reading.months} months"
-        reading.hasMiles -> "${Money.format(reading.totalCents)} in ${reading.months} months · " +
-            "${Money.format(reading.perMileCents)}/mi" +
-            if (reading.aboveEstimate) " · above plan" else ""
-        else -> "${Money.format(reading.totalCents)} in ${reading.months} months · add miles for per-mile cost"
+        !reading.hasReading -> stringResource(R.string.ui_ideacards_car_no_costs, reading.months)
+        reading.hasMiles ->
+            stringResource(
+                R.string.ui_ideacards_car_summary_miles,
+                Money.format(reading.totalCents),
+                reading.months,
+                Money.format(reading.perMileCents),
+            ) + if (reading.aboveEstimate) {
+                stringResource(R.string.ui_ideacards_above_plan_suffix)
+            } else {
+                ""
+            }
+        else -> stringResource(
+            R.string.ui_ideacards_car_summary_no_miles,
+            Money.format(reading.totalCents),
+            reading.months,
+        )
     }
 
     ExpandablePanel(
-        title = "Car cost history",
+        title = stringResource(R.string.ui_ideacards_car_cost_history),
         summary = summary,
         initiallyExpanded = reading.aboveEstimate,
     ) {
         Column(Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Repairs and other costs",
+                    stringResource(R.string.ui_ideacards_repairs_and_other_costs),
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.weight(1f),
                 )
                 TextButton(onClick = { adding = true }) { Text(stringResource(R.string.ui_dialogs_add_cost)) }
             }
             Text(
-                "Repairs, tyres, insurance, the renewal that is never on time. Kept as rows so the " +
-                    "cost of a mile is measured rather than assumed.",
+                stringResource(R.string.ui_ideacards_car_cost_intro),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (!reading.hasReading) {
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Nothing logged in the last ${reading.months} months.",
+                    stringResource(R.string.ui_ideacards_car_nothing_logged, reading.months),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -345,35 +415,45 @@ fun CarLedgerCard(state: AppState, today: LocalDate, actions: AppActions) {
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 StatTile(
-                    "Last ${reading.months} mo",
+                    stringResource(R.string.ui_ideacards_last_months, reading.months),
                     Money.format(reading.totalCents),
                     Modifier.weight(1f),
                 )
-                StatTile("A month", Money.format(reading.perMonthCents), Modifier.weight(1f))
+                StatTile(
+                    stringResource(R.string.ui_ideacards_a_month),
+                    Money.format(reading.perMonthCents),
+                    Modifier.weight(1f),
+                )
             }
             if (reading.hasMiles) {
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     StatTile(
-                        "A mile",
+                        stringResource(R.string.ui_ideacards_a_mile),
                         "${Money.format(reading.perMileCents)}",
                         Modifier.weight(1f),
                     )
                     StatTile(
-                        "A night",
+                        stringResource(R.string.ui_ideacards_a_night),
                         Money.format(reading.perNightCents),
                         Modifier.weight(1f),
                     )
                 }
                 Text(
                     text = if (reading.estimatedPerMileCents <= 0L) {
-                        "Add the yearly upkeep in Settings → The car to compare this with a plan."
+                        stringResource(R.string.ui_ideacards_car_add_upkeep_to_compare)
                     } else if (reading.aboveEstimate) {
-                        "Measured ${Money.format(reading.perMileCents)} a mile against a planned " +
-                            "${Money.format(reading.estimatedPerMileCents)}: the car is costing more than the plan."
+                        stringResource(
+                            R.string.ui_ideacards_car_measured_above,
+                            Money.format(reading.perMileCents),
+                            Money.format(reading.estimatedPerMileCents),
+                        )
                     } else {
-                        "Measured ${Money.format(reading.perMileCents)} a mile against a planned " +
-                            "${Money.format(reading.estimatedPerMileCents)}: the plan is holding."
+                        stringResource(
+                            R.string.ui_ideacards_car_measured_holding,
+                            Money.format(reading.perMileCents),
+                            Money.format(reading.estimatedPerMileCents),
+                        )
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = if (reading.aboveEstimate) MaterialTheme.colorScheme.error
@@ -456,11 +536,15 @@ private fun CarCostDialog(
                     }
                 }
                 DraftMoneyField(
-                    label = "Cost",
+                    label = stringResource(R.string.ui_ideacards_cost),
                     value = amount,
                     onValueChange = { amount = it },
                 )
-                DatePickerRow(label = "When", date = date, onDateSelected = { date = it })
+                DatePickerRow(
+                    label = stringResource(R.string.ui_ideacards_when),
+                    date = date,
+                    onDateSelected = { date = it },
+                )
             }
         },
         confirmButton = {
@@ -490,7 +574,7 @@ private fun CarCostDialog(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PayoutCard(state: AppState, today: LocalDate, actions: AppActions) {
-    val reading = remember(state.shifts, state.payouts, state.backupRepayments, state.settings.payoutDay, today) {
+    val reading = remember(state, today) {
         PayoutCheck.read(state, today)
     }
     // A payout row is a reading of an app this driver still works; one switched off keeps its
@@ -498,47 +582,57 @@ fun PayoutCard(state: AppState, today: LocalDate, actions: AppActions) {
     val platforms = state.platforms()
     var adding by remember { mutableStateOf(false) }
     val summary = when {
-        !reading.hasReading -> "No landed payout data · add one when a transfer arrives"
-        reading.hasMismatch -> "Difference ${Money.signed(reading.varianceCents)} · " +
-            "${reading.weeks} pay weeks · ${reading.rangeLabel}"
+        !reading.hasReading -> stringResource(R.string.ui_ideacards_payout_no_data)
+        reading.hasMismatch -> stringResource(
+            R.string.ui_ideacards_payout_difference,
+            Money.signed(reading.varianceCents),
+            reading.weeks,
+            reading.rangeLabel,
+        )
         else -> if (reading.withheldCents > 0L) {
-            "Earned, landed and withheld agree · ${reading.weeks} pay weeks · ${reading.rangeLabel}"
+            stringResource(
+                R.string.ui_ideacards_payout_agree_withheld,
+                reading.weeks,
+                reading.rangeLabel,
+            )
         } else {
-            "Earned and landed totals agree · ${reading.weeks} pay weeks · ${reading.rangeLabel}"
+            stringResource(
+                R.string.ui_ideacards_payout_agree,
+                reading.weeks,
+                reading.rangeLabel,
+            )
         }
     }
 
     ExpandablePanel(
-        title = "Payout history",
+        title = stringResource(R.string.ui_ideacards_payout_history),
         summary = summary,
         initiallyExpanded = reading.hasMismatch,
     ) {
         Column(Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Compare night earnings with transfers",
+                    stringResource(R.string.ui_ideacards_compare_nights_transfers),
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.weight(1f),
                 )
                 TextButton(onClick = { adding = true }) { Text(stringResource(R.string.ui_ideacards_add_payout)) }
             }
             Text(
-                "One row per transfer that actually reached an account. Read against the nights, it " +
-                    "shows a payout that came in light. A backup repayment withheld from a payout counts " +
-                    "beside the transfer.",
+                stringResource(R.string.ui_ideacards_payout_history_intro),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                "The last ${reading.weeks} pay weeks · ${reading.rangeLabel}",
+                stringResource(R.string.ui_ideacards_last_pay_weeks, reading.weeks, reading.rangeLabel),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (!reading.hasReading) {
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "No platform nights or payouts in this window yet.",
+                    stringResource(R.string.ui_ideacards_payout_no_window_data),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -550,21 +644,59 @@ fun PayoutCard(state: AppState, today: LocalDate, actions: AppActions) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(row.platform.label, style = MaterialTheme.typography.bodyLarge)
+                        val transfersSuffix = if (row.payouts > 0) {
+                            stringResource(
+                                R.string.ui_ideacards_payout_transfers_suffix,
+                                row.payouts,
+                                if (row.payouts == 1) "" else "s",
+                            )
+                        } else {
+                            ""
+                        }
+                        val withheldSuffix = if (row.withheldCents > 0L) {
+                            stringResource(
+                                R.string.ui_ideacards_withheld_suffix,
+                                Money.format(row.withheldCents),
+                            )
+                        } else {
+                            ""
+                        }
                         Text(
-                            "${Money.format(row.earnedCents)} from ${row.nights} night" +
-                                "${if (row.nights == 1) "" else "s"} · " +
-                                "${Money.format(row.paidCents)} landed" +
-                                (if (row.payouts > 0) " (${row.payouts} transfer${if (row.payouts == 1) "" else "s"})" else "") +
-                                (if (row.withheldCents > 0L) " · ${Money.format(row.withheldCents)} withheld for backup" else ""),
+                            stringResource(
+                                R.string.ui_ideacards_payout_row,
+                                Money.format(row.earnedCents),
+                                row.nights,
+                                if (row.nights == 1) "" else "s",
+                                Money.format(row.paidCents),
+                            ) + transfersSuffix + withheldSuffix,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        val start = row.start
+                        val end = row.end
+                        if (start != null && end != null) {
+                            Text(
+                                stringResource(
+                                    R.string.ui_ideacards_pay_weeks_for_app,
+                                    Dates.short(start),
+                                    Dates.short(end),
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                     Text(
                         text = when {
-                            row.settled -> "Agrees"
-                            row.varianceCents > 0L -> "${Money.format(row.shortCents)} not landed"
-                            else -> "${Money.format(row.overCents)} more than recorded"
+                            row.settled -> stringResource(R.string.ui_ideacards_agrees)
+                            row.varianceCents > 0L -> stringResource(
+                                R.string.ui_ideacards_not_landed,
+                                Money.format(row.shortCents),
+                            )
+                            else -> stringResource(
+                                R.string.ui_ideacards_more_than_recorded,
+                                Money.format(row.overCents),
+                            )
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = if (row.settled) MaterialTheme.colorScheme.primary
@@ -577,10 +709,16 @@ fun PayoutCard(state: AppState, today: LocalDate, actions: AppActions) {
             if (reading.payouts.isNotEmpty() || reading.withheldCents > 0L) {
                 Spacer(Modifier.height(6.dp))
                 if (reading.payouts.isNotEmpty()) {
-                    KeyValueRow("Landed in all", Money.format(reading.paidCents))
+                    KeyValueRow(
+                        stringResource(R.string.ui_ideacards_landed_in_all),
+                        Money.format(reading.paidCents),
+                    )
                 }
                 if (reading.withheldCents > 0L) {
-                    KeyValueRow("Backup repaid from payouts", Money.format(reading.withheldCents))
+                    KeyValueRow(
+                        stringResource(R.string.ui_ideacards_backup_repaid),
+                        Money.format(reading.withheldCents),
+                    )
                 }
                 reading.payouts.filter { it.platform in platforms }.take(6).forEach { payout ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -642,12 +780,16 @@ private fun PayoutDialog(
                     }
                 }
                 DraftMoneyField(
-                    label = "Amount that landed",
+                    label = stringResource(R.string.ui_ideacards_amount_that_landed),
                     value = amount,
                     onValueChange = { amount = it },
-                    supporting = "What the transfer actually said, not what the app expected.",
+                    supporting = stringResource(R.string.ui_ideacards_amount_that_landed_supporting),
                 )
-                DatePickerRow(label = "Landed", date = date, onDateSelected = { date = it })
+                DatePickerRow(
+                    label = stringResource(R.string.ui_ideacards_landed),
+                    date = date,
+                    onDateSelected = { date = it },
+                )
             }
         },
         confirmButton = {
@@ -680,10 +822,12 @@ fun NightCurveCard(reading: NightCurveReading) {
     val peak = shown.maxOfOrNull { it.perNightCents } ?: 0L
     PanelCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("When the night pays", style = MaterialTheme.typography.titleMedium)
             Text(
-                "The same timed fares read hour by hour from your usual start, so the last hour that " +
-                    "still earns its keep is a measurement rather than a habit.",
+                stringResource(R.string.ui_ideacards_when_night_pays),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                stringResource(R.string.ui_ideacards_night_pays_intro),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -727,28 +871,48 @@ fun NightCurveCard(reading: NightCurveReading) {
             }
             Spacer(Modifier.height(8.dp))
             reading.bestHour?.let { hour ->
-                KeyValueRow("Best hour", "${hourLabel(hour)} · ${Money.format(reading.peakCents)} a night")
+                KeyValueRow(
+                    stringResource(R.string.ui_ideacards_best_hour),
+                    stringResource(
+                        R.string.ui_ideacards_best_hour_value,
+                        hourLabel(hour),
+                        Money.format(reading.peakCents),
+                    ),
+                )
             }
             reading.lastPayingHour?.let { hour ->
-                KeyValueRow("Still pays until", hourLabel(hour))
+                KeyValueRow(
+                    stringResource(R.string.ui_ideacards_still_pays_until),
+                    hourLabel(hour),
+                )
             }
             Text(
                 text = when {
-                    reading.lastPayingHour == null ->
-                        "No hour clears ${Money.format(reading.thresholdCents)} a night: every hour is below the floor."
-                    reading.afterLastPayingCents <= 0L ->
-                        "Nothing arrives after ${hourLabel(reading.lastPayingHour)} in the nights logged."
-                    else ->
-                        "${Money.format(reading.afterLastPayingCents)} arrived after " +
-                            "${hourLabel(reading.lastPayingHour)} — " +
-                            "${(reading.lateShare * 100).toInt()}% of the night's money."
+                    reading.lastPayingHour == null -> stringResource(
+                        R.string.ui_ideacards_no_hour_clears,
+                        Money.format(reading.thresholdCents),
+                    )
+                    reading.afterLastPayingCents <= 0L -> stringResource(
+                        R.string.ui_ideacards_nothing_after_hour,
+                        hourLabel(reading.lastPayingHour),
+                    )
+                    else -> stringResource(
+                        R.string.ui_ideacards_after_last_paying,
+                        Money.format(reading.afterLastPayingCents),
+                        hourLabel(reading.lastPayingHour),
+                        (reading.lateShare * 100).toInt(),
+                    )
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.primary,
             )
             Text(
-                "Floor: ${Money.format(reading.thresholdCents)} an hour · " +
-                    "${reading.timedNights} night${if (reading.timedNights == 1) "" else "s"} with timed fares",
+                stringResource(
+                    R.string.ui_ideacards_night_pays_floor,
+                    Money.format(reading.thresholdCents),
+                    reading.timedNights,
+                    if (reading.timedNights == 1) "" else "s",
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -766,22 +930,24 @@ fun BackhaulCard(reading: BackhaulReading) {
     if (!reading.hasReading) return
     PanelCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("The drive home", style = MaterialTheme.typography.titleMedium)
             Text(
-                "A trip that ends far from where you work leaves an empty car to bring back. These " +
-                    "are the offers that recorded that leg.",
+                stringResource(R.string.ui_ideacards_drive_home),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                stringResource(R.string.ui_ideacards_drive_home_intro),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 StatTile(
-                    "On the ping",
+                    stringResource(R.string.ui_ideacards_on_the_ping),
                     "${Money.format(reading.paidPerMileCents)}/mi",
                     Modifier.weight(1f),
                 )
                 StatTile(
-                    "Really paid",
+                    stringResource(R.string.ui_ideacards_really_paid),
                     "${Money.format(reading.realPerMileCents)}/mi",
                     Modifier.weight(1f),
                 )
@@ -789,20 +955,23 @@ fun BackhaulCard(reading: BackhaulReading) {
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 StatTile(
-                    "Empty miles",
+                    stringResource(R.string.ui_ideacards_empty_miles),
                     "${Coach.tenthsToMiles(reading.returnMilesTenths)} mi",
                     Modifier.weight(1f),
                 )
                 StatTile(
-                    "Of the miles",
+                    stringResource(R.string.ui_ideacards_of_the_miles),
                     "${(reading.emptyShare * 100).toInt()}%",
                     Modifier.weight(1f),
                 )
             }
             Spacer(Modifier.height(8.dp))
-            KeyValueRow("Offers with a way back", "${reading.count}")
             KeyValueRow(
-                "Cleared the floor only on the ping",
+                stringResource(R.string.ui_ideacards_offers_with_way_back),
+                "${reading.count}",
+            )
+            KeyValueRow(
+                stringResource(R.string.ui_ideacards_cleared_floor_on_ping),
                 "${reading.fallenBelow}",
                 if (reading.fallenBelow > 0) MaterialTheme.colorScheme.error
                 else MaterialTheme.colorScheme.primary,
@@ -815,9 +984,12 @@ fun BackhaulCard(reading: BackhaulReading) {
                 else MaterialTheme.colorScheme.primary,
             )
             Text(
-                "Floor: ${Money.format(reading.floor.minPerMileCents)}/mi · " +
-                    "${Money.format(reading.floor.minPerHourCents)}/hr · pickup ≤ " +
-                    "${reading.floor.maxPickupMinutes} min",
+                stringResource(
+                    R.string.ui_ideacards_drive_home_floor,
+                    Money.format(reading.floor.minPerMileCents),
+                    Money.format(reading.floor.minPerHourCents),
+                    reading.floor.maxPickupMinutes,
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -834,23 +1006,24 @@ fun IdleCard(reading: IdleReading) {
     if (!reading.hasReading) return
     PanelCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("The waiting between pings", style = MaterialTheme.typography.titleMedium)
             Text(
-                "The clock against the trips, from the nights whose offers were logged. The waiting " +
-                    "between pings is real time in the car, and it is what turns a trip rate into a " +
-                    "night rate.",
+                stringResource(R.string.ui_ideacards_waiting_between_pings),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                stringResource(R.string.ui_ideacards_waiting_intro),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 StatTile(
-                    "On the clock",
+                    stringResource(R.string.ui_ideacards_on_the_clock),
                     minutesLabel(reading.onlineMinutes),
                     Modifier.weight(1f),
                 )
                 StatTile(
-                    "On a trip",
+                    stringResource(R.string.ui_ideacards_on_a_trip),
                     minutesLabel(reading.tripMinutes),
                     Modifier.weight(1f),
                 )
@@ -858,39 +1031,51 @@ fun IdleCard(reading: IdleReading) {
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 StatTile(
-                    "Engaged",
+                    stringResource(R.string.ui_ideacards_engaged),
                     "${(reading.engagedShare * 100).toInt()}%",
                     Modifier.weight(1f),
                 )
                 StatTile(
-                    "Waiting costs",
+                    stringResource(R.string.ui_ideacards_waiting_costs),
                     "${Money.format(reading.waitingPerHourCents)}/hr",
                     Modifier.weight(1f),
                 )
             }
             Spacer(Modifier.height(8.dp))
-            KeyValueRow("Paid an hour on the clock", Money.format(reading.onlinePerHourCents))
             KeyValueRow(
-                "Paid an hour on a trip",
+                stringResource(R.string.ui_ideacards_paid_hour_on_clock),
+                Money.format(reading.onlinePerHourCents),
+            )
+            KeyValueRow(
+                stringResource(R.string.ui_ideacards_paid_hour_on_trip),
                 Money.format(reading.tripPerHourCents),
                 MaterialTheme.colorScheme.primary,
             )
             reading.idleLabel?.let { idle ->
                 Text(
-                    "$idle of the last ${reading.weeks} pay weeks paid nothing at all — " +
-                        "${(100 - (reading.engagedShare * 100).toInt())}% of the time on the clock.",
+                    stringResource(
+                        R.string.ui_ideacards_idle_share,
+                        idle,
+                        reading.weeks,
+                        100 - (reading.engagedShare * 100).toInt(),
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
             Text(
-                "${reading.measurableNights} night" +
-                    "${if (reading.measurableNights == 1) "" else "s"} with both hours and offers" +
-                    (if (reading.unmeasurableNights > 0) {
-                        " · ${reading.unmeasurableNights} left out because the offers outran the clock"
-                    } else {
-                        ""
-                    }),
+                stringResource(
+                    R.string.ui_ideacards_measurable_nights,
+                    reading.measurableNights,
+                    if (reading.measurableNights == 1) "" else "s",
+                ) + if (reading.unmeasurableNights > 0) {
+                    stringResource(
+                        R.string.ui_ideacards_unmeasurable_nights_suffix,
+                        reading.unmeasurableNights,
+                    )
+                } else {
+                    ""
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -907,10 +1092,12 @@ fun RateTrendCard(reading: RateTrendReading) {
     if (!reading.hasReading) return
     PanelCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("What a mile pays now", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Each pay week's takings over its own miles. The same effort earning less is a rate " +
-                    "slide, and it shows here before it shows in the week's total.",
+                stringResource(R.string.ui_ideacards_what_a_mile_pays),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                stringResource(R.string.ui_ideacards_rate_trend_intro),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -945,26 +1132,39 @@ fun RateTrendCard(reading: RateTrendReading) {
             Spacer(Modifier.height(8.dp))
             val latest = reading.latest
             KeyValueRow(
-                "This week",
-                if (latest == null || !latest.hasMiles) "No miles logged" else "${Money.format(latest.perMileCents)}/mi",
+                stringResource(R.string.ui_ideacards_this_week),
+                if (latest == null || !latest.hasMiles) {
+                    stringResource(R.string.ui_ideacards_no_miles_logged)
+                } else {
+                    "${Money.format(latest.perMileCents)}/mi"
+                },
             )
             KeyValueRow(
-                "The weeks before",
+                stringResource(R.string.ui_ideacards_the_weeks_before),
                 "${Money.format(reading.earlierPerMileCents)}/mi",
             )
             Text(
                 text = when {
                     !reading.falling && reading.slideCents == 0L ->
-                        "A mile is paying exactly what it paid in the weeks before."
+                        stringResource(R.string.ui_ideacards_mile_pays_same)
                     !reading.falling ->
-                        "A mile is paying ${Money.format(reading.slideCents)} more than the weeks before."
+                        stringResource(
+                            R.string.ui_ideacards_mile_pays_more,
+                            Money.format(reading.slideCents),
+                        )
                     reading.weeklyImpactCents > 0L ->
-                        "A mile is down ${Money.format(-reading.slideCents)} on the weeks before " +
-                            "(${reading.changePercent}%) — ${Money.format(reading.weeklyImpactCents)} a week " +
-                            "at this week's mileage."
+                        stringResource(
+                            R.string.ui_ideacards_mile_down_impact,
+                            Money.format(-reading.slideCents),
+                            reading.changePercent,
+                            Money.format(reading.weeklyImpactCents),
+                        )
                     else ->
-                        "A mile is down ${Money.format(-reading.slideCents)} on the weeks before " +
-                            "(${reading.changePercent}%)."
+                        stringResource(
+                            R.string.ui_ideacards_mile_down,
+                            Money.format(-reading.slideCents),
+                            reading.changePercent,
+                        )
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = if (reading.falling) MaterialTheme.colorScheme.error
@@ -972,9 +1172,12 @@ fun RateTrendCard(reading: RateTrendReading) {
             )
             if (reading.hasHourReading) {
                 Text(
-                    "An hour: ${Money.format(reading.latestPerHourCents)} now against " +
-                        "${Money.format(reading.earlierPerHourCents)} before " +
-                        "(${Money.signed(reading.hourSlideCents)}).",
+                    stringResource(
+                        R.string.ui_ideacards_hour_compare,
+                        Money.format(reading.latestPerHourCents),
+                        Money.format(reading.earlierPerHourCents),
+                        Money.signed(reading.hourSlideCents),
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -992,10 +1195,12 @@ fun WeekdayCard(reading: WeekdayReading) {
     if (reading.rows.none { it.nights > 0 }) return
     PanelCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("Which night pays a mile", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Each weekday's logged nights over the last ${reading.weeks} pay weeks, per mile " +
-                    "and per hour. Dollars alone flatter the long night.",
+                stringResource(R.string.ui_ideacards_which_night_pays),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                stringResource(R.string.ui_ideacards_weekday_intro, reading.weeks),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1011,7 +1216,11 @@ fun WeekdayCard(reading: WeekdayReading) {
                         modifier = Modifier.width(46.dp),
                     )
                     Text(
-                        "${day.nights} night${if (day.nights == 1) "" else "s"}",
+                        stringResource(
+                            R.string.ui_ideacards_nights_count,
+                            day.nights,
+                            if (day.nights == 1) "" else "s",
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f),
@@ -1036,16 +1245,24 @@ fun WeekdayCard(reading: WeekdayReading) {
             if (best != null && worst != null && best.day != worst.day) {
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "${best.label} pays ${Money.format(reading.spreadCents)} a mile more than " +
-                        "${worst.label}: ${Money.format(best.perMileCents)} against " +
-                        "${Money.format(worst.perMileCents)}.",
+                    stringResource(
+                        R.string.ui_ideacards_best_day_spread,
+                        best.label,
+                        Money.format(reading.spreadCents),
+                        worst.label,
+                        Money.format(best.perMileCents),
+                        Money.format(worst.perMileCents),
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
             if (reading.hasHourReading) {
                 Text(
-                    "Best paid hour: ${Money.format(reading.bestPerHourCents)}",
+                    stringResource(
+                        R.string.ui_ideacards_best_paid_hour,
+                        Money.format(reading.bestPerHourCents),
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1063,10 +1280,12 @@ fun TripMixCard(reading: TripMixReading) {
     if (!reading.hasReading) return
     PanelCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("What length of trip pays", style = MaterialTheme.typography.titleMedium)
             Text(
-                "The offers you took, grouped by length and priced over the miles and minutes they " +
-                    "actually took — any drive home included.",
+                stringResource(R.string.ui_ideacards_trip_length_title),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                stringResource(R.string.ui_ideacards_trip_mix_intro),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1080,8 +1299,15 @@ fun TripMixCard(reading: TripMixReading) {
                     Column(Modifier.weight(1f)) {
                         Text(band.band.label, style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            "${band.taken} taken" +
-                                (if (band.declined > 0) " · ${band.declined} declined" else ""),
+                            stringResource(R.string.ui_ideacards_taken, band.taken) +
+                                if (band.declined > 0) {
+                                    stringResource(
+                                        R.string.ui_ideacards_declined_suffix,
+                                        band.declined,
+                                    )
+                                } else {
+                                    ""
+                                },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1104,11 +1330,13 @@ fun TripMixCard(reading: TripMixReading) {
                 Spacer(Modifier.height(8.dp))
                 Text(
                     text = if (reading.longPaysWorst) {
-                        "Long trips pay the least of any length once the miles are counted — the " +
-                            "drive home is eating them."
+                        stringResource(R.string.ui_ideacards_long_trips_pay_least)
                     } else {
-                        "${best.band.label} pays best a mile, at ${Money.format(best.realPerMileCents)} " +
-                            "over every mile driven."
+                        stringResource(
+                            R.string.ui_ideacards_best_band_pays,
+                            best.band.label,
+                            Money.format(best.realPerMileCents),
+                        )
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = if (reading.longPaysWorst) MaterialTheme.colorScheme.error
@@ -1116,7 +1344,11 @@ fun TripMixCard(reading: TripMixReading) {
                 )
             }
             Text(
-                "${reading.offers} offer${if (reading.offers == 1) "" else "s"} logged",
+                stringResource(
+                    R.string.ui_ideacards_offers_logged,
+                    reading.offers,
+                    if (reading.offers == 1) "" else "s",
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1135,18 +1367,19 @@ fun BreakEvenCard(state: AppState, policy: Policy, today: LocalDate) {
     }
     PanelCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("Floor against the car", style = MaterialTheme.typography.titleMedium)
             Text(
-                "What a mile costs, what it has to earn to cover itself once the tax share is held " +
-                    "back, and what your floor asks for.",
+                stringResource(R.string.ui_ideacards_break_even_title),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                stringResource(R.string.ui_ideacards_break_even_intro),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (!reading.hasCost) {
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "No cost of a mile yet. Add the car's yearly upkeep in Settings → The car, and a " +
-                        "gas car needs two full tanks with an odometer to measure the pump side.",
+                    stringResource(R.string.ui_ideacards_break_even_no_cost),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1155,17 +1388,17 @@ fun BreakEvenCard(state: AppState, policy: Policy, today: LocalDate) {
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 StatTile(
-                    "A mile costs",
+                    stringResource(R.string.ui_ideacards_a_mile_costs),
                     Money.format(reading.costPerMileCents),
                     Modifier.weight(1f),
                 )
                 StatTile(
-                    "Must earn",
+                    stringResource(R.string.ui_ideacards_must_earn),
                     Money.format(reading.requiredPerMileCents),
                     Modifier.weight(1f),
                 )
                 StatTile(
-                    "Your floor",
+                    stringResource(R.string.ui_ideacards_your_floor),
                     Money.format(reading.floorPerMileCents),
                     Modifier.weight(1f),
                 )
@@ -1173,14 +1406,19 @@ fun BreakEvenCard(state: AppState, policy: Policy, today: LocalDate) {
             if (reading.hasHourCost) {
                 Spacer(Modifier.height(8.dp))
                 KeyValueRow(
-                    "An hour runs " +
-                        "${Coach.tenthsToMiles(reading.milesPerHourTenths)} mi",
+                    stringResource(
+                        R.string.ui_ideacards_an_hour_runs,
+                        Coach.tenthsToMiles(reading.milesPerHourTenths),
+                    ),
                     Money.format(reading.costPerHourCents),
                 )
                 KeyValueRow(
-                    "An hour must earn",
-                    "${Money.format(reading.requiredPerHourCents)} · your floor " +
-                        "${Money.format(reading.floorPerHourCents)}",
+                    stringResource(R.string.ui_ideacards_an_hour_must_earn),
+                    stringResource(
+                        R.string.ui_ideacards_an_hour_must_earn_value,
+                        Money.format(reading.requiredPerHourCents),
+                        Money.format(reading.floorPerHourCents),
+                    ),
                     if (reading.floorClearsHour) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.error,
                 )
@@ -1192,17 +1430,27 @@ fun BreakEvenCard(state: AppState, policy: Policy, today: LocalDate) {
                 color = if (reading.belowCost) MaterialTheme.colorScheme.error
                 else MaterialTheme.colorScheme.primary,
             )
+            val costSource = stringResource(
+                if (reading.electric) R.string.ui_ideacards_priced_from_charger
+                else R.string.ui_ideacards_priced_from_pump,
+            )
+            val wearSuffix = stringResource(R.string.ui_ideacards_wear_included)
+            val taxSuffix = if (reading.taxPercent > 0) {
+                stringResource(R.string.ui_ideacards_tax_held_suffix, reading.taxPercent)
+            } else {
+                ""
+            }
+            val nightsSuffix = if (reading.nightsMeasured > 0) {
+                stringResource(
+                    R.string.ui_ideacards_nights_miles_hours_suffix,
+                    reading.nightsMeasured,
+                    if (reading.nightsMeasured == 1) "" else "s",
+                )
+            } else {
+                ""
+            }
             Text(
-                text = buildString {
-                    append(if (reading.electric) "Priced from the charger" else "Priced from the pump")
-                    append(" · wear included")
-                    if (reading.taxPercent > 0) append(" · ${reading.taxPercent}% held back")
-                    if (reading.nightsMeasured > 0) {
-                        append(" · ${reading.nightsMeasured} night")
-                        if (reading.nightsMeasured != 1) append("s")
-                        append(" with miles and hours")
-                    }
-                },
+                text = costSource + wearSuffix + taxSuffix + nightsSuffix,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

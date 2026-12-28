@@ -56,15 +56,21 @@ object BackupHealth {
         if (!folderSet) {
             return BackupStatus(
                 BackupState.OFF,
-                "No backup folder",
-                "Choose a folder to keep a sealed copy in. A cloud drive works, because the copy is unreadable without the passphrase.",
+                DomainText.t("No backup folder", "Sin carpeta de copia de seguridad"),
+                DomainText.t(
+                    "Choose a folder to keep a sealed copy in. A cloud drive works, because the copy is unreadable without the passphrase.",
+                    "Elige una carpeta para guardar una copia sellada. Sirve una unidad en la nube, porque la copia no se puede leer sin la frase de contraseña.",
+                ),
             )
         }
         if (!passphraseSet) {
             return BackupStatus(
                 BackupState.OFF,
-                "Passphrase needed",
-                "Folder set. Add a passphrase to start the weekly copy.",
+                DomainText.t("Passphrase needed", "Falta la frase de contraseña"),
+                DomainText.t(
+                    "Folder set. Add a passphrase to start the weekly copy.",
+                    "Carpeta configurada. Agrega una frase de contraseña para iniciar la copia semanal.",
+                ),
             )
         }
         val days = if (lastWrittenMillis > 0L) {
@@ -76,24 +82,33 @@ object BackupHealth {
         if (checkApplies && lastCheckOk == false) {
             return BackupStatus(
                 BackupState.FAILED,
-                "Backup failed its test",
-                "The newest copy could not be opened with the passphrase kept on this phone. Check the folder and passphrase, then test again or write a new copy.",
+                DomainText.t("Backup failed its test", "La copia de seguridad falló su prueba"),
+                DomainText.t(
+                    "The newest copy could not be opened with the passphrase kept on this phone. Check the folder and passphrase, then test again or write a new copy.",
+                    "La copia más reciente no se pudo abrir con la frase de contraseña guardada en este teléfono. Revisa la carpeta y la frase de contraseña, luego prueba de nuevo o escribe una copia nueva.",
+                ),
                 days,
             )
         }
         if (lastWriteFailedMillis > 0L && lastWriteFailedMillis > lastWrittenMillis) {
             return BackupStatus(
                 BackupState.FAILED,
-                "Last backup failed",
-                "The last attempt to write a copy failed. Check the folder, then press Back up now.",
+                DomainText.t("Last backup failed", "Falló la última copia de seguridad"),
+                DomainText.t(
+                    "The last attempt to write a copy failed. Check the folder, then press Back up now.",
+                    "Falló el último intento de escribir una copia. Revisa la carpeta, luego pulsa Respaldar ahora.",
+                ),
                 days,
             )
         }
         if (lastWrittenMillis <= 0L) {
             return BackupStatus(
                 BackupState.DUE_SOON,
-                "No copy yet",
-                "The first sealed copy is written the next time the app opens, or press Back up now.",
+                DomainText.t("No copy yet", "Aún no hay copia"),
+                DomainText.t(
+                    "The first sealed copy is written the next time the app opens, or press Back up now.",
+                    "La primera copia sellada se escribe la próxima vez que se abre la app, o pulsa Respaldar ahora.",
+                ),
                 null,
             )
         }
@@ -102,27 +117,41 @@ object BackupHealth {
         return when {
             age > WEEK_MILLIS -> BackupStatus(
                 BackupState.LATE,
-                "Backup is late",
-                "The last copy was $days days ago. The weekly copy should have run by now. Press Back up now to write one.",
+                DomainText.t("Backup is late", "La copia de seguridad está atrasada"),
+                DomainText.t(
+                    "The last copy was $days days ago. The weekly copy should have run by now. Press Back up now to write one.",
+                    "La última copia fue hace $days ${if (days == 1L) "día" else "días"}. La copia semanal ya debería haberse ejecutado. Pulsa Respaldar ahora para escribir una.",
+                ),
                 days,
             )
             age >= DUE_SOON_MILLIS -> BackupStatus(
                 BackupState.DUE_SOON,
-                "Backup due soon",
-                if (verified) "The newest copy opened when tested. The weekly copy is due within a day."
-                else "The weekly copy is due within a day. Press Test backup to open the newest copy.",
+                DomainText.t("Backup due soon", "La copia de seguridad vence pronto"),
+                if (verified) DomainText.t(
+                    "The newest copy opened when tested. The weekly copy is due within a day.",
+                    "La copia más reciente se abrió al probarla. La copia semanal vence dentro de un día.",
+                ) else DomainText.t(
+                    "The weekly copy is due within a day. Press Test backup to open the newest copy.",
+                    "La copia semanal vence dentro de un día. Pulsa Probar respaldo para abrir la copia más reciente.",
+                ),
                 days,
             )
             verified -> BackupStatus(
                 BackupState.OK,
-                "Backup is healthy",
-                "The newest copy in the folder opened with your passphrase.",
+                DomainText.t("Backup is healthy", "La copia de seguridad está bien"),
+                DomainText.t(
+                    "The newest copy in the folder opened with your passphrase.",
+                    "La copia más reciente de la carpeta se abrió con tu frase de contraseña.",
+                ),
                 days,
             )
             else -> BackupStatus(
                 BackupState.OK,
-                "Backup written",
-                "Not tested yet. Press Test backup to open the newest copy.",
+                DomainText.t("Backup written", "Copia de seguridad escrita"),
+                DomainText.t(
+                    "Not tested yet. Press Test backup to open the newest copy.",
+                    "Aún sin probar. Pulsa Probar respaldo para abrir la copia más reciente.",
+                ),
                 days,
             )
         }
@@ -133,19 +162,33 @@ object BackupHealth {
         if (fromMillis <= 0L) return null
         val days = (nowMillis - fromMillis).coerceAtLeast(0L) / DAY_MILLIS
         return when {
-            days <= 0L -> "earlier today"
-            days == 1L -> "yesterday"
-            else -> "$days days ago"
+            days <= 0L -> DomainText.t("earlier today", "hoy más temprano")
+            days == 1L -> DomainText.t("yesterday", "ayer")
+            else -> DomainText.t(
+                "$days days ago",
+                "hace $days ${if (days == 1L) "día" else "días"}",
+            )
         }
     }
 
     /** One plain sentence for the result of testing the newest copy. */
     fun verifyLabel(result: BackupVerifyResult): String = when (result) {
         is BackupVerifyResult.Ok -> result.summary
-        BackupVerifyResult.NotSetUp -> "Choose a folder and a passphrase first."
-        BackupVerifyResult.NoFile -> "No sealed copy is in the folder yet. Press Back up now to write the first one."
-        BackupVerifyResult.WrongPassphrase ->
-            "The passphrase kept on this phone cannot open the newest copy. Check the passphrase, then test again."
-        is BackupVerifyResult.Damaged -> "The newest copy could not be opened: ${result.reason}."
+        BackupVerifyResult.NotSetUp -> DomainText.t(
+            "Choose a folder and a passphrase first.",
+            "Elige primero una carpeta y una frase de contraseña.",
+        )
+        BackupVerifyResult.NoFile -> DomainText.t(
+            "No sealed copy is in the folder yet. Press Back up now to write the first one.",
+            "Aún no hay ninguna copia sellada en la carpeta. Pulsa Respaldar ahora para escribir la primera.",
+        )
+        BackupVerifyResult.WrongPassphrase -> DomainText.t(
+            "The passphrase kept on this phone cannot open the newest copy. Check the passphrase, then test again.",
+            "La frase de contraseña guardada en este teléfono no puede abrir la copia más reciente. Revisa la frase de contraseña y prueba de nuevo.",
+        )
+        is BackupVerifyResult.Damaged -> DomainText.t(
+            "The newest copy could not be opened: ${result.reason}.",
+            "La copia más reciente no se pudo abrir: ${result.reason}.",
+        )
     }
 }

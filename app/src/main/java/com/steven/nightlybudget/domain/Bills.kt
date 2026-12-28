@@ -25,11 +25,20 @@ data class DueBill(
     /** "Rent is due tomorrow · $450.00", or "Rent was due 2 days ago · $450.00". */
     val line: String
         get() {
-            val whenText = when {
-                days < 0L -> "was due ${-days} day${if (days == -1L) "" else "s"} ago"
-                days == 0L -> "is due today"
-                days == 1L -> "is due tomorrow"
-                else -> "is due ${Dates.short(due)}"
+            val whenText = if (DomainText.isSpanish) {
+                when {
+                    days < 0L -> "venció hace ${-days} día${if (days == -1L) "" else "s"}"
+                    days == 0L -> "vence hoy"
+                    days == 1L -> "vence mañana"
+                    else -> "vence el ${Dates.short(due)}"
+                }
+            } else {
+                when {
+                    days < 0L -> "was due ${-days} day${if (days == -1L) "" else "s"} ago"
+                    days == 0L -> "is due today"
+                    days == 1L -> "is due tomorrow"
+                    else -> "is due ${Dates.short(due)}"
+                }
             }
             return "${item.name} $whenText · ${Money.format(amountCents)}"
         }

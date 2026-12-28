@@ -53,7 +53,7 @@ class QuickFareTileService : TileService() {
 
     private fun render() {
         val tile = qsTile ?: return
-        tile.label = "Log a fare"
+        tile.label = getString(R.string.shortcut_fare_short)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             tile.icon = Icon.createWithResource(this, R.drawable.ic_notification)
         }

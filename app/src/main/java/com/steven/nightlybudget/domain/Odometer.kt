@@ -42,13 +42,13 @@ object Odometer {
             val recorded = Dates.parse(shift.date) ?: return@forEach
             if (recorded == date) return@forEach
             if (shift.odometerTenths > 0) {
-                add(OdometerPoint(shift.odometerTenths, recorded, "a logged night"))
+                add(OdometerPoint(shift.odometerTenths, recorded, DomainText.t("a logged night", "una noche registrada")))
             }
         }
         state.fillUps.forEach { fill ->
             val date = Dates.parse(fill.date) ?: return@forEach
             if (fill.odometerTenths > 0) {
-                add(OdometerPoint(fill.odometerTenths, date, "a fill-up"))
+                add(OdometerPoint(fill.odometerTenths, date, DomainText.t("a fill-up", "una carga de gasolina")))
             }
         }
     }.sortedWith(compareByDescending<OdometerPoint> { it.date }.thenBy { it.tenths })
@@ -70,13 +70,19 @@ object Odometer {
         val from = last(state, date) ?: return OdometerMiles(
             tenths = 0,
             from = null,
-            problem = "No earlier reading to measure from — type the miles instead.",
+            problem = DomainText.t(
+                "No earlier reading to measure from — type the miles instead.",
+                "No hay una lectura anterior para medir — escribe las millas.",
+            ),
         )
         if (tenths < from.tenths) {
             return OdometerMiles(
                 tenths = 0,
                 from = from,
-                problem = "Below the last reading (${Fuel.odometerText(from.tenths)} mi).",
+                problem = DomainText.t(
+                    "Below the last reading (${Fuel.odometerText(from.tenths)} mi).",
+                    "Está por debajo de la última lectura (${Fuel.odometerText(from.tenths)} mi).",
+                ),
             )
         }
         val miles = tenths - from.tenths
@@ -84,15 +90,22 @@ object Odometer {
             return OdometerMiles(
                 tenths = 0,
                 from = from,
-                problem = "The same as the last reading, so no miles.",
+                problem = DomainText.t(
+                    "The same as the last reading, so no miles.",
+                    "Es igual a la última lectura, así que no hay millas.",
+                ),
             )
         }
         if (miles > MAX_STRETCH_TENTHS) {
             return OdometerMiles(
                 tenths = 0,
                 from = from,
-                problem = "More than ${MAX_STRETCH_TENTHS / 10} miles since " +
-                    "${Dates.short(from.date)} — check the reading.",
+                problem = DomainText.t(
+                    "More than ${MAX_STRETCH_TENTHS / 10} miles since " +
+                        "${Dates.short(from.date)} — check the reading.",
+                    "Más de ${MAX_STRETCH_TENTHS / 10} millas desde " +
+                        "el ${Dates.short(from.date)} — revisa la lectura.",
+                ),
             )
         }
         return OdometerMiles(miles, from, null)
@@ -101,7 +114,11 @@ object Odometer {
     /** "Last read 148230.5 mi on Nov 20 (a fill-up)." */
     fun hint(state: AppState, date: LocalDate): String? =
         last(state, date)?.let { point ->
-            "Last read ${Fuel.odometerText(point.tenths)} mi on ${Dates.short(point.date)} " +
-                "(${point.source})."
+            DomainText.t(
+                "Last read ${Fuel.odometerText(point.tenths)} mi on ${Dates.short(point.date)} " +
+                    "(${point.source}).",
+                "Última lectura: ${Fuel.odometerText(point.tenths)} mi el ${Dates.short(point.date)} " +
+                    "(${point.source}).",
+            )
         }
 }

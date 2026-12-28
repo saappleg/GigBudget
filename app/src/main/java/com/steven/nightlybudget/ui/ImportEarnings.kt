@@ -98,9 +98,7 @@ fun ImportEarningsDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    text = "Scan a screenshot or paste the text from one of your gig apps' " +
-                        "earnings screens, and say which app it is. Each night it recognises is " +
-                        "listed before anything is saved.",
+                    text = stringResource(R.string.ui_importearnings_intro),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -115,7 +113,7 @@ fun ImportEarningsDialog(
                 }
                 if (platforms.isEmpty()) {
                     Text(
-                        text = "No gig app is switched on. Turn one on in Settings → Gig apps.",
+                        text = stringResource(R.string.ui_importearnings_no_gig_app),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
@@ -130,14 +128,13 @@ fun ImportEarningsDialog(
                 )
                 when {
                     text.isBlank() -> Text(
-                        text = "Try: Mon, Mar 2   $131.40",
+                        text = stringResource(R.string.ui_importearnings_try_example),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
 
                     nights.isEmpty() -> Text(
-                        text = "No nights found yet. A weekday or a date next to each amount is " +
-                            "what makes a row readable.",
+                        text = stringResource(R.string.ui_importearnings_no_nights_found),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
@@ -145,8 +142,12 @@ fun ImportEarningsDialog(
                     else -> {
                         HorizontalDivider()
                         Text(
-                            text = "${nights.size} night${if (nights.size == 1) "" else "s"} · " +
+                            text = stringResource(
+                                if (nights.size == 1) R.string.ui_importearnings_nights_summary_one
+                                else R.string.ui_importearnings_nights_summary_many,
+                                nights.size,
                                 Money.format(EarningsImport.totalCents(nights)),
+                            ),
                             style = MaterialTheme.typography.titleSmall,
                         )
                         LazyColumn(
@@ -177,20 +178,19 @@ fun ImportEarningsDialog(
                         if (plan.amends.isNotEmpty()) {
                             Text(
                                 text = if (plan.amends.size == 1) {
-                                    "One of these is already logged, so its figure is replaced and " +
-                                        "the rest of that night is kept."
+                                    stringResource(R.string.ui_importearnings_amends_one)
                                 } else {
-                                    "${plan.amends.size} of these are already logged, so their " +
-                                        "figures are replaced and the rest of those nights are kept."
+                                    stringResource(
+                                        R.string.ui_importearnings_amends_many,
+                                        plan.amends.size,
+                                    )
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.primary,
                             )
                         }
                         Text(
-                            text = "A time on the screen is kept with the night, so the hour it " +
-                                "paid can be read later. Totals and week headers are skipped, so a " +
-                                "summary cannot import itself twice.",
+                            text = stringResource(R.string.ui_importearnings_time_note),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -202,7 +202,12 @@ fun ImportEarningsDialog(
             TextButton(
                 enabled = planResult != null && !plan.isEmpty && platforms.isNotEmpty(),
                 onClick = { onImport(plan) },
-            ) { Text(if (plan.isEmpty) "Import" else "Import ${plan.nights}") }
+            ) {
+                Text(
+                    if (plan.isEmpty) stringResource(R.string.ui_settingsscreen_import)
+                    else stringResource(R.string.ui_importearnings_import_count, plan.nights),
+                )
+            }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) } },
     )

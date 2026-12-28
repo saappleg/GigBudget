@@ -70,9 +70,20 @@ internal fun widgetViews(
     val progress = if (total > 0L) covered.toFloat() / total else 0f
     val next = target.nextShift
     val night = when {
-        next == null -> "No night planned"
-        next.date == target.today -> "Tonight"
-        else -> "${Dates.relative(next.date, target.today)} · ${Dates.short(next.date)}"
+        next == null -> context.getString(R.string.ui_budgetapp_no_night_planned)
+        next.date == target.today -> context.getString(R.string.widget_preview_night)
+        else -> {
+            val relative = if (next.date == target.today.plusDays(1)) {
+                context.getString(R.string.ui_budgetwidget_tomorrow_night)
+            } else {
+                Dates.relative(next.date, target.today)
+            }
+            context.getString(
+                R.string.ui_budgetwidget_night_with_date,
+                relative,
+                Dates.short(next.date),
+            )
+        }
     }
     // The widget leads with what is left, exactly like the shade, the hero and the tile. It used to
     // print the gross target above a caption about what was still to earn, so two surfaces could
@@ -81,9 +92,12 @@ internal fun widgetViews(
     // The hero's own three sentences, so the card and the widget cannot describe the same night in
     // two different ways.
     val caption = when {
-        total <= 0L -> "nothing due on this night"
-        remaining <= 0L -> "covered by the money you already have"
-        else -> "still to earn · ${Money.format(total)} target"
+        total <= 0L -> context.getString(R.string.ui_budgetwidget_nothing_due)
+        remaining <= 0L -> context.getString(R.string.ui_budgetwidget_covered_by_available)
+        else -> context.getString(
+            R.string.ui_budgetwidget_still_to_earn_target,
+            Money.format(total),
+        )
     }
     // Measure against the launcher's actual available bounds, not a fixed grid assumption.
     val compact = widthDp < 200 || heightDp < 145

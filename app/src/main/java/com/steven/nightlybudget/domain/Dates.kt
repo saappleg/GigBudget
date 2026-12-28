@@ -7,14 +7,11 @@ import java.time.LocalTime
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.util.Locale
+import java.time.format.TextStyle
 
 object Dates {
     val iso: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE
-    private val short: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
-    private val withYear: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
     private val clock: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
-    private val clockLabel: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
 
     fun parse(value: String?): LocalDate? {
         if (value.isNullOrBlank()) return null
@@ -40,17 +37,18 @@ object Dates {
     fun timeKey(time: LocalTime): String = time.format(clock)
 
     /** "9:30 PM" for the screen. */
-    fun clockLabel(time: LocalTime): String = time.format(clockLabel)
+    fun clockLabel(time: LocalTime): String = time.format(DomainText.formatter("h:mm a"))
 
-    fun short(date: LocalDate): String = date.format(short)
+    fun short(date: LocalDate): String = date.format(DomainText.formatter("EEE, MMM d"))
 
-    fun withYear(date: LocalDate): String = date.format(withYear)
+    fun withYear(date: LocalDate): String = date.format(DomainText.formatter("MMM d, yyyy"))
 
-    fun weekdayInitial(day: DayOfWeek): String = day.name.take(1)
+    fun weekdayInitial(day: DayOfWeek): String =
+        day.getDisplayName(TextStyle.NARROW, DomainText.locale)
 
     fun relative(date: LocalDate, today: LocalDate): String = when {
-        date == today -> "Tonight"
-        date == today.plusDays(1) -> "Tomorrow night"
+        date == today -> DomainText.t("Tonight", "Esta noche")
+        date == today.plusDays(1) -> DomainText.t("Tomorrow night", "Mañana por la noche")
         date.isBefore(today) -> short(date)
         else -> short(date)
     }

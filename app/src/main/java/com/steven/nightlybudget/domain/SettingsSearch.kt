@@ -19,156 +19,334 @@ data class SettingsSearchResult(
  */
 object SettingsSearch {
     /** Fold-out keys, in the order the screen lays them out, with their titles. */
-    val sections: Map<String, String> = linkedMapOf(
-        "shift" to "Shift schedule",
-        "floor" to "Hourly earning floor",
-        "alerts" to "Alerts & live display",
-        "look" to "Appearance",
-        "options" to "Plan & options",
-        "gigs" to "Accounts & apps",
-        "bills" to "Bills",
-        "car" to "The car",
-        "security" to "Privacy & security",
-        "health" to "Health check",
-        "reports" to "Reports",
-        "data" to "Data",
-        "widget" to "Home screen",
-        "release" to "Release readiness",
-    )
+    val sections: Map<String, String>
+        get() = linkedMapOf(
+            "shift" to DomainText.t("Shift schedule", "Horario de turnos"),
+            "floor" to DomainText.t("Hourly earning floor", "Piso de ganancia por hora"),
+            "alerts" to DomainText.t("Alerts & live display", "Alertas y pantalla en vivo"),
+            "look" to DomainText.t("Appearance", "Apariencia"),
+            "options" to DomainText.t("Plan & options", "Plan y opciones"),
+            "gigs" to DomainText.t("Accounts & apps", "Cuentas y apps"),
+            "bills" to DomainText.t("Bills", "Facturas"),
+            "car" to DomainText.t("The car", "El auto"),
+            "security" to DomainText.t("Privacy & security", "Privacidad y seguridad"),
+            "health" to DomainText.t("Health check", "Comprobación de estado"),
+            "reports" to DomainText.t("Reports", "Informes"),
+            "data" to DomainText.t("Data", "Datos"),
+            "widget" to DomainText.t("Home screen", "Pantalla de inicio"),
+            "release" to DomainText.t("Release readiness", "Preparación para publicación"),
+        )
 
-    private data class Entry(val title: String, val sectionKey: String, val keywords: List<String>)
+    private data class Entry(
+        val title: String,
+        val titleEs: String,
+        val sectionKey: String,
+        val keywords: List<String>,
+    )
 
     private val entries = listOf(
         Entry(
             "Shift schedule",
+            "Horario de turnos",
             "shift",
             listOf(
                 "shift", "start", "end", "cutoff", "cut-off", "budget day", "hours",
                 "per-night", "copy times", "window", "default shift", "quick shift length",
+                "turno", "horario", "inicio", "fin", "corte", "día de presupuesto", "horas",
+                "por noche", "copiar horas", "ventana", "turno predeterminado", "duración",
             ),
         ),
         Entry(
             "Per-night hours",
+            "Horas por noche",
             "shift",
-            listOf("weekday", "night", "shift window", "override", "copy times", "different hours"),
+            listOf(
+                "weekday", "night", "shift window", "override", "copy times", "different hours",
+                "entre semana", "noche", "ventana de turno", "anular", "copiar horas",
+                "horas diferentes", "por noche",
+            ),
         ),
-        Entry("Hourly earning floor", "floor", listOf("floor", "hour", "hourly", "rate", "thin night", "grade")),
-        Entry("Shift reminder", "alerts", listOf("reminder", "notification", "alerts", "shift", "before")),
-        Entry("Mid-shift warning", "alerts", listOf("pace", "warning", "behind pace", "notification")),
+        Entry(
+            "Hourly earning floor",
+            "Piso de ganancia por hora",
+            "floor",
+            listOf(
+                "floor", "hour", "hourly", "rate", "thin night", "grade",
+                "piso", "hora", "por hora", "tarifa", "noche floja", "calificación", "umbral", "mínimo",
+            ),
+        ),
+        Entry(
+            "Shift reminder",
+            "Recordatorio de turno",
+            "alerts",
+            listOf(
+                "reminder", "notification", "alerts", "shift", "before",
+                "recordatorio", "notificación", "alertas", "turno", "antes",
+            ),
+        ),
+        Entry(
+            "Mid-shift warning",
+            "Aviso a mitad del turno",
+            "alerts",
+            listOf(
+                "pace", "warning", "behind pace", "notification",
+                "ritmo", "aviso", "atrasado", "notificación", "mitad",
+            ),
+        ),
         Entry(
             "Tonight's number notification",
+            "Notificación de la cifra de esta noche",
             "alerts",
-            listOf("live", "notification", "ongoing", "number", "always visible"),
+            listOf(
+                "live", "notification", "ongoing", "number", "always visible",
+                "en vivo", "notificación", "permanente", "cifra", "siempre visible", "esta noche",
+            ),
         ),
         Entry(
             "Remind me to log a missing night",
+            "Recordarme registrar una noche faltante",
             "alerts",
-            listOf("missing log", "nudge", "log", "reminder", "night", "notification"),
+            listOf(
+                "missing log", "nudge", "log", "reminder", "night", "notification",
+                "registro faltante", "recordatorio", "registrar", "noche", "notificación", "falta",
+            ),
         ),
         Entry(
             "Battery optimisation",
+            "Optimización de batería",
             "alerts",
-            listOf("battery", "optimisation", "optimization", "delayed reminders", "background"),
+            listOf(
+                "battery", "optimisation", "optimization", "delayed reminders", "background",
+                "batería", "optimización", "recordatorios retrasados", "segundo plano",
+            ),
         ),
-        Entry("Appearance", "look", listOf("theme", "dark", "light", "appearance", "mode", "phone")),
+        Entry(
+            "Appearance",
+            "Apariencia",
+            "look",
+            listOf(
+                "theme", "dark", "light", "appearance", "mode", "phone",
+                "tema", "oscuro", "claro", "apariencia", "modo", "teléfono",
+            ),
+        ),
         Entry(
             "Plan & options",
+            "Plan y opciones",
             "options",
             listOf(
                 "pro", "plan", "options", "billing", "subscription", "purchase", "upgrade",
                 "buy", "trial", "unlock",
+                "opciones", "facturación", "suscripción", "compra", "mejorar", "comprar",
+                "prueba", "desbloquear",
             ),
         ),
         Entry(
             "Add or remove accounts",
+            "Agregar o quitar cuentas",
             "gigs",
             listOf(
                 "account", "accounts", "add account", "remove account", "rename", "move balance",
                 "bank", "second bank", "savings", "checking", "cash", "custom", "delete",
+                "cuenta", "cuentas", "agregar cuenta", "quitar cuenta", "renombrar", "mover saldo",
+                "banco", "segundo banco", "ahorros", "cheques", "efectivo", "personalizada", "eliminar",
             ),
         ),
         Entry(
             "Auto-transfer payouts",
+            "Transferencia automática de pagos",
             "gigs",
             listOf(
                 "auto-transfer", "auto transfer", "payout", "payouts", "percent", "share",
                 "sweep", "savings", "bills account",
+                "transferencia automática", "transferencia", "pago", "pagos", "porcentaje",
+                "parte", "ahorro", "ahorros", "cuenta de facturas",
             ),
         ),
         Entry(
             "Gig apps",
+            "Apps de reparto",
             "gigs",
-            listOf("apps", "platforms", "uber", "lyft", "doordash", "spark", "flex", "enable", "turn off"),
+            listOf(
+                "apps", "platforms", "uber", "lyft", "doordash", "spark", "flex", "enable", "turn off",
+                "aplicaciones", "plataformas", "activar", "desactivar", "apagar",
+            ),
         ),
-        Entry("Set money aside first", "bills", listOf("set aside", "envelope", "reserve", "bills", "mark paid")),
+        Entry(
+            "Set money aside first",
+            "Apartar dinero primero",
+            "bills",
+            listOf(
+                "set aside", "envelope", "reserve", "bills", "mark paid",
+                "apartar", "reservar", "sobre", "facturas", "marcar pagada", "ahorrar",
+            ),
+        ),
         Entry(
             "Payout timing by app",
+            "Horario de pago por app",
             "bills",
-            listOf("payout", "instant", "weekly", "pending", "timing", "bills"),
+            listOf(
+                "payout", "instant", "weekly", "pending", "timing", "bills",
+                "pago", "instantáneo", "semanal", "pendiente", "horario", "facturas",
+            ),
         ),
         Entry(
             "Service due",
+            "Servicio pendiente",
             "car",
-            listOf("service", "oil change", "maintenance", "odometer", "interval", "vehicle", "car"),
+            listOf(
+                "service", "oil change", "maintenance", "odometer", "interval", "vehicle", "car",
+                "servicio", "mantenimiento", "cambio de aceite", "odómetro", "intervalo",
+                "vehículo", "auto", "carro",
+            ),
         ),
         Entry(
             "Measured cost per mile",
+            "Costo medido por milla",
             "car",
             listOf(
                 "cost per mile", "wear", "upkeep", "repairs", "tyres", "insurance",
                 "vehicle", "car", "mileage",
+                "costo por milla", "desgaste", "mantenimiento", "reparaciones", "llantas",
+                "seguro", "vehículo", "auto", "millaje", "millas",
             ),
         ),
         Entry(
             "Require phone unlock",
+            "Requerir desbloqueo del teléfono",
             "security",
-            listOf("lock", "unlock", "pin", "fingerprint", "security", "privacy", "auto lock"),
+            listOf(
+                "lock", "unlock", "pin", "fingerprint", "security", "privacy", "auto lock",
+                "bloqueo", "desbloquear", "huella", "seguridad", "privacidad", "bloqueo automático",
+            ),
         ),
-        Entry("Gemini key", "security", listOf("gemini", "key", "api", "coach", "privacy", "security")),
+        Entry(
+            "Gemini key",
+            "Clave de Gemini",
+            "security",
+            listOf(
+                "gemini", "key", "api", "coach", "privacy", "security",
+                "clave", "privacidad", "seguridad",
+            ),
+        ),
         Entry(
             "What leaves this phone",
+            "Qué sale de este teléfono",
             "security",
-            listOf("privacy", "data", "leaves", "plaid", "gemini", "security"),
+            listOf(
+                "privacy", "data", "leaves", "plaid", "gemini", "security",
+                "privacidad", "datos", "sale", "salen", "seguridad", "teléfono",
+            ),
         ),
-        Entry("Health check", "health", listOf("health", "check", "diagnostics", "permissions", "self check")),
-        Entry("CSV export", "reports", listOf("csv", "export", "report", "reports", "sheet", "download")),
+        Entry(
+            "Health check",
+            "Comprobación de estado",
+            "health",
+            listOf(
+                "health", "check", "diagnostics", "permissions", "self check",
+                "salud", "estado", "comprobación", "diagnóstico", "permisos", "autoverificación",
+            ),
+        ),
+        Entry(
+            "CSV export",
+            "Exportación CSV",
+            "reports",
+            listOf(
+                "csv", "export", "report", "reports", "sheet", "download",
+                "exportar", "exportación", "informe", "informes", "hoja", "descargar",
+            ),
+        ),
         Entry(
             "Quarterly tax pack",
+            "Paquete fiscal trimestral",
             "reports",
             listOf(
                 "tax", "taxes", "quarter", "quarterly", "pack", "1099", "1099-k", "preparer",
                 "export", "report", "reports", "tax payment",
+                "impuesto", "impuestos", "trimestre", "trimestral", "paquete", "preparador",
+                "exportar", "informe", "informes", "pago de impuestos",
             ),
         ),
         Entry(
             "Backup & restore",
+            "Copia de seguridad y restauración",
             "data",
-            listOf("backup", "backups", "restore", "import", "export", "sealed", "json", "file"),
+            listOf(
+                "backup", "backups", "restore", "import", "export", "sealed", "json", "file",
+                "copia", "copias", "respaldo", "restaurar", "restauración", "importar",
+                "exportar", "sellada", "archivo",
+            ),
         ),
         Entry(
             "Weekly sealed copy",
+            "Copia semanal sellada",
             "data",
-            listOf("backup", "weekly", "sealed", "folder", "passphrase", "copy", "test backup", "cloud"),
+            listOf(
+                "backup", "weekly", "sealed", "folder", "passphrase", "copy", "test backup", "cloud",
+                "copia", "respaldo", "semanal", "sellada", "carpeta", "frase de contraseña",
+                "probar respaldo", "nube",
+            ),
         ),
-        Entry("Restore points", "data", listOf("restore", "points", "snapshots", "undo", "backup")),
-        Entry("Demonstration data", "data", listOf("demo", "clear", "wipe", "erase", "reset")),
-        Entry("Setup walkthrough", "data", listOf("walkthrough", "tour", "setup", "help")),
+        Entry(
+            "Restore points",
+            "Puntos de restauración",
+            "data",
+            listOf(
+                "restore", "points", "snapshots", "undo", "backup",
+                "restaurar", "restauración", "puntos", "punto", "instantáneas", "deshacer", "copia",
+            ),
+        ),
+        Entry(
+            "Demonstration data",
+            "Datos de demostración",
+            "data",
+            listOf(
+                "demo", "clear", "wipe", "erase", "reset",
+                "demostración", "borrar", "limpiar", "reiniciar", "eliminar",
+            ),
+        ),
+        Entry(
+            "Setup walkthrough",
+            "Tutorial de configuración",
+            "data",
+            listOf("walkthrough", "tour", "setup", "help", "guía", "recorrido", "configuración", "ayuda"),
+        ),
         Entry(
             "Widget",
+            "Widget",
             "widget",
-            listOf("widget", "home screen", "redraw", "quick settings", "tile", "log a fare"),
+            listOf(
+                "widget", "home screen", "redraw", "quick settings", "tile", "log a fare",
+                "pantalla de inicio", "redibujar", "ajustes rápidos", "mosaico", "registrar tarifa",
+            ),
         ),
-        Entry("Problem log", "widget", listOf("problem", "log", "diagnostics", "errors", "copy")),
-        Entry("Tonight's numbers", "widget", listOf("numbers", "copy", "diagnostics", "snapshot")),
-        Entry("Release readiness", "release", listOf("version", "release", "build", "signed", "target sdk")),
+        Entry(
+            "Problem log",
+            "Registro de problemas",
+            "widget",
+            listOf(
+                "problem", "log", "diagnostics", "errors", "copy",
+                "problema", "registro", "diagnóstico", "errores", "copiar",
+            ),
+        ),
+        Entry(
+            "Tonight's numbers",
+            "Cifras de esta noche",
+            "widget",
+            listOf(
+                "numbers", "copy", "diagnostics", "snapshot",
+                "cifras", "números", "copiar", "diagnóstico", "instantánea",
+            ),
+        ),
+        Entry(
+            "Release readiness",
+            "Preparación para publicación",
+            "release",
+            listOf(
+                "version", "release", "build", "signed", "target sdk",
+                "versión", "lanzamiento", "compilación", "firmado", "sdk objetivo", "publicar",
+            ),
+        ),
     )
-
-    private val normalized: List<Pair<Entry, String>> = entries.map { entry ->
-        entry to (
-            entry.title + " " + sections[entry.sectionKey].orEmpty() + " " +
-                entry.keywords.joinToString(" ")
-            ).lowercase(Locale.ROOT)
-    }
 
     /** Matches for [query], in the order the settings are laid out. Blank input matches nothing. */
     fun find(query: String): List<SettingsSearchResult> {
@@ -176,13 +354,22 @@ object SettingsSearch {
             .split(Regex("\\s+"))
             .filter { it.isNotBlank() }
         if (tokens.isEmpty()) return emptyList()
-        return normalized.asSequence()
+        val sectionTitles = sections
+        return entries.asSequence()
+            .map { entry ->
+                val title = if (DomainText.isSpanish) entry.titleEs else entry.title
+                val haystack = (
+                    title + " " + sectionTitles[entry.sectionKey].orEmpty() + " " +
+                        entry.keywords.joinToString(" ")
+                    ).lowercase(Locale.ROOT)
+                entry to haystack
+            }
             .filter { (_, haystack) -> tokens.all { token -> haystack.contains(token) } }
             .map { (entry, _) ->
                 SettingsSearchResult(
-                    title = entry.title,
+                    title = if (DomainText.isSpanish) entry.titleEs else entry.title,
                     sectionKey = entry.sectionKey,
-                    sectionTitle = sections[entry.sectionKey].orEmpty(),
+                    sectionTitle = sectionTitles[entry.sectionKey].orEmpty(),
                 )
             }
             .toList()

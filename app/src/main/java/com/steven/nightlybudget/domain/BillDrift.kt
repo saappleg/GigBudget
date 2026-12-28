@@ -20,8 +20,12 @@ data class PriceDrift(
 
     /** What the bill card prints: what it has actually been costing. */
     val line: String
-        get() = "${Money.format(paidCents)} paid the last $payments times · " +
-            "the bill says ${Money.format(billCents)}"
+        get() = DomainText.t(
+            "${Money.format(paidCents)} paid the last $payments times · " +
+                "the bill says ${Money.format(billCents)}",
+            "Se pagó ${Money.format(paidCents)} las últimas $payments veces · " +
+                "la factura dice ${Money.format(billCents)}",
+        )
 }
 
 object BillDrift {

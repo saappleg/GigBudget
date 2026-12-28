@@ -28,8 +28,12 @@ object QuickShortcuts {
                 putExtra(MainActivity.EXTRA_FARE_PLATFORM, account.name)
             }
             ShortcutInfoCompat.Builder(context, PREFIX + account.id)
-                .setShortLabel("${account.label} fare".take(25))
-                .setLongLabel("Log a ${account.label} fare".take(40))
+                .setShortLabel(
+                    context.getString(R.string.ui_quickshortcuts_short_label, account.label).take(25),
+                )
+                .setLongLabel(
+                    context.getString(R.string.ui_quickshortcuts_long_label, account.label).take(40),
+                )
                 .setIcon(IconCompat.createWithResource(context, R.drawable.ic_launcher_foreground))
                 .setIntent(open)
                 .build()

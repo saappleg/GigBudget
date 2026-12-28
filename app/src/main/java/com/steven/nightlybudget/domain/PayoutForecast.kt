@@ -41,7 +41,7 @@ data class PayoutForecastReading(
     val hasHistory: Boolean get() = weeklyLines.any { it.hasHistory }
     val isEmpty: Boolean get() = lines.isEmpty()
 
-    /** All weekly platforms share the driver's payout day, so the earliest date is the next one. */
+    /** Each weekly platform uses its own payout day; the earliest date is the next one. */
     val expectedDate: LocalDate? get() = weeklyLines.mapNotNull { it.expectedDate }.minOrNull()
 }
 
@@ -64,7 +64,6 @@ object PayoutForecast {
         today.with(TemporalAdjusters.nextOrSame(payoutDay))
 
     fun read(state: AppState, today: LocalDate): PayoutForecastReading {
-        val date = nextPayoutDate(today, state.settings.payoutDay)
         val lines = state.platforms().map { platform ->
             if (state.payoutTiming(platform) != PayoutTiming.WEEKLY) {
                 PlatformForecast(
@@ -78,7 +77,7 @@ object PayoutForecast {
                 PlatformForecast(
                     platform = platform,
                     pendingCents = state.pendingBalance(platform).coerceAtLeast(0L),
-                    expectedDate = date,
+                    expectedDate = nextPayoutDate(today, state.settings.payoutDayFor(platform)),
                     instant = false,
                     historyCount = recent.size,
                     typicalCents = if (recent.isEmpty()) null else recent.sumOf { it.cents } / recent.size,

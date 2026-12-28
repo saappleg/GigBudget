@@ -41,18 +41,36 @@ data class WeekClose(
     /** What this week came to, in one line. */
     val headline: String
         get() = when {
-            nightsWorked == 0 && targetCents <= 0L -> "Nothing logged this week"
-            nightsWorked == 0 -> "${Money.format(targetCents)} was due · nothing logged yet"
-            surplusCents > 0L -> "${Money.format(surplusCents)} over the week's target"
-            gapCents > 0L -> "${Money.format(gapCents)} short of the week's target"
-            else -> "Landing exactly on the week's target"
+            nightsWorked == 0 && targetCents <= 0L ->
+                DomainText.t("Nothing logged this week", "Nada registrado esta semana")
+            nightsWorked == 0 -> DomainText.t(
+                "${Money.format(targetCents)} was due · nothing logged yet",
+                "Faltaban ${Money.format(targetCents)} · aún no hay nada registrado",
+            )
+            surplusCents > 0L -> DomainText.t(
+                "${Money.format(surplusCents)} over the week's target",
+                "${Money.format(surplusCents)} por encima de la meta de la semana",
+            )
+            gapCents > 0L -> DomainText.t(
+                "${Money.format(gapCents)} short of the week's target",
+                "${Money.format(gapCents)} por debajo de la meta de la semana",
+            )
+            else -> DomainText.t(
+                "Landing exactly on the week's target",
+                "Justo en la meta de la semana",
+            )
         }
 
     /** The working, so the headline can be checked instead of trusted. */
     val detail: String
-        get() = "${Money.format(earnedCents)} earned · ${Money.format(spentCents)} gas & food " +
-            "· ${Money.format(targetCents)} to make over $nightsPlanned " +
-            "night${if (nightsPlanned == 1) "" else "s"}"
+        get() = DomainText.t(
+            "${Money.format(earnedCents)} earned · ${Money.format(spentCents)} gas & food " +
+                "· ${Money.format(targetCents)} to make over $nightsPlanned " +
+                "night${if (nightsPlanned == 1) "" else "s"}",
+            "${Money.format(earnedCents)} ganados · ${Money.format(spentCents)} de gasolina y comida " +
+                "· ${Money.format(targetCents)} por hacer en $nightsPlanned " +
+                "noche${if (nightsPlanned == 1) "" else "s"}",
+        )
 }
 
 object SettleUp {

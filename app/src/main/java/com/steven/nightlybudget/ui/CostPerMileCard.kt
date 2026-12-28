@@ -13,7 +13,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.steven.nightlybudget.R
 import com.steven.nightlybudget.domain.AppState
 import com.steven.nightlybudget.domain.CostPerMile
 import com.steven.nightlybudget.domain.Money
@@ -34,10 +36,12 @@ fun CostPerMileCard(state: AppState, today: LocalDate, modifier: Modifier = Modi
     }
     PanelCard(modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("Measured cost per mile", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Your upkeep plan beside what repairs, tyres, services and insurance actually " +
-                    "cost per mile driven. Fuel is kept out of the comparison.",
+                stringResource(R.string.ui_costpermilecard_measured_cost_per_mile),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                stringResource(R.string.ui_costpermilecard_intro),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -45,9 +49,7 @@ fun CostPerMileCard(state: AppState, today: LocalDate, modifier: Modifier = Modi
 
             if (!reading.hasReading) {
                 Text(
-                    "Add the yearly upkeep and miles in Settings → The car to set a plan. Log a " +
-                        "repair, tyres or insurance in Money → Car cost history to measure what " +
-                        "the car really costs.",
+                    stringResource(R.string.ui_costpermilecard_empty),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -56,12 +58,12 @@ fun CostPerMileCard(state: AppState, today: LocalDate, modifier: Modifier = Modi
 
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 StatTile(
-                    "Planned in Settings",
+                    stringResource(R.string.ui_costpermilecard_planned_in_settings),
                     reading.estimateLabel,
                     Modifier.weight(1f),
                 )
                 StatTile(
-                    "Logged costs",
+                    stringResource(R.string.ui_costpermilecard_logged_costs),
                     reading.measuredLabel,
                     Modifier.weight(1f),
                     valueColor = if (reading.aboveEstimate) {
@@ -76,26 +78,37 @@ fun CostPerMileCard(state: AppState, today: LocalDate, modifier: Modifier = Modi
                 Spacer(Modifier.height(8.dp))
                 when {
                     !reading.hasEstimate -> Text(
-                        "Measured ${reading.measuredLabel} from your logged costs. Add the yearly " +
-                            "upkeep in Settings → The car to compare it with a plan.",
+                        stringResource(
+                            R.string.ui_costpermilecard_measured_no_plan,
+                            reading.measuredLabel,
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     reading.aboveEstimate -> Text(
-                        "Measured ${reading.measuredLabel} against a planned ${reading.estimateLabel}: " +
-                            "the car is costing more than the plan.",
+                        stringResource(
+                            R.string.ui_costpermilecard_measured_above,
+                            reading.measuredLabel,
+                            reading.estimateLabel,
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
                     reading.belowEstimate -> Text(
-                        "Measured ${reading.measuredLabel} against a planned ${reading.estimateLabel}: " +
-                            "the plan is holding.",
+                        stringResource(
+                            R.string.ui_costpermilecard_measured_below,
+                            reading.measuredLabel,
+                            reading.estimateLabel,
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     else -> Text(
-                        "Measured ${reading.measuredLabel}, the same as the planned " +
-                            "${reading.estimateLabel}.",
+                        stringResource(
+                            R.string.ui_costpermilecard_measured_same,
+                            reading.measuredLabel,
+                            reading.estimateLabel,
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -104,8 +117,16 @@ fun CostPerMileCard(state: AppState, today: LocalDate, modifier: Modifier = Modi
                 if (sample != null) {
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "From ${reading.totalCostLabel} across ${reading.costRows} " +
-                            "${if (reading.costRows == 1) "cost" else "costs"} over $sample.",
+                        stringResource(
+                            R.string.ui_costpermilecard_from_sample,
+                            reading.totalCostLabel,
+                            reading.costRows,
+                            stringResource(
+                                if (reading.costRows == 1) R.string.ui_costpermilecard_cost_one
+                                else R.string.ui_costpermilecard_cost_other,
+                            ),
+                            sample,
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -113,8 +134,11 @@ fun CostPerMileCard(state: AppState, today: LocalDate, modifier: Modifier = Modi
                 if (reading.smallSample) {
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "Small sample: under ${CostPerMile.SMALL_SAMPLE_MILES} miles or " +
-                            "${CostPerMile.SMALL_SAMPLE_DAYS} days. Treat it as a hint, not a rate yet.",
+                        stringResource(
+                            R.string.ui_costpermilecard_small_sample,
+                            CostPerMile.SMALL_SAMPLE_MILES,
+                            CostPerMile.SMALL_SAMPLE_DAYS,
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -123,11 +147,12 @@ fun CostPerMileCard(state: AppState, today: LocalDate, modifier: Modifier = Modi
                 Spacer(Modifier.height(8.dp))
                 Text(
                     text = if (reading.totalCostCents > 0L) {
-                        "${reading.totalCostLabel} in logged costs, but no miles to divide it by. " +
-                            "Log an odometer reading on a fill-up or at close-out."
+                        stringResource(
+                            R.string.ui_costpermilecard_no_miles,
+                            reading.totalCostLabel,
+                        )
                     } else {
-                        "No repairs, tyres, services or insurance logged yet. Add a car cost in " +
-                            "Money → Car cost history to measure this."
+                        stringResource(R.string.ui_costpermilecard_nothing_logged)
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -138,10 +163,12 @@ fun CostPerMileCard(state: AppState, today: LocalDate, modifier: Modifier = Modi
                 Spacer(Modifier.height(10.dp))
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                 Spacer(Modifier.height(6.dp))
-                KeyValueRow("Fuel, logged separately", "${Money.format(reading.fuelPerMileCents)}/mi")
+                KeyValueRow(
+                    stringResource(R.string.ui_costpermilecard_fuel_separate),
+                    "${Money.format(reading.fuelPerMileCents)}/mi",
+                )
                 Text(
-                    "From two full tanks. Not added to the logged wear figure, because a pump " +
-                        "receipt is already counted as fuel spending.",
+                    stringResource(R.string.ui_costpermilecard_fuel_note),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

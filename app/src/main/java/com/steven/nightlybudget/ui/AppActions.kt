@@ -1,6 +1,7 @@
 package com.steven.nightlybudget.ui
 
 import com.steven.nightlybudget.domain.Account
+import com.steven.nightlybudget.domain.AutoTransfer
 import com.steven.nightlybudget.domain.AccountKind
 import com.steven.nightlybudget.domain.BudgetItem
 import com.steven.nightlybudget.domain.CarCost
@@ -56,6 +57,9 @@ interface AppActions {
     fun toggleDrivingDay(day: DayOfWeek)
     fun setDrivingDays(days: Set<DayOfWeek>)
     fun setPayoutDay(day: DayOfWeek)
+
+    /** Chooses one weekly app's payout weekday; null puts it back on the shared pay-week day. */
+    fun setPayoutDayFor(platform: Account, day: DayOfWeek?)
     fun setBackupBalanceLimit(platform: Account, cents: Long)
     fun recordBackupAdvance(platform: Account, depositedTo: Account?, cents: Long): Boolean
     fun recordBackupRepayment(platform: Account, paidFrom: Account?, cents: Long): Boolean
@@ -143,6 +147,9 @@ interface AppActions {
     /** Sets or clears the standing payout rule. A null [from] turns the rule off. */
     fun setAutoTransfer(from: Account?, to: Account?, percent: Int): Boolean
 
+    /** Replaces all standing payout rules as one set. */
+    fun setAutoTransfers(rules: List<AutoTransfer>): Boolean
+
     /** The payout arrived: pending platform money becomes spendable. */
     fun markPayoutLanded()
 
@@ -187,6 +194,9 @@ interface AppActions {
     /** The share of earnings held back for tax; 0 turns the envelope off. */
     fun setTaxPercent(percent: Int)
 
+    /** The driver's own cents per mile for a mileage deduction; 0 turns it off. */
+    fun setMileageRate(cents: Long)
+
     /** Records a tax payment that covers earnings through [paidThrough]. */
     fun recordTaxPayment(paidThrough: LocalDate)
 
@@ -195,6 +205,12 @@ interface AppActions {
 
     /** Reminder after a scheduled shift when no shift is logged for that date. */
     fun setLogNudgeEnabled(enabled: Boolean)
+
+    /** Reminder on each weekly payout day when money is waiting. */
+    fun setPayoutReminderEnabled(enabled: Boolean)
+
+    /** Reminder seven days before each estimated tax deadline. */
+    fun setTaxReminderEnabled(enabled: Boolean)
 
     /** One dated cost the car needed: a repair, tyres, the insurance renewal. */
     fun addCarCost(cost: CarCost)
@@ -328,6 +344,7 @@ object NoopActions : AppActions {
     override fun toggleDrivingDay(day: DayOfWeek) = Unit
     override fun setDrivingDays(days: Set<DayOfWeek>) = Unit
     override fun setPayoutDay(day: DayOfWeek) = Unit
+    override fun setPayoutDayFor(platform: Account, day: DayOfWeek?) = Unit
     override fun setBackupBalanceLimit(platform: Account, cents: Long) = Unit
     override fun recordBackupAdvance(platform: Account, depositedTo: Account?, cents: Long): Boolean = false
     override fun recordBackupRepayment(platform: Account, paidFrom: Account?, cents: Long): Boolean = false
@@ -370,6 +387,7 @@ object NoopActions : AppActions {
     override fun renameAccount(account: Account, label: String): Boolean = false
     override fun removeAccount(account: Account, moveTo: Account?): Boolean = false
     override fun setAutoTransfer(from: Account?, to: Account?, percent: Int): Boolean = false
+    override fun setAutoTransfers(rules: List<AutoTransfer>): Boolean = false
     override fun markPayoutLanded() = Unit
     override fun markPayoutLanded(platform: Account, cents: Long) = Unit
     override fun setPaused(itemId: String, paused: Boolean) = Unit
@@ -389,9 +407,12 @@ object NoopActions : AppActions {
     ) = Unit
     override fun setNightFloor(cents: Long) = Unit
     override fun setTaxPercent(percent: Int) = Unit
+    override fun setMileageRate(cents: Long) = Unit
     override fun recordTaxPayment(paidThrough: LocalDate) = Unit
     override fun setServiceTracking(intervalMiles: Int, lastServiceMiles: Int, lastServiceDate: LocalDate?) = Unit
     override fun setLogNudgeEnabled(enabled: Boolean) = Unit
+    override fun setPayoutReminderEnabled(enabled: Boolean) = Unit
+    override fun setTaxReminderEnabled(enabled: Boolean) = Unit
     override fun addCarCost(cost: CarCost) = Unit
     override fun deleteCarCost(id: String) = Unit
     override fun addPayout(payout: Payout) = Unit

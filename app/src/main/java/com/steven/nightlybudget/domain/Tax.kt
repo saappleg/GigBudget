@@ -24,8 +24,16 @@ data class TaxReading(
 ) {
     val enabled: Boolean get() = percent > 0
     val hasEarnings: Boolean get() = grossCents > 0L
-    val periodLabel: String get() = "since ${Dates.short(periodStart)}"
-    val dueLabel: String get() = "due ${Dates.withYear(dueDate)}"
+    val periodLabel: String
+        get() = DomainText.t(
+            "since ${Dates.short(periodStart)}",
+            "desde el ${Dates.short(periodStart)}",
+        )
+    val dueLabel: String
+        get() = DomainText.t(
+            "due ${Dates.withYear(dueDate)}",
+            "vence el ${Dates.withYear(dueDate)}",
+        )
 }
 
 object Tax {

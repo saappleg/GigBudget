@@ -24,6 +24,13 @@ data class AccountProjection(
         days.lastOrNull { !it.date.isAfter(date) }?.balanceCents ?: startCents
 }
 
+/** One weekly app's pending money and the day it should land. */
+data class PayoutArrival(
+    val account: Account,
+    val date: LocalDate,
+    val cents: Long,
+)
+
 /**
  * The money in the accounts carried forward through the bills already on the books.
  *
@@ -43,9 +50,11 @@ data class CashProjection(
     val days: List<ProjectedDay>,
     /** Only accounts worth reading: one that pays a named bill, or holds money while one does. */
     val accounts: List<AccountProjection> = emptyList(),
-    /** Pending money counted as landing, and the day it lands. 0 and null when nothing is waiting. */
+    /** Pending money counted as landing, and the earliest day it lands. 0 and null when none waits. */
     val arrivalsCents: Long = 0L,
     val arrivalsOn: LocalDate? = null,
+    /** Each weekly app's pending money on its own payout day. */
+    val arrivals: List<PayoutArrival> = emptyList(),
 ) {
     /** The day the accounts are at their lowest, i.e. right after the heaviest payment on the way. */
     val low: ProjectedDay? get() = days.minByOrNull { it.balanceCents }
@@ -93,17 +102,20 @@ object Projection {
                 0L
             }
         }
-        val arrivals = waiting.values.sum()
-        val arrivesOn = if (arrivals > 0L) Nudges.nextPayoutDay(state, today) else null
+        val pendingArrivals = waiting.filterValues { it > 0L }.map { (platform, cents) ->
+            PayoutArrival(platform, Nudges.nextPayoutDay(state, today, platform), cents)
+        }
+        val arrivals = pendingArrivals.sumOf { it.cents }
+        val arrivesOn = pendingArrivals.minByOrNull { it.date }?.date
 
         val byDate = horizon.rows.groupBy { it.date }
-        // The payout day is a day on the way even when nothing is due on it, so it has to be walked:
+        // A payout day is a day on the way even when nothing is due on it, so it has to be walked:
         // a reading that only visits payment dates can never credit the money before the payment.
-        val dates = (byDate.keys + listOfNotNull(arrivesOn)).distinct().sorted()
+        val dates = (byDate.keys + pendingArrivals.map { it.date }).distinct().sorted()
         var running = state.totalBalance()
         val days = dates.map { date ->
             val bills = byDate[date]?.sumOf { it.cents } ?: 0L
-            val arriving = if (date == arrivesOn) arrivals else 0L
+            val arriving = pendingArrivals.filter { it.date == date }.sumOf { it.cents }
             running += arriving - bills
             ProjectedDay(date = date, billsCents = bills, balanceCents = running, arrivesCents = arriving)
         }
@@ -114,17 +126,18 @@ object Projection {
         val anyNamed = named.isNotEmpty()
         val accounts = state.allAccounts().mapNotNull accountLoop@{ account ->
             val own = horizon.rows.filter { row -> named[row.itemId]?.payingAccount == account }
-            val waitingHere = waiting[account] ?: 0L
+            val waitingHere = pendingArrivals.filter { it.account == account }
             // An account is worth showing if it pays a named bill, or if it holds money while some
             // bill is named elsewhere — that is the account a transfer would come from.
-            if (own.isEmpty() && waitingHere <= 0L && !(anyNamed && state.balance(account) > 0L)) {
+            if (own.isEmpty() && waitingHere.isEmpty() && !(anyNamed && state.balance(account) > 0L)) {
                 return@accountLoop null
             }
             val ownByDate = own.groupBy { it.date }
             var balance = state.balance(account)
-            val accountDays = dates.mapNotNull dayLoop@{ date ->
+            val accountDates = (ownByDate.keys + waitingHere.map { it.date }).distinct().sorted()
+            val accountDays = accountDates.mapNotNull dayLoop@{ date ->
                 val bills = ownByDate[date]?.sumOf { it.cents } ?: 0L
-                val arriving = if (date == arrivesOn) waitingHere else 0L
+                val arriving = waitingHere.filter { it.date == date }.sumOf { it.cents }
                 if (bills <= 0L && arriving <= 0L) return@dayLoop null
                 balance += arriving - bills
                 ProjectedDay(date = date, billsCents = bills, balanceCents = balance, arrivesCents = arriving)
@@ -138,6 +151,7 @@ object Projection {
             accounts = accounts,
             arrivalsCents = arrivals,
             arrivalsOn = arrivesOn,
+            arrivals = pendingArrivals.sortedWith(compareBy({ it.date }, { it.account.label })),
         )
     }
 }

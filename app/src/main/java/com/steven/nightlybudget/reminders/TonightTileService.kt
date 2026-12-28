@@ -60,12 +60,14 @@ class TonightTileService : TileService() {
     private fun render() {
         val tile = qsTile ?: return
         val state = runCatching { BudgetStore.load(this) }.getOrNull()
-        tile.label = "Nightly"
+        tile.label = getString(R.string.app_name)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             tile.icon = Icon.createWithResource(this, R.drawable.ic_notification)
         }
         if (state == null || !state.settings.onboarded) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) tile.subtitle = "Not set up"
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                tile.subtitle = getString(R.string.ui_tonighttileservice_not_set_up)
+            }
             tile.state = Tile.STATE_INACTIVE
             tile.updateTile()
             return
@@ -104,7 +106,7 @@ class TonightTileService : TileService() {
                 val manager = context.getSystemService(StatusBarManager::class.java) ?: return
                 manager.requestAddTileService(
                     ComponentName(context, TonightTileService::class.java),
-                    "Gig Budget",
+                    context.getString(R.string.app_name),
                     Icon.createWithResource(context, R.drawable.ic_notification),
                     context.mainExecutor,
                     // The system shows the confirmation itself; the result code needs no handling.

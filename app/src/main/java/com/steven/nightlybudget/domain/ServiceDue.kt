@@ -52,20 +52,36 @@ data class ServiceDueReading(
     val milesUntilLabel: String?
         get() = when {
             !hasMeasurement -> null
-            milesUntilDueTenths >= 0 -> "${CostPerMile.milesText(milesUntilDueTenths)} left"
-            else -> "${CostPerMile.milesText(-milesUntilDueTenths)} past due"
+            milesUntilDueTenths >= 0 -> DomainText.t(
+                "${CostPerMile.milesText(milesUntilDueTenths)} left",
+                "faltan ${CostPerMile.milesText(milesUntilDueTenths)}",
+            )
+            else -> DomainText.t(
+                "${CostPerMile.milesText(-milesUntilDueTenths)} past due",
+                "${CostPerMile.milesText(-milesUntilDueTenths)} de retraso",
+            )
         }
 
     /** "148,230.5 mi on Nov 20 (a fill-up)" for the newest reading, or null without one. */
     val latestReadingLabel: String?
         get() = latestOdometer?.let { point ->
             val miles = String.format(java.util.Locale.US, "%,.1f mi", point.tenths / 10.0)
-            "$miles on ${Dates.short(point.date)} (${point.source})"
+            DomainText.t(
+                "$miles on ${Dates.short(point.date)} (${point.source})",
+                "$miles el ${Dates.short(point.date)} (${point.source})",
+            )
         }
 
     /** "42.0 mi/day" when the readings support a rate, or null. */
     val rateLabel: String?
-        get() = if (milesPerDayTenths > 0) "${CostPerMile.milesText(milesPerDayTenths)}/day" else null
+        get() = if (milesPerDayTenths > 0) {
+            DomainText.t(
+                "${CostPerMile.milesText(milesPerDayTenths)}/day",
+                "${CostPerMile.milesText(milesPerDayTenths)}/día",
+            )
+        } else {
+            null
+        }
 
     /** "around Jan 12, 2027" for the dated estimate, or null when it cannot be dated. */
     val estimatedDateLabel: String?
@@ -99,8 +115,12 @@ object ServiceDue {
                 milesPerDayTenths = 0,
                 estimatedDaysLeft = null,
                 estimatedDate = null,
-                message = "Service tracking is off. Set how many miles your car goes between services " +
-                    "to see when the next one is due.",
+                message = DomainText.t(
+                    "Service tracking is off. Set how many miles your car goes between services " +
+                        "to see when the next one is due.",
+                    "El seguimiento de mantenimiento está apagado. Indica cuántas millas recorre tu auto " +
+                        "entre mantenimientos para ver cuándo toca el próximo.",
+                ),
             )
         }
         if (lastMiles <= 0) {
@@ -115,7 +135,10 @@ object ServiceDue {
                 milesPerDayTenths = 0,
                 estimatedDaysLeft = null,
                 estimatedDate = null,
-                message = "Enter the odometer reading at your last service to start the count.",
+                message = DomainText.t(
+                    "Enter the odometer reading at your last service to start the count.",
+                    "Escribe la lectura del odómetro de tu último mantenimiento para empezar la cuenta.",
+                ),
             )
         }
         if (latest == null) {
@@ -130,7 +153,11 @@ object ServiceDue {
                 milesPerDayTenths = 0,
                 estimatedDaysLeft = null,
                 estimatedDate = null,
-                message = "No odometer reading yet. Log one on a fill-up or at close-out to track service.",
+                message = DomainText.t(
+                    "No odometer reading yet. Log one on a fill-up or at close-out to track service.",
+                    "Aún no hay lectura del odómetro. Registra una en una carga de gasolina o al cerrar " +
+                        "el turno para seguir el mantenimiento.",
+                ),
             )
         }
         val since = latest.tenths - lastMiles * 10
@@ -146,8 +173,13 @@ object ServiceDue {
                 milesPerDayTenths = 0,
                 estimatedDaysLeft = null,
                 estimatedDate = null,
-                message = "The newest odometer reading (${CostPerMile.milesText(latest.tenths)}) is below " +
-                    "the last service reading (${CostPerMile.milesText(lastMiles * 10)}). Log a newer reading.",
+                message = DomainText.t(
+                    "The newest odometer reading (${CostPerMile.milesText(latest.tenths)}) is below " +
+                        "the last service reading (${CostPerMile.milesText(lastMiles * 10)}). Log a newer reading.",
+                    "La lectura más reciente del odómetro (${CostPerMile.milesText(latest.tenths)}) es " +
+                        "menor que la lectura del último mantenimiento " +
+                        "(${CostPerMile.milesText(lastMiles * 10)}). Registra una lectura más nueva.",
+                ),
             )
         }
 
@@ -163,21 +195,47 @@ object ServiceDue {
             else -> ServiceState.OK
         }
         val sinceText = CostPerMile.milesText(since)
-        val dateText = lastDate?.let { " on ${Dates.short(it)}" } ?: ""
+        val dateText = lastDate?.let {
+            DomainText.t(" on ${Dates.short(it)}", " el ${Dates.short(it)}")
+        } ?: ""
         val message = when (dueState) {
-            ServiceState.OVERDUE -> "Service is due: $sinceText since the last service$dateText, " +
-                "which is ${CostPerMile.milesText(-until)} past the $interval-mile interval."
+            ServiceState.OVERDUE -> DomainText.t(
+                "Service is due: $sinceText since the last service$dateText, " +
+                    "which is ${CostPerMile.milesText(-until)} past the $interval-mile interval.",
+                "Toca mantenimiento: $sinceText desde el último mantenimiento$dateText, " +
+                    "que son ${CostPerMile.milesText(-until)} más allá del intervalo de $interval millas.",
+            )
             ServiceState.DUE_SOON -> {
-                val left = "about ${CostPerMile.milesText(until)} until service ($sinceText since the " +
-                    "last service$dateText)"
-                if (estimatedDate != null) "$left — around ${Dates.withYear(estimatedDate)} at your recent rate."
-                else "$left."
+                val left = DomainText.t(
+                    "about ${CostPerMile.milesText(until)} until service ($sinceText since the " +
+                        "last service$dateText)",
+                    "faltan aproximadamente ${CostPerMile.milesText(until)} para el mantenimiento " +
+                        "($sinceText desde el último mantenimiento$dateText)",
+                )
+                if (estimatedDate != null) {
+                    DomainText.t(
+                        "$left — around ${Dates.withYear(estimatedDate)} at your recent rate.",
+                        "$left — alrededor del ${Dates.withYear(estimatedDate)} a tu ritmo reciente.",
+                    )
+                } else {
+                    DomainText.t("$left.", "$left.")
+                }
             }
             else -> {
-                val left = "About ${CostPerMile.milesText(until)} until service ($sinceText since the " +
-                    "last service$dateText)"
-                if (estimatedDate != null) "$left — around ${Dates.withYear(estimatedDate)} at your recent rate."
-                else "$left."
+                val left = DomainText.t(
+                    "About ${CostPerMile.milesText(until)} until service ($sinceText since the " +
+                        "last service$dateText)",
+                    "Faltan aproximadamente ${CostPerMile.milesText(until)} para el mantenimiento " +
+                        "($sinceText desde el último mantenimiento$dateText)",
+                )
+                if (estimatedDate != null) {
+                    DomainText.t(
+                        "$left — around ${Dates.withYear(estimatedDate)} at your recent rate.",
+                        "$left — alrededor del ${Dates.withYear(estimatedDate)} a tu ritmo reciente.",
+                    )
+                } else {
+                    DomainText.t("$left.", "$left.")
+                }
             }
         }
         return ServiceDueReading(
@@ -201,13 +259,13 @@ object ServiceDue {
         state.shifts.forEach { shift ->
             val day = Dates.parse(shift.date) ?: return@forEach
             if (shift.odometerTenths > 0 && !day.isAfter(today)) {
-                add(Point(day, shift.odometerTenths, "a logged night"))
+                add(Point(day, shift.odometerTenths, DomainText.t("a logged night", "una noche registrada")))
             }
         }
         state.fillUps.forEach { fill ->
             val day = Dates.parse(fill.date) ?: return@forEach
             if (fill.odometerTenths > 0 && !day.isAfter(today)) {
-                add(Point(day, fill.odometerTenths, "a fill-up"))
+                add(Point(day, fill.odometerTenths, DomainText.t("a fill-up", "una carga de gasolina")))
             }
         }
     }

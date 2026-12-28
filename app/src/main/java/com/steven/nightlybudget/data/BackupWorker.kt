@@ -7,6 +7,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
+import com.steven.nightlybudget.domain.ProFeature
 import java.util.concurrent.TimeUnit
 
 /**
@@ -20,8 +21,12 @@ class BackupWorker(context: Context, params: WorkerParameters) : Worker(context,
         val context = applicationContext
         if (!BackupFolder.isSetUp(context)) return Result.success()
         if (!BackupFolder.isDue(context)) return Result.success()
+        val state = BudgetStore.load(context)
+        // The weekly sealed copy is a Pro option. A lapsed or free budget stops writing new copies
+        // but keeps every copy already in the folder readable.
+        if (!state.settings.entitlements.grants(ProFeature.ENCRYPTED_SYNC)) return Result.success()
         return runCatching {
-            if (BackupFolder.write(context, BudgetStore.load(context))) Result.success()
+            if (BackupFolder.write(context, state)) Result.success()
             else Result.retry()
         }.onFailure { AppLog.record(context, "weekly backup", it) }.getOrDefault(Result.retry())
     }
@@ -39,7 +44,10 @@ object BackupScheduler {
         runCatching {
             val app = context.applicationContext
             val workManager = WorkManager.getInstance(app)
-            if (!BackupFolder.isSetUp(app)) {
+            val allowed = BackupFolder.isSetUp(app) && runCatching {
+                BudgetStore.load(app).settings.entitlements.grants(ProFeature.ENCRYPTED_SYNC)
+            }.getOrDefault(false)
+            if (!allowed) {
                 workManager.cancelUniqueWork(WORK_NAME)
                 return@runCatching
             }

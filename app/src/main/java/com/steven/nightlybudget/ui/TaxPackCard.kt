@@ -31,9 +31,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.steven.nightlybudget.domain.AppState
+import com.steven.nightlybudget.domain.Account
 import com.steven.nightlybudget.domain.Dates
+import com.steven.nightlybudget.domain.Entitlements
 import com.steven.nightlybudget.domain.Form1099K
 import com.steven.nightlybudget.domain.Money
+import com.steven.nightlybudget.domain.ProFeature
 import com.steven.nightlybudget.domain.Tax1099Check
 import com.steven.nightlybudget.domain.Tax1099Line
 import com.steven.nightlybudget.domain.TaxPack
@@ -42,6 +45,7 @@ import com.steven.nightlybudget.domain.TaxQuarter
 import com.steven.nightlybudget.ui.icons.AppIcons as Icons
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.util.Locale
 import androidx.compose.ui.res.stringResource
 import com.steven.nightlybudget.R
 
@@ -59,6 +63,8 @@ fun TaxPackCard(
     state: AppState,
     today: LocalDate,
     onRecordTaxPayment: (LocalDate) -> Unit,
+    entitlements: Entitlements = state.settings.entitlements,
+    onUpgrade: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val current = remember(today) { TaxQuarter.of(today) }
@@ -71,6 +77,10 @@ fun TaxPackCard(
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<String?>(null) }
+    val csvSavedTemplate = stringResource(R.string.ui_taxpackcard_csv_saved)
+    val saveFailed = stringResource(R.string.ui_taxpackcard_save_failed)
+    val clipLabelTemplate = stringResource(R.string.ui_taxpackcard_clip_label)
+    val csvCopied = stringResource(R.string.ui_taxpackcard_csv_copied)
 
     val csvLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/csv"),
@@ -82,20 +92,35 @@ fun TaxPackCard(
             } ?: error("no stream")
         }.isSuccess
         status = if (ok) {
-            "Tax pack CSV saved for ${quarter.label}."
+            String.format(Locale.getDefault(), csvSavedTemplate, quarter.label)
         } else {
-            "Could not save that file."
+            saveFailed
         }
     }
 
     Column(modifier.fillMaxWidth()) {
+    // The quarterly pack is the Pro option; recording a tax payment and the 1099-K check below
+    // stay free so a free budget still closes its tax loop.
+    ProGate(
+        entitlements = entitlements,
+        feature = ProFeature.TAX_EXPORT,
+        onUpgrade = onUpgrade,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
     PanelCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Quarterly tax pack", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "${quarter.label} · ${quarter.rangeLabel}",
+                        stringResource(R.string.ui_taxpackcard_title),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        stringResource(
+                            R.string.ui_taxpackcard_quarter_range,
+                            quarter.label,
+                            quarter.rangeLabel,
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -110,7 +135,7 @@ fun TaxPackCard(
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                        contentDescription = "Previous quarter",
+                        contentDescription = stringResource(R.string.ui_taxpackcard_previous_quarter),
                     )
                 }
                 IconButton(
@@ -123,21 +148,19 @@ fun TaxPackCard(
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = "Next quarter",
+                        contentDescription = stringResource(R.string.ui_taxpackcard_next_quarter),
                     )
                 }
             }
             Text(
-                "What the app logged in this quarter, ready to hand to a preparer. No mileage rate, " +
-                    "deduction or bracket is worked out here — those stay with you or your preparer.",
+                stringResource(R.string.ui_taxpackcard_intro_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(10.dp))
             if (!pack.hasData) {
                 Text(
-                    "Nothing is logged for ${quarter.label}. Log shifts, fill-ups or car costs, or " +
-                        "pick another quarter.",
+                    stringResource(R.string.ui_taxpackcard_empty_quarter, quarter.label),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -150,18 +173,29 @@ fun TaxPackCard(
                             csvLauncher.launch("gig-budget-tax-${quarter.year}-Q${quarter.quarter}.csv")
                         },
                         modifier = Modifier.weight(1f),
-                    ) { Text("Save CSV", maxLines = 1) }
+                    ) {
+                        Text(stringResource(R.string.ui_taxpackcard_save_csv), maxLines = 1)
+                    }
                     OutlinedButton(
                         onClick = {
                             scope.launch {
                                 clipboard.setClipEntry(
-                                    textEntry("Tax pack ${quarter.label}", TaxPackBuilder.csv(pack)),
+                                    textEntry(
+                                        String.format(
+                                            Locale.getDefault(),
+                                            clipLabelTemplate,
+                                            quarter.label,
+                                        ),
+                                        TaxPackBuilder.csv(pack),
+                                    ),
                                 )
-                                status = "Tax pack CSV copied to the clipboard."
+                                status = csvCopied
                             }
                         },
                         modifier = Modifier.weight(1f),
-                    ) { Text("Copy CSV", maxLines = 1) }
+                    ) {
+                        Text(stringResource(R.string.ui_taxpackcard_copy_csv), maxLines = 1)
+                    }
                 }
             }
             status?.let { message ->
@@ -173,6 +207,7 @@ fun TaxPackCard(
                 )
             }
         }
+    }
     }
     Spacer(Modifier.height(10.dp))
     PanelCard(Modifier.fillMaxWidth()) {
@@ -186,27 +221,33 @@ fun TaxPackCard(
 /** The quarter's figures, written as plain labelled rows. */
 @Composable
 private fun PackLines(pack: TaxPack) {
-    KeyValueRow("Nights", "${pack.nights}")
-    KeyValueRow("Total earnings", Money.format(pack.grossCents))
+    KeyValueRow(stringResource(R.string.ui_taxpackcard_nights), "${pack.nights}")
+    KeyValueRow(
+        stringResource(R.string.ui_taxpackcard_total_earnings),
+        Money.format(pack.grossCents),
+    )
     pack.platformGross.forEach { (account, cents) ->
         if (cents > 0L) KeyValueRow("  ${account.label}", Money.format(cents))
     }
-    KeyValueRow("  of which tips", Money.format(pack.tipsCents))
-    KeyValueRow("Business miles", pack.milesLabel)
-    KeyValueRow("Fuel", Money.format(pack.gasCents))
-    KeyValueRow("Car costs", Money.format(pack.carCostsCents))
+    KeyValueRow(
+        "  " + stringResource(R.string.ui_taxpackcard_of_which_tips),
+        Money.format(pack.tipsCents),
+    )
+    KeyValueRow(stringResource(R.string.ui_taxpackcard_business_miles), pack.milesLabel)
+    KeyValueRow(stringResource(R.string.ui_taxpackcard_fuel), Money.format(pack.gasCents))
+    KeyValueRow(stringResource(R.string.ui_taxpackcard_car_costs), Money.format(pack.carCostsCents))
     pack.carCostsByKind.forEach { line ->
         KeyValueRow("  ${line.label}", Money.format(line.cents))
     }
     if (pack.setAsidePercent > 0) {
         KeyValueRow(
-            "Tax set aside · ${pack.setAsidePercent}%",
+            stringResource(R.string.ui_taxpackcard_tax_set_aside, pack.setAsidePercent),
             Money.format(pack.setAsideCents),
             MaterialTheme.colorScheme.primary,
         )
     } else {
         Text(
-            "Tax set-aside is off. Pick a rate on the tax envelope in Plan to include it here.",
+            stringResource(R.string.ui_taxpackcard_tax_set_aside_off),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 4.dp),
@@ -214,8 +255,7 @@ private fun PackLines(pack: TaxPack) {
     }
     Spacer(Modifier.height(4.dp))
     Text(
-        "Miles are the miles logged on the nights. Fuel comes from fill-ups, or from gas typed on " +
-            "a night when no fill-up is logged for that date.",
+        stringResource(R.string.ui_taxpackcard_pack_note),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -232,24 +272,27 @@ private fun TaxClosingRows(
     today: LocalDate,
     onRecordTaxPayment: (LocalDate) -> Unit,
 ) {
+    val context = LocalContext.current
     val paidThrough = Dates.parse(state.settings.taxPaidThrough)
     var payDate by remember(today) { mutableStateOf(today) }
     var paymentStatus by remember { mutableStateOf<String?>(null) }
 
-    Text("Record a tax payment", style = MaterialTheme.typography.titleSmall)
+    Text(
+        stringResource(R.string.ui_taxpackcard_record_tax_payment),
+        style = MaterialTheme.typography.titleSmall,
+    )
     Text(
         if (paidThrough != null) {
-            "Payments recorded through ${Dates.withYear(paidThrough)}. The envelope now counts " +
-                "from the day after that date."
+            stringResource(R.string.ui_taxpackcard_payments_through, Dates.withYear(paidThrough))
         } else {
-            "No tax payment recorded yet. The envelope counts from the day after the last deadline."
+            stringResource(R.string.ui_taxpackcard_no_payment_yet)
         },
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     Spacer(Modifier.height(6.dp))
     DatePickerRow(
-        label = "Covers earnings through",
+        label = stringResource(R.string.ui_taxpackcard_covers_through),
         date = payDate,
         onDateSelected = {
             payDate = it
@@ -257,10 +300,15 @@ private fun TaxClosingRows(
         },
     )
     Spacer(Modifier.height(6.dp))
+    val paymentRecordedTemplate = stringResource(R.string.ui_taxpackcard_payment_recorded)
     OutlinedButton(
         onClick = {
             onRecordTaxPayment(payDate)
-            paymentStatus = "Tax payment recorded through ${Dates.withYear(payDate)}."
+            paymentStatus = String.format(
+                Locale.getDefault(),
+                paymentRecordedTemplate,
+                Dates.withYear(payDate),
+            )
         },
         modifier = Modifier.fillMaxWidth(),
     ) { Text(stringResource(R.string.ui_taxpackcard_record_payment)) }
@@ -277,64 +325,72 @@ private fun TaxClosingRows(
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
     Spacer(Modifier.height(12.dp))
 
-    var uberText by rememberSaveable(year) { mutableStateOf("") }
-    var lyftText by rememberSaveable(year) { mutableStateOf("") }
-    var uberError by remember { mutableStateOf(false) }
-    var lyftError by remember { mutableStateOf(false) }
+    // Every gig app gets its own form: the built-in apps and any app the driver added. Amounts
+    // are stored by platform order in a saveable list, so a rotation keeps what was typed.
+    val platforms = state.gigAccounts()
+    var formTexts by rememberSaveable(year) { mutableStateOf(ArrayList<String>()) }
+    var formErrors by remember { mutableStateOf(emptySet<String>()) }
+    fun formText(account: Account): String {
+        val index = platforms.indexOf(account)
+        return if (index in formTexts.indices) formTexts[index] else ""
+    }
+    fun setFormText(account: Account, value: String) {
+        val index = platforms.indexOf(account)
+        if (index < 0) return
+        val copy = ArrayList(formTexts)
+        while (copy.size <= index) copy.add("")
+        copy[index] = value
+        formTexts = copy
+    }
     var inputStatus by remember { mutableStateOf<String?>(null) }
     var check by remember { mutableStateOf<Tax1099Check?>(null) }
 
-    Text("1099-K check", style = MaterialTheme.typography.titleSmall)
     Text(
-        "Type the yearly gross from each form to compare with the nights logged in $year. This " +
-            "only compares the two; it does not change any shift.",
+        stringResource(R.string.ui_taxpackcard_check_title),
+        style = MaterialTheme.typography.titleSmall,
+    )
+    Text(
+        stringResource(R.string.ui_taxpackcard_1099_intro, year),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     Spacer(Modifier.height(6.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        BudgetField(
-            value = uberText,
-            onValueChange = {
-                uberText = it
-                uberError = false
-                inputStatus = null
-                check = null
-            },
-            label = { Text(stringResource(R.string.ui_taxpackcard_uber_1099_k)) },
-            prefix = { Text("$") },
-            singleLine = true,
-            isError = uberError,
-            supportingText = if (uberError) {
-                { Text(stringResource(R.string.ui_taxpackcard_use_a_number_like_12)) }
-            } else {
-                null
-            },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            modifier = Modifier.weight(1f),
-        )
-        BudgetField(
-            value = lyftText,
-            onValueChange = {
-                lyftText = it
-                lyftError = false
-                inputStatus = null
-                check = null
-            },
-            label = { Text(stringResource(R.string.ui_taxpackcard_lyft_1099_k)) },
-            prefix = { Text("$") },
-            singleLine = true,
-            isError = lyftError,
-            supportingText = if (lyftError) {
-                { Text(stringResource(R.string.ui_taxpackcard_use_a_number_like_12)) }
-            } else {
-                null
-            },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            modifier = Modifier.weight(1f),
-        )
+    platforms.chunked(2).forEach { pair ->
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            pair.forEach { platform ->
+                val bad = platform.id in formErrors
+                BudgetField(
+                    value = formText(platform),
+                    onValueChange = {
+                        setFormText(platform, it)
+                        formErrors = formErrors - platform.id
+                        inputStatus = null
+                        check = null
+                    },
+                    label = {
+                        Text(stringResource(R.string.ui_taxpackcard_form_1099_k, platform.label))
+                    },
+                    prefix = { Text("$") },
+                    singleLine = true,
+                    isError = bad,
+                    supportingText = if (bad) {
+                        { Text(stringResource(R.string.ui_taxpackcard_use_a_number_like_12)) }
+                    } else {
+                        null
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            if (pair.size == 1) Spacer(Modifier.weight(1f))
+        }
     }
-    Spacer(Modifier.height(6.dp))
+    val useNumberLike = stringResource(R.string.ui_taxpackcard_use_a_number_like_12)
+    val noGigApp = stringResource(R.string.ui_taxpackcard_no_gig_app_for_1099)
+    val enterOneAmount = stringResource(R.string.ui_taxpackcard_enter_one_form_amount)
     Button(
         onClick = {
             fun parseField(text: String): Pair<Long?, Boolean> {
@@ -342,23 +398,26 @@ private fun TaxClosingRows(
                 val cents = Money.parseToCents(text)
                 return cents to (cents == null)
             }
-            val (uberCents, uberBad) = parseField(uberText)
-            val (lyftCents, lyftBad) = parseField(lyftText)
-            uberError = uberBad
-            lyftError = lyftBad
-            if (uberBad || lyftBad) {
+            val parsed = platforms.associateWith { platform -> parseField(formText(platform)) }
+            formErrors = parsed.filterValues { it.second }.keys.map { it.id }.toSet()
+            val amounts = parsed.mapValues { it.value.first }
+            if (formErrors.isNotEmpty()) {
                 check = null
-                inputStatus = "Use a number like 12,345.00"
-            } else if (uberCents == null && lyftCents == null) {
+                inputStatus = useNumberLike
+            } else if (amounts.isEmpty() || amounts.values.all { it == null }) {
                 check = null
-                inputStatus = "Enter at least one form amount."
+                inputStatus = if (platforms.isEmpty()) {
+                    noGigApp
+                } else {
+                    enterOneAmount
+                }
             } else {
                 inputStatus = null
-                check = Form1099K.check(state, year, uberCents, lyftCents)
+                check = Form1099K.check(state, year, amounts)
             }
         },
         modifier = Modifier.fillMaxWidth(),
-    ) { Text("Check against $year") }
+    ) { Text(stringResource(R.string.ui_taxpackcard_check_against_year, year)) }
     inputStatus?.let { message ->
         Text(
             message,
@@ -367,15 +426,19 @@ private fun TaxClosingRows(
             modifier = Modifier.padding(top = 4.dp),
         )
     }
+    val notEntered = stringResource(R.string.ui_taxpackcard_not_entered)
     check?.let { result ->
         result.lines.forEach { line ->
             Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
                 Text(line.platform.label, style = MaterialTheme.typography.titleSmall)
                 KeyValueRow(
-                    "Form 1099-K",
-                    line.reportedCents?.let { Money.format(it) } ?: "Not entered",
+                    stringResource(R.string.ui_taxpackcard_form_line),
+                    line.reportedCents?.let { Money.format(it) } ?: notEntered,
                 )
-                KeyValueRow("Logged in app", Money.format(line.loggedCents))
+                KeyValueRow(
+                    stringResource(R.string.ui_taxpackcard_logged_in_app),
+                    Money.format(line.loggedCents),
+                )
                 Text(
                     Form1099K.verdictText(line),
                     style = MaterialTheme.typography.bodySmall,
@@ -391,8 +454,7 @@ private fun TaxClosingRows(
         if (result.hasAny) {
             Spacer(Modifier.height(6.dp))
             Text(
-                "A difference can come from nights logged on another phone, cash rides, or a shift " +
-                    "dated in a different year. Check the log before filing.",
+                stringResource(R.string.ui_taxpackcard_difference_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

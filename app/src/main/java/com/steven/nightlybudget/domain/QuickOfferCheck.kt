@@ -38,16 +38,42 @@ object QuickOfferCheck {
         returnMinutes: Int = 0,
     ): QuickOfferVerdict {
         val problems = buildList {
-            if (payoutCents <= 0L) add("Enter the payout.")
-            if (milesTenths <= 0) add("Enter the miles.")
-            if (minutes !in 1..MAX_MINUTES) add("Enter the total minutes.")
-            if (pickupMinutes < 0) add("Pickup minutes cannot be negative.")
-            if (minutes in 1..MAX_MINUTES && pickupMinutes > minutes) {
-                add("Pickup time cannot be longer than the whole offer.")
+            if (payoutCents <= 0L) add(DomainText.t("Enter the payout.", "Ingresa el pago."))
+            if (milesTenths <= 0) add(DomainText.t("Enter the miles.", "Ingresa las millas."))
+            if (minutes !in 1..MAX_MINUTES) {
+                add(DomainText.t("Enter the total minutes.", "Ingresa los minutos totales."))
             }
-            if (returnMilesTenths < 0) add("Miles home cannot be negative.")
+            if (pickupMinutes < 0) {
+                add(
+                    DomainText.t(
+                        "Pickup minutes cannot be negative.",
+                        "Los minutos de recogida no pueden ser negativos.",
+                    ),
+                )
+            }
+            if (minutes in 1..MAX_MINUTES && pickupMinutes > minutes) {
+                add(
+                    DomainText.t(
+                        "Pickup time cannot be longer than the whole offer.",
+                        "El tiempo de recogida no puede ser mayor que toda la oferta.",
+                    ),
+                )
+            }
+            if (returnMilesTenths < 0) {
+                add(
+                    DomainText.t(
+                        "Miles home cannot be negative.",
+                        "Las millas de regreso no pueden ser negativas.",
+                    ),
+                )
+            }
             if (returnMinutes !in 0..MAX_MINUTES) {
-                add("Minutes home must be between 0 and $MAX_MINUTES.")
+                add(
+                    DomainText.t(
+                        "Minutes home must be between 0 and $MAX_MINUTES.",
+                        "Los minutos de regreso deben estar entre 0 y $MAX_MINUTES.",
+                    ),
+                )
             }
         }
         if (problems.isNotEmpty()) {
@@ -59,7 +85,7 @@ object QuickOfferCheck {
                 realPerMileCents = 0L,
                 realPerHourCents = 0L,
                 hasReturnLeg = returnMilesTenths > 0 || returnMinutes > 0,
-                headline = "Not enough numbers yet",
+                headline = DomainText.t("Not enough numbers yet", "Aún faltan números"),
                 reasons = problems,
             )
         }
@@ -90,34 +116,73 @@ object QuickOfferCheck {
                 realPerMileCents = 0L,
                 realPerHourCents = 0L,
                 hasReturnLeg = offer?.hasReturnLeg == true,
-                headline = "Not enough numbers yet",
-                reasons = listOf("Enter the payout, miles and total minutes."),
+                headline = DomainText.t("Not enough numbers yet", "Aún faltan números"),
+                reasons = listOf(
+                    DomainText.t(
+                        "Enter the payout, miles and total minutes.",
+                        "Ingresa el pago, las millas y los minutos totales.",
+                    ),
+                ),
             )
         }
         val clears = Backhaul.clears(policy, offer)
         val reasons = buildList {
             if (offer.realPerMileCents >= policy.minPerMileCents) {
-                add("Pays ${Money.format(offer.realPerMileCents)}/mi, at or above the ${Money.format(policy.minPerMileCents)}/mi floor.")
+                add(
+                    DomainText.t(
+                        "Pays ${Money.format(offer.realPerMileCents)}/mi, at or above the ${Money.format(policy.minPerMileCents)}/mi floor.",
+                        "Paga ${Money.format(offer.realPerMileCents)}/mi, igual o por encima del umbral de ${Money.format(policy.minPerMileCents)}/mi.",
+                    ),
+                )
             } else {
                 val short = policy.minPerMileCents - offer.realPerMileCents
-                add("Below the ${Money.format(policy.minPerMileCents)}/mi floor by ${Money.format(short)}/mi (${Money.format(offer.realPerMileCents)}/mi).")
+                add(
+                    DomainText.t(
+                        "Below the ${Money.format(policy.minPerMileCents)}/mi floor by ${Money.format(short)}/mi (${Money.format(offer.realPerMileCents)}/mi).",
+                        "Está ${Money.format(short)}/mi por debajo del umbral de ${Money.format(policy.minPerMileCents)}/mi (${Money.format(offer.realPerMileCents)}/mi).",
+                    ),
+                )
             }
             if (offer.realPerHourCents >= policy.minPerHourCents) {
-                add("Pays ${Money.format(offer.realPerHourCents)}/hr, at or above the ${Money.format(policy.minPerHourCents)}/hr floor.")
+                add(
+                    DomainText.t(
+                        "Pays ${Money.format(offer.realPerHourCents)}/hr, at or above the ${Money.format(policy.minPerHourCents)}/hr floor.",
+                        "Paga ${Money.format(offer.realPerHourCents)}/hora, igual o por encima del umbral de ${Money.format(policy.minPerHourCents)}/hora.",
+                    ),
+                )
             } else {
                 val short = policy.minPerHourCents - offer.realPerHourCents
-                add("Below the ${Money.format(policy.minPerHourCents)}/hr floor by ${Money.format(short)}/hr (${Money.format(offer.realPerHourCents)}/hr).")
+                add(
+                    DomainText.t(
+                        "Below the ${Money.format(policy.minPerHourCents)}/hr floor by ${Money.format(short)}/hr (${Money.format(offer.realPerHourCents)}/hr).",
+                        "Está ${Money.format(short)}/hora por debajo del umbral de ${Money.format(policy.minPerHourCents)}/hora (${Money.format(offer.realPerHourCents)}/hora).",
+                    ),
+                )
             }
             if (offer.pickupMinutes <= policy.maxPickupMinutes) {
-                add("Pickup ${offer.pickupMinutes} min, within the ${policy.maxPickupMinutes} min cap.")
+                add(
+                    DomainText.t(
+                        "Pickup ${offer.pickupMinutes} min, within the ${policy.maxPickupMinutes} min cap.",
+                        "Recogida de ${offer.pickupMinutes} min, dentro del máximo de ${policy.maxPickupMinutes} min.",
+                    ),
+                )
             } else {
                 val over = offer.pickupMinutes - policy.maxPickupMinutes
-                add("Pickup ${offer.pickupMinutes} min is $over min over the ${policy.maxPickupMinutes} min cap.")
+                add(
+                    DomainText.t(
+                        "Pickup ${offer.pickupMinutes} min is $over min over the ${policy.maxPickupMinutes} min cap.",
+                        "La recogida de ${offer.pickupMinutes} min supera en $over min el máximo de ${policy.maxPickupMinutes} min.",
+                    ),
+                )
             }
             if (offer.hasReturnLeg) {
                 add(
-                    "With the drive home: ${Money.format(offer.realPerMileCents)}/mi · " +
-                        "${Money.format(offer.realPerHourCents)}/hr over every mile and minute.",
+                    DomainText.t(
+                        "With the drive home: ${Money.format(offer.realPerMileCents)}/mi · " +
+                            "${Money.format(offer.realPerHourCents)}/hr over every mile and minute.",
+                        "Con el regreso a casa: ${Money.format(offer.realPerMileCents)}/mi · " +
+                            "${Money.format(offer.realPerHourCents)}/hora por cada milla y cada minuto.",
+                    ),
                 )
             }
         }
@@ -129,7 +194,11 @@ object QuickOfferCheck {
             realPerMileCents = offer.realPerMileCents,
             realPerHourCents = offer.realPerHourCents,
             hasReturnLeg = offer.hasReturnLeg,
-            headline = if (clears) "Clears your floor — worth taking" else "Below your floor — decline",
+            headline = if (clears) {
+                DomainText.t("Clears your floor — worth taking", "Supera tu umbral — vale la pena aceptarla")
+            } else {
+                DomainText.t("Below your floor — decline", "Por debajo de tu umbral — recházala")
+            },
             reasons = reasons,
         )
     }

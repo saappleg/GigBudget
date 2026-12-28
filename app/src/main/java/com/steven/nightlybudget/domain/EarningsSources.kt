@@ -61,7 +61,7 @@ object EarningsSources {
 
             val positiveAdjustment = nightShifts.sumOf { it.adjustmentCents }.coerceAtLeast(0L)
             if (positiveAdjustment > 0L) {
-                add(EarningsSource(null, "Adjustment", positiveAdjustment))
+                add(EarningsSource(null, DomainText.t("Adjustment", "Ajuste"), positiveAdjustment))
             }
         }
     }

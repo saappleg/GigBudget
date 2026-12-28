@@ -96,10 +96,10 @@ object LogNudgeAlarm {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "Missing shift log",
+            context.getString(R.string.ui_lognudge_channel_name),
             NotificationManager.IMPORTANCE_DEFAULT,
         ).apply {
-            description = "One reminder after a scheduled shift when no shift is saved for that night."
+            description = context.getString(R.string.ui_lognudge_channel_description)
         }
         manager.createNotificationChannel(channel)
     }
@@ -170,14 +170,14 @@ object LogNudgeAlarm {
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val body = "No shift is saved for $label. Add what the apps paid so the week's numbers stay true."
+        val body = context.getString(R.string.ui_lognudge_body, label)
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Log $label's shift")
+            .setContentTitle(context.getString(R.string.ui_lognudge_title, label))
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setContentIntent(open)
-            .addAction(0, "Log shift", open)
+            .addAction(0, context.getString(R.string.widget_log_shift), open)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .build()

@@ -1,5 +1,6 @@
 package com.steven.nightlybudget.ui
 
+import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -20,6 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.steven.nightlybudget.domain.Account
@@ -284,6 +286,43 @@ fun CloseOutDialog(
         }
     }
     val grade = NightFloor.grade(earned, state.lastShiftMinutes, state.settings.nightFloorCents)
+    val context = LocalContext.current
+    // The same summary the dialog prints, as plain text for a text message or a note.
+    val shareSummary = buildString {
+        append("Gig Budget · close out ")
+        append(
+            if (dates.size > 1) "${Dates.short(date)}–${Dates.short(dates.last())}"
+            else Dates.short(date),
+        )
+        append('\n')
+        if (earned > 0L) {
+            append("Earned ${Money.format(earned)}")
+            if (asked > 0L) append(" · ${Money.format(asked)} asked for")
+            append('\n')
+        }
+        if (state.lastShiftMinutes > 0) {
+            append("${ShiftClock.short(state.lastShiftMinutes.toLong())} worked\n")
+        }
+        preview?.let { reading ->
+            reading.nights.forEach { night ->
+                append("${Dates.short(night.date)} · ${Money.format(night.remainingCents)} left\n")
+            }
+            if (reading.nextDate != null) {
+                append(
+                    "Next scheduled night · ${Dates.short(reading.nextDate)} · " +
+                        "${Money.format(reading.nextRemainingCents)} left\n",
+                )
+            }
+        }
+    }.trimEnd()
+    val shareCloseOut: () -> Unit = {
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "Gig Budget close-out ${Dates.short(date)}")
+            putExtra(Intent.EXTRA_TEXT, shareSummary)
+        }
+        runCatching { context.startActivity(Intent.createChooser(send, "Share close-out")) }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -470,12 +509,18 @@ fun CloseOutDialog(
             }
         },
         confirmButton = {
-            TextButton(
-                enabled = completeEarnings && milesValid && odometerValid,
-                onClick = {
-                    draftShifts?.let(onSubmit)
-                },
-            ) { Text(if (earned > 0L) "Log ${Money.format(earned)}" else "Log the night") }
+            Row {
+                TextButton(
+                    enabled = completeEarnings && milesValid && odometerValid && draftShifts != null,
+                    onClick = shareCloseOut,
+                ) { Text("Share") }
+                TextButton(
+                    enabled = completeEarnings && milesValid && odometerValid,
+                    onClick = {
+                        draftShifts?.let(onSubmit)
+                    },
+                ) { Text(if (earned > 0L) "Log ${Money.format(earned)}" else "Log the night") }
+            }
         },
         dismissButton = {
             Row {

@@ -85,6 +85,11 @@
             android:name=".reminders.RolloverReceiver"
             android:exported="false" />
 
+        <!-- The end-of-shift reminder when no shift is logged for that budget date. -->
+        <receiver
+            android:name=".reminders.LogNudgeReceiver"
+            android:exported="false" />
+
         <receiver
             android:name=".reminders.ShiftEndAlarm$ShiftEndReceiver"
             android:exported="false" />
@@ -109,6 +114,18 @@
                 <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
         </receiver>
+
+        <!-- Log a fare straight from the shade, without opening the app first. -->
+        <service
+            android:name=".reminders.QuickFareTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_notification"
+            android:label="@string/shortcut_fare_short"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
 
         <!-- Tonight's figure as a Quick Settings tile: one swipe from the shade, no app launch. -->
         <service

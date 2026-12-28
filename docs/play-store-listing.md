@@ -1,0 +1,173 @@
+# Google Play listing and release checklist
+
+A working checklist to put Gig Budget on Google Play. Facts here come from this repository
+(`app/build.gradle.kts`, the manifest, `domain/Billing.kt`, `SECURITY.md`, `docs/`). Items marked
+**verify** need a check in Play Console or against current Play policy at submission time.
+
+## 1. Store listing draft
+
+- **App name:** Gig Budget
+- **Application ID:** `com.steven.nightlybudget` (ask before first upload: it can never change)
+- **Category:** Finance
+- **Contact email:** `<owner email>` (the Play Console account email works)
+- **Privacy policy URL:** missing — see section 7. Publish it at
+  `https://saappleg.github.io/GigBudget/privacy.html` (GitHub Pages serves `docs/`) and link it here.
+
+**Short description** (80 characters max, 70 used):
+
+> Shift budget for rideshare drivers: bills, targets, hours and payouts.
+
+**Full description** (4000 characters max):
+
+> Gig Budget turns the bills you owe into a target for each shift you drive.
+>
+> Every bill is split across the driving days you have scheduled before it is due. Open the app
+> and Tonight shows what is still needed, what is covered, what is left and what one hour of the
+> shift has to pay. Start the shift clock and the same figure stays in the notification shade, on
+> the home-screen widget and on a Quick Settings tile.
+>
+> **What the app does**
+> - Tonight: tonight's target, covered and remaining, the per-hour pace, a quick log for fares,
+>   tips, spends and fill-ups, a home-screen widget, a live notification and an app lock.
+> - Money: cash, bank, Uber and Lyft balances; pending payouts; a payout check, a next-payout
+>   estimate and payout import from pasted text or a screenshot; optional Plaid bank balance
+>   refresh; fill-ups, the car ledger and savings goals.
+> - Plan: the driving week, nights off, bills, goals and quests, and a What-if preview for an
+>   added bill, an extra night or an extra hour.
+> - Weeks and History: a week timeline that opens the shift log for any date, missing-log
+>   checks, weekly and period statements, per-hour and per-platform rates, measured cost per mile
+>   and a service-due tracker.
+> - Coach: the offer floor (minimum $/mile, $/hour and pickup minutes), offer checks from typed
+>   numbers or a screenshot, and an optional second opinion from Gemini using your own API key.
+> - Tax: a hold-back envelope at your own rate, a quarterly tax pack with CSV export, a mileage
+>   log and a 1099-K check.
+> - Car: fuel and mileage, wear cost, repairs, tyres and insurance.
+>
+> **Your data stays on the phone**
+> There is no Gig Budget account, no ad network and no analytics. Budget data is stored on the
+> phone and is not collected by us. Android's own backup is off instead; you can save an encrypted
+> copy to a folder you choose, on a weekly schedule or on demand, and test that the copy opens.
+> The optional Plaid bank link and the optional Gemini coach send data only when you set them up
+> and ask for them. The privacy policy explains what each one sends.
+>
+> **Pro plans**
+> Optional Pro plans are sold through Google Play. Settings shows the plans and the price Google
+> Play gives for your account before you buy.
+>
+> Gig Budget is a budgeting aid, not financial, tax or legal advice.
+
+## 2. Graphics checklist
+
+| Asset | Requirement | Status |
+| --- | --- | --- |
+| App icon | 512 × 512 PNG, 32-bit | `docs/icon.png` exists and is 512 × 512 |
+| Feature graphic | 1024 × 500 PNG or JPEG, no transparency | **missing** — `docs/social-preview.png` is 1280 × 640, not this size |
+| Phone screenshots | 2–8 images, 16:9 or 9:16, min 320 px | **missing** — capture real screens from a phone build: Tonight, Plan, Money (payouts), Weeks, Coach. The PNGs in `app/build/screenshots/` are Robolectric renders, not device screenshots |
+| Tablet screenshots | optional | skip unless a tablet layout is checked |
+| 7-inch / 10-inch | optional | skip |
+
+## 3. Data safety form answers
+
+Play asks what data the app collects or shares. Answer from the code, not from intent:
+
+- **Budget data** (balances, bills, shifts, earnings, fill-ups, notes): stays on the phone in one
+  local file. Not collected, not shared. Android backup is off (`allowBackup="false"`).
+- **Plaid bank link** (optional, off until the driver sets up a Worker URL and gate token):
+  Plaid Link collects the bank login and account data from the driver. The app sends a link-token
+  request, the public token and the encrypted-on-device Item access token to the Worker URL the
+  driver configured (HTTPS). The Worker forwards them to Plaid and keeps no access tokens.
+  Account names, masks and balances are stored in an Android Keystore-encrypted file on the
+  phone, apart from the budget document and exports. No transaction history is requested; the
+  Worker calls only `/accounts/balance/get`. The Plaid SDK's own data collection must be declared
+  — **verify** against Plaid's current Play Data Safety guidance (likely "Financial info: bank
+  account info", collected by Plaid for app functionality, not by the developer).
+- **Gemini coach** (optional, off until the driver pastes their own Gemini API key): tapping the
+  second-opinion button sends one HTTPS request to `generativelanguage.googleapis.com` with the
+  prompt built by `CoachPrompt.build` — tonight's minimum, gas and food allowance, bills due in
+  the funding window, nights left this week, the week's target and per-night figure, typical shift
+  length and start time, and the offer floor. No balances, bill names, notes or account details.
+  Offer screenshots are read on the phone by ML Kit; the text is not sent to Gemini unless the
+  driver taps the coach button. The API key is stored encrypted on the phone. Declare as
+  "App activity / other" or the closest category — **verify** the wording Play expects for a
+  user-supplied third-party API.
+- **Crash and problem logs**: `AppLog` and `Diagnostics` write local files and clipboard text
+  only. Nothing is uploaded automatically. Not collected.
+- **Backups**: sealed with AES-GCM and a PBKDF2 key from the driver's passphrase, written to a
+  folder the driver picks through Android's folder picker (`BackupFolder`). Not sent to the
+  developer. Not collected.
+- **Purchases**: Pro purchases are processed by Google Play Billing; the app stores only the
+  tier, unlocked features and trial end, not payment details. Play handles the purchase data.
+- **Data deletion:** there is no account. All data can be cleared in Settings → Clear all data.
+  No account-deletion URL is needed — **verify**.
+- **Ads:** no ad SDK. Declare "No ads".
+- **Security practices:** data is encrypted in transit (HTTPS for Plaid Worker and Gemini) and
+  at rest only where described above. The developer cannot access budget data.
+
+## 4. Permissions declaration
+
+| Permission | Why the app asks | Notes |
+| --- | --- | --- |
+| `INTERNET` | Optional Gemini request, optional Plaid Worker request, Play Billing | No developer server; not used otherwise |
+| `POST_NOTIFICATIONS` | Shift reminder, missing-log nudge, live "tonight's floor" card, pace alert | Runtime permission on Android 13+; the app checks real state before switching a reminder on |
+| `POST_PROMOTED_NOTIFICATIONS` | Lets Android 16 promote the ongoing live card | Ordinary permission, not runtime |
+| `RECEIVE_BOOT_COMPLETED` | Re-arm reminders, alarms and backups after a reboot | No user data leaves the phone |
+| `SCHEDULE_EXACT_ALARM` | Exact wake-up for the nightly reminder | Special app access; falls back to an inexact alarm when denied. Explain this in the Play declaration for exact alarms |
+
+No location, contacts, camera, microphone or storage permissions. Photos (offer or payout
+screenshots) use Android's picker; backups use the system folder picker.
+
+## 5. Pro products to create in Play Console
+
+Create these product IDs exactly; they must match `domain/Billing.kt`:
+
+| Product ID | Type | Notes |
+| --- | --- | --- |
+| `pro_monthly` | Subscription | One auto-renewing base plan, active |
+| `pro_yearly` | Subscription | One auto-renewing base plan, active |
+| `pro_lifetime` | In-app product (one-time) | Non-consumable; grants Pro plus every `ProFeature` outright |
+
+Testing notes:
+
+- Create an **internal testing** release first, install from Play on a licensed test account
+  (or use a test card), then open Settings → Plan & options.
+- The storefront shows "Not configured" when Play answers with no matching products, and
+  "Unavailable" when Play Store is missing or outdated. The stored entitlement is left untouched
+  in both cases.
+- Pending purchases (for example cash payment in a store) grant nothing until Play reports them
+  purchased. "Restore purchases" re-queries Play.
+- Billing 7 does not report a trial-end timestamp, so a trial is never inferred; an existing
+  trial end is kept only while a subscription is active.
+
+## 6. Release steps
+
+1. Bump `versionCode` (must go up for every Play upload) and `versionName` in
+   `app/build.gradle.kts`; add the `CHANGELOG.md` row.
+2. Push a `v*` tag (or run the Release workflow with `release_tag = v<versionName>`). The workflow
+   checks the signing certificate, builds the signed APK and AAB and attaches them to a draft
+   GitHub release.
+3. Download `GigBudget-<version>-build<code>.aab` from the draft release.
+4. In Play Console: create the app (Finance), enroll in Play App Signing (keep the upload key in
+   `KEYSTORE_*` repository secrets), upload the AAB to an **internal testing** track, add testers.
+5. Fill the main store listing (section 1), graphics (section 2), data safety (section 3),
+   permissions and exact-alarm declarations (section 4), content rating, target audience and the
+   financial-features declaration (**verify** current Play rules for budgeting apps).
+6. Promote internal → closed → open testing → production once the checks pass.
+
+Current build in this tree: versionName `11.68`, versionCode `137`.
+
+## 7. Open gaps
+
+- **Privacy policy page is missing from `docs/`.** Play requires a public URL. Publish a page at
+  `https://saappleg.github.io/GigBudget/privacy.html` that covers: budget data on the phone and
+  no developer collection; Plaid bank link (what is sent to the Worker and Plaid, encrypted token
+  storage, disconnect deletes the link); Gemini coach (figures sent to Google with the user's own
+  key); encrypted backups in the user's folder; local crash logs; Google Play purchases.
+- **Feature graphic** (1024 × 500) still to design.
+- **Real phone screenshots** for the listing still to capture.
+- **Play Console setup** not started: app entry, products, data safety, content rating, testing
+  track, licensed test account.
+- **Verify** the Plaid SDK and Play Billing data-safety declarations and the exact-alarm
+  declaration wording against current Play policy.
+- **Verify** the `targetSdk = 36` requirement at submission time (the repo's Settings card warns
+  that Play requires a target within one year of the latest Android release).
+- **Verify** the app name "Gig Budget" is free on Play before purchase of any listing art.

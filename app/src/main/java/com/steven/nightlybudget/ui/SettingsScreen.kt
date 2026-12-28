@@ -1,6 +1,9 @@
 package com.steven.nightlybudget.ui
 
 import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -21,7 +24,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -37,10 +42,13 @@ import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -67,7 +75,10 @@ import com.steven.nightlybudget.data.BackupSeal
 import com.steven.nightlybudget.data.BackupFolder
 import com.steven.nightlybudget.data.BudgetStore
 import com.steven.nightlybudget.domain.BackupDiff
+import com.steven.nightlybudget.domain.BackupHealth
+import com.steven.nightlybudget.domain.BillingUiState
 import com.steven.nightlybudget.data.GeminiKey
+import com.steven.nightlybudget.data.PlayBillingGateway
 import com.steven.nightlybudget.data.WidgetLog
 import com.steven.nightlybudget.domain.Account
 import com.steven.nightlybudget.domain.AppState
@@ -77,6 +88,8 @@ import com.steven.nightlybudget.domain.Dates
 import com.steven.nightlybudget.domain.Money
 import com.steven.nightlybudget.domain.PayoutTiming
 import com.steven.nightlybudget.domain.ProFeature
+import com.steven.nightlybudget.domain.ProPlan
+import com.steven.nightlybudget.domain.SettingsSearch
 import com.steven.nightlybudget.domain.ShiftAttribution
 import com.steven.nightlybudget.domain.ShiftSchedule
 import com.steven.nightlybudget.domain.ShiftWindow
@@ -87,6 +100,7 @@ import com.steven.nightlybudget.reminders.Reminders
 import com.steven.nightlybudget.reminders.TonightTileService
 import com.steven.nightlybudget.widget.WidgetUpdater
 import org.json.JSONObject
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.Instant
 import java.time.LocalDateTime
@@ -94,9 +108,11 @@ import java.time.ZoneId
 import java.time.DayOfWeek
 import java.time.format.TextStyle
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-private enum class NotificationSetting { REMINDER, PACE, LIVE }
+private enum class NotificationSetting { REMINDER, PACE, LIVE, NUDGE }
 
 /**
  * Everything that used to stretch Plan, Money and the walkthrough into long pages: shift timing,
@@ -154,6 +170,53 @@ fun SettingsScreen(
     // Keep the long settings page folded on entry; the first row still shows the cutoff and default shift.
     var openSection by rememberSaveable { mutableStateOf<String?>(null) }
 
+    // The budget night the cards read: the tax quarter, the service estimate and the cost per mile
+    // all agree with what Tonight and Plan call today.
+    val today = remember(state.settings) { Dates.nightDateAt(state.settings) }
+
+    // Search over the fold-outs: a match opens its group instead of leaving the driver to scroll.
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    val searchResults = remember(searchQuery) { SettingsSearch.find(searchQuery) }
+    val listState = rememberLazyListState()
+
+    // The weekly sealed copy's test and write run off the main thread and report back here.
+    var backupBusy by remember { mutableStateOf(false) }
+    var backupMessage by remember { mutableStateOf<String?>(null) }
+
+    // Play Billing connects only when the options list is opened, and closes when Settings leaves.
+    // Nothing is granted here: the gateway reports what Play owns, and that answer is written
+    // through the one entitlement action.
+    var billingState by remember { mutableStateOf<BillingUiState>(BillingUiState.Loading) }
+    val latestState by rememberUpdatedState(state)
+    val billingGateway = remember {
+        PlayBillingGateway(
+            context = context,
+            currentEntitlements = { latestState.settings.entitlements },
+            onState = { billingState = it },
+            onGrant = { grant ->
+                actions.applyEntitlements(grant.tier, grant.permanent, grant.trialEndsAtMillis)
+            },
+        )
+    }
+    LaunchedEffect(openSection == "options") {
+        if (openSection == "options") billingGateway.start()
+    }
+    DisposableEffect(Unit) { onDispose { billingGateway.close() } }
+
+    fun jumpToSection(key: String) {
+        searchQuery = ""
+        openSection = key
+        clipboardScope.launch {
+            listState.scrollToItem(0)
+            val headerKey = "$key-header"
+            var steps = 0
+            while (steps++ < 80) {
+                if (listState.layoutInfo.visibleItemsInfo.any { it.key == headerKey }) break
+                if (listState.scrollBy(260f) == 0f) break
+            }
+        }
+    }
+
     // Turning an alert on is the moment the driver expects it to work. The permission used to be
     // asked for only at launch, and only if a setting was already on — so switching the reminder on
     // later armed the alarm and then posted nothing at all, because Android drops a notification
@@ -182,6 +245,7 @@ fun SettingsScreen(
                 NotificationSetting.REMINDER -> actions.setRemindersEnabled(true)
                 NotificationSetting.PACE -> actions.setPaceAlertEnabled(true)
                 NotificationSetting.LIVE -> actions.setLiveNotificationEnabled(true)
+                NotificationSetting.NUDGE -> actions.setLogNudgeEnabled(true)
                 null -> Unit
             }
         } else if (setting != null) {
@@ -202,6 +266,7 @@ fun SettingsScreen(
                 NotificationSetting.REMINDER -> actions.setRemindersEnabled(true)
                 NotificationSetting.PACE -> actions.setPaceAlertEnabled(true)
                 NotificationSetting.LIVE -> actions.setLiveNotificationEnabled(true)
+                NotificationSetting.NUDGE -> actions.setLogNudgeEnabled(true)
             }
         } else {
             settingAfterPermission = setting
@@ -304,6 +369,7 @@ fun SettingsScreen(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
+        state = listState,
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
@@ -315,6 +381,66 @@ fun SettingsScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        item(key = "settings-search") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                BudgetField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    label = { Text("Find a setting") },
+                    placeholder = { Text("cutoff, backup, tax, service") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                if (searchQuery.isNotBlank()) {
+                    TextButton(
+                        onClick = { searchQuery = "" },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text("Clear") }
+                }
+            }
+        }
+        if (searchQuery.isNotBlank()) {
+            item(key = "settings-search-results") {
+                PanelCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                        if (searchResults.isEmpty()) {
+                            Text(
+                                "No setting matches \"${searchQuery.trim()}\".",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else {
+                            searchResults.forEach { result ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .clickable(role = Role.Button) {
+                                            jumpToSection(result.sectionKey)
+                                        }
+                                        .padding(vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(result.title, style = MaterialTheme.typography.bodyLarge)
+                                        Text(
+                                            result.sectionTitle,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         item(key = "shift-header") {
             CollapsibleHeader(
                 title = "Shift schedule",
@@ -700,6 +826,66 @@ fun SettingsScreen(
                 }
             }
         }
+
+        item(key = "log-nudge") {
+            PanelCard(Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Remind me to log a missing night", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "One notification 30 minutes after a scheduled shift ends, only when no " +
+                                "shift is saved for that date.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(
+                        checked = state.settings.logNudgeEnabled,
+                        modifier = Modifier.semantics {
+                            contentDescription = "Remind me to log a missing night"
+                        },
+                        onCheckedChange = { enabled ->
+                            if (enabled) enableNotification(NotificationSetting.NUDGE)
+                            else actions.setLogNudgeEnabled(false)
+                        },
+                    )
+                }
+            }
+        }
+
+        if (state.settings.remindersEnabled || state.settings.logNudgeEnabled) {
+            item(key = "battery-hint") {
+                PanelCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                        Text("Battery optimisation may delay reminders", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "Some phones hold back alarms for apps they think are idle. Allow Gig " +
+                                "Budget to run without restrictions if a reminder arrives late.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(AndroidSettings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                    )
+                                }.onFailure {
+                                    onMessage("Open Android settings and allow Gig Budget to run in the background.")
+                                }
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) { Text("Open battery settings") }
+                    }
+                }
+            }
+        }
         }
 
         item(key = "look-header") {
@@ -751,92 +937,70 @@ fun SettingsScreen(
             }
         }
 
-        // The Pro storefront stays out of shipping builds until its gated features and billing
-        // exist; the Entitlements and ProGate seam below stays in the code, and debug builds keep
-        // the preview switch for testing.
-        if (BuildConfig.DEBUG) {
         item(key = "options-header") {
             CollapsibleHeader(
                 title = "Plan & options",
-                summary = if (state.settings.tier == Tier.PRO) {
-                    "Pro · every option included"
-                } else {
-                    "Free · ${ProFeature.entries.size} options to unlock"
+                summary = when {
+                    state.settings.tier == Tier.PRO -> "Pro · every option included"
+                    state.settings.entitlements.trialEndsAtMillis > System.currentTimeMillis() ->
+                        "Pro trial"
+                    else -> "Free · ${ProFeature.entries.size} options to unlock"
                 },
                 open = openSection == "options",
                 onToggle = { openSection = if (openSection == "options") null else "options" },
             )
         }
+        // Play Billing shows the real plans and Play's own prices; debug builds keep the preview
+        // switch, which writes the same tier field the purchase path writes.
         if (openSection == "options") {
             item(key = "options") {
-                PanelCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Text(
-                            if (state.settings.tier == Tier.PRO) "Gig Budget Pro" else "Gig Budget Free",
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        Text(
-                            "Every paid surface reads one entitlement, so an option added here " +
-                                "appears in the app's gates without another switch.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        ProFeature.entries.forEach { feature ->
-                            val granted = state.settings.entitlements.grants(feature)
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    ProStorefront(
+                        state = billingState,
+                        entitlements = state.settings.entitlements,
+                        onBuy = { plan: ProPlan ->
+                            val activity = context.findActivity()
+                            if (activity == null) {
+                                onMessage("Open Gig Budget on the phone to buy Pro.")
+                            } else {
+                                billingGateway.buy(activity, plan)
+                            }
+                        },
+                        onRestore = { billingGateway.restore() },
+                        onRetry = { billingGateway.start() },
+                    )
+                    if (BuildConfig.DEBUG) {
+                        PanelCard(Modifier.fillMaxWidth()) {
                             Row(
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                Modifier.fillMaxWidth().padding(16.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Column(Modifier.weight(1f)) {
-                                    Text(feature.title, style = MaterialTheme.typography.bodyLarge)
+                                    Text("Preview Pro", style = MaterialTheme.typography.bodyLarge)
                                     Text(
-                                        feature.blurb,
+                                        "Debug builds only: stands in for a purchase on this " +
+                                            "device until a real Play purchase replaces it.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
-                                Spacer(Modifier.width(12.dp))
-                                Text(
-                                    if (granted) "Included" else "Pro",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (granted) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                Switch(
+                                    checked = state.settings.tier == Tier.PRO,
+                                    modifier = Modifier.semantics {
+                                        contentDescription = "Preview Pro"
+                                    },
+                                    onCheckedChange = { pro ->
+                                        actions.setTier(if (pro) Tier.PRO else Tier.FREE)
                                     },
                                 )
                             }
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text("Preview Pro", style = MaterialTheme.typography.bodyLarge)
-                                Text(
-                                    "Stands in for a purchase until billing is connected. It " +
-                                        "changes this device's document only.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            Switch(
-                                checked = state.settings.tier == Tier.PRO,
-                                modifier = Modifier.semantics {
-                                    contentDescription = "Preview Pro"
-                                },
-                                onCheckedChange = { pro ->
-                                    actions.setTier(if (pro) Tier.PRO else Tier.FREE)
-                                },
-                            )
-                        }
                     }
                 }
             }
-        }
         }
 
         item(key = "gigs-header") {
@@ -1002,6 +1166,27 @@ fun SettingsScreen(
         }
 
         }
+        item(key = "car-header") {
+            CollapsibleHeader(
+                title = "The car",
+                summary = "Service due and measured cost per mile",
+                open = openSection == "car",
+                onToggle = { openSection = if (openSection == "car") null else "car" },
+            )
+        }
+        if (openSection == "car") {
+            item(key = "service-due") {
+                ServiceDueCard(
+                    state = state,
+                    today = today,
+                    onSave = actions::setServiceTracking,
+                )
+            }
+            item(key = "cost-per-mile") {
+                CostPerMileCard(state = state, today = today)
+            }
+        }
+
         item(key = "security-header") {
             CollapsibleHeader(
                 title = "Privacy & security",
@@ -1129,10 +1314,50 @@ fun SettingsScreen(
         }
 
         }
+        item(key = "reports-header") {
+            CollapsibleHeader(
+                title = "Reports",
+                summary = "CSV export and the quarterly tax pack",
+                open = openSection == "reports",
+                onToggle = { openSection = if (openSection == "reports") null else "reports" },
+            )
+        }
+        // Reports: the spreadsheet export and the quarterly pack for a preparer.
+        if (openSection == "reports") {
+
+        item(key = "export") {
+            PanelCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                    Text("CSV export", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "One spreadsheet of the logged data: shifts, fuel and money moves, with " +
+                            "amounts in cents. It opens in any spreadsheet app.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = { csvLauncher.launch("nightly-budget-${Dates.key(java.time.LocalDate.now())}.csv") },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Save CSV", maxLines = 1) }
+                }
+            }
+        }
+
+        item(key = "tax-pack") {
+            TaxPackCard(
+                state = state,
+                today = today,
+                onRecordTaxPayment = actions::recordTaxPayment,
+            )
+        }
+
+        }
+
         item(key = "data-header") {
             CollapsibleHeader(
                 title = "Data",
-                summary = "Backups, exports, restore points and demo data",
+                summary = "Backups, restore points and demo data",
                 open = openSection == "data",
                 onToggle = { openSection = if (openSection == "data") null else "data" },
             )
@@ -1140,28 +1365,23 @@ fun SettingsScreen(
         // Data
         if (openSection == "data") {
 
-        item(key = "export") {
+        item(key = "backup-restore") {
             PanelCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text("Export", style = MaterialTheme.typography.titleMedium)
+                    Text("Backup & restore", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "CSV covers shifts, fuel and money moves with amounts in cents. The JSON backup can be restored on this or another phone.",
+                        "The JSON backup can be restored on this or another phone. A sealed backup " +
+                            "is the same JSON, locked with a passphrase you choose. The plain backup " +
+                            "and the CSV are readable by anyone who opens the file.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
-                            onClick = { csvLauncher.launch("nightly-budget-${Dates.key(java.time.LocalDate.now())}.csv") },
-                            modifier = Modifier.weight(1f),
-                        ) { Text("CSV", maxLines = 1) }
-                        OutlinedButton(
                             onClick = { backupLauncher.launch("nightly-budget-backup.json") },
                             modifier = Modifier.weight(1f),
                         ) { Text("Backup", maxLines = 1) }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = {
                                 passphraseError = null
@@ -1169,73 +1389,98 @@ fun SettingsScreen(
                             },
                             modifier = Modifier.weight(1f),
                         ) { Text("Sealed", maxLines = 1) }
-                        OutlinedButton(
-                            onClick = { restoreLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
-                            modifier = Modifier.weight(1f),
-                        ) { Text("Restore", maxLines = 1) }
                     }
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "A sealed backup is the same JSON, locked with a passphrase you choose. The plain " +
-                            "backup and the CSV are readable by anyone who opens the file.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { restoreLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Restore", maxLines = 1) }
                 }
             }
         }
 
         item(key = "weekly-copy") {
-            PanelCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text("Weekly sealed copy", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "Pick a folder — a cloud drive works, because the file is sealed — and the app " +
-                            "writes one sealed copy a week, the next time it is opened. The passphrase is " +
-                            "kept on this phone so it can write without asking; remember it, or the copy " +
-                            "stays closed to everyone, including you.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    val folder = remember(refresh, folderPassphrase) { BackupFolder.folder(context) }
-                    val last = remember(refresh, folderPassphrase) { BackupFolder.lastWrittenLabel(context) }
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = when {
-                            folder == null -> "No folder chosen yet."
-                            !backupFolderSet -> "Folder set. Add a passphrase to start the weekly copy."
-                            last == null -> "Set up. The first copy is written next time the app opens."
-                            else -> "Last copy written $last."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = { folderLauncher.launch(null) },
-                            modifier = Modifier.weight(1f),
-                        ) { Text(if (folder == null) "Choose folder" else "Change", maxLines = 1) }
-                        OutlinedButton(
-                            onClick = { folderPassphrase = true },
-                            modifier = Modifier.weight(1f),
-                        ) { Text("Passphrase", maxLines = 1) }
-                    }
-                    if (backupFolderSet) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                PanelCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                        Text("Backup folder", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Pick a folder — a cloud drive works, because the file is sealed. A sealed " +
+                                "copy is written once a week, and the daily background check catches up " +
+                                "if a week passes without opening the app. The passphrase is kept on this " +
+                                "phone so it can write without asking; remember it, or the copy stays " +
+                                "closed to everyone, including you.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        val folder = remember(refresh, folderPassphrase) { BackupFolder.folder(context) }
                         Spacer(Modifier.height(8.dp))
-                        Button(
-                            onClick = {
-                                val ok = BackupFolder.write(context, state)
-                                refresh++
-                                onMessage(
-                                    if (ok) "Sealed copy written to the folder"
-                                    else "Could not write to that folder",
-                                )
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { Text("Write a copy now") }
+                        Text(
+                            text = if (folder == null) "No folder chosen yet."
+                            else "Folder chosen. The copy is sealed before it leaves the app.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = { folderLauncher.launch(null) },
+                                modifier = Modifier.weight(1f),
+                            ) { Text(if (folder == null) "Choose folder" else "Change", maxLines = 1) }
+                            OutlinedButton(
+                                onClick = { folderPassphrase = true },
+                                modifier = Modifier.weight(1f),
+                            ) { Text("Passphrase", maxLines = 1) }
+                        }
                     }
                 }
+                val backupStatus = remember(refresh, folderPassphrase) { BackupFolder.readStatus(context) }
+                BackupHealthCard(
+                    status = backupStatus,
+                    lastWrittenLabel = remember(refresh, folderPassphrase) {
+                        BackupFolder.lastWrittenLabel(context)
+                    },
+                    lastCheckLabel = remember(refresh, folderPassphrase) {
+                        BackupFolder.lastCheckLabel(context)
+                    },
+                    busy = backupBusy,
+                    message = backupMessage,
+                    onCheckNow = {
+                        if (!backupBusy) {
+                            backupBusy = true
+                            backupMessage = null
+                            clipboardScope.launch {
+                                val result = withContext(Dispatchers.IO) {
+                                    BackupFolder.verifyLatest(context)
+                                }
+                                backupMessage = BackupHealth.verifyLabel(result)
+                                backupBusy = false
+                                refresh++
+                            }
+                        }
+                    },
+                    onWriteNow = {
+                        if (!backupBusy) {
+                            backupBusy = true
+                            backupMessage = null
+                            clipboardScope.launch {
+                                val ok = withContext(Dispatchers.IO) {
+                                    BackupFolder.write(context, state)
+                                }
+                                backupMessage = if (ok) {
+                                    "New sealed copy written to the folder."
+                                } else {
+                                    "Could not write to that folder. Check the folder, then try again."
+                                }
+                                backupBusy = false
+                                refresh++
+                            }
+                        }
+                    },
+                )
             }
         }
 
@@ -2247,6 +2492,13 @@ private fun CutoffChangePreviewDialog(
         confirmButton = { Button(onClick = onConfirm) { Text("Apply cutoff") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Keep current cutoff") } },
     )
+}
+
+/** The live Activity behind a Compose context, needed by Play's purchase sheet. */
+private fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 private fun settingsClock(hour: Int): String = when {

@@ -1698,6 +1698,8 @@ fun OfferDialog(
     onSubmit: (Offer) -> Unit,
     /** Numbers read from a screenshot; prefills a new offer without pretending it is an edit. */
     draft: Offer? = null,
+    /** Where the draft came from; null keeps the screenshot wording. */
+    draftNote: String? = null,
 ) {
     val source = initial ?: draft
     var date by remember { mutableStateOf(source?.let { Dates.parse(it.date) } ?: defaultDate) }
@@ -1765,7 +1767,7 @@ fun OfferDialog(
             ) {
                 if (draft != null && initial == null) {
                     Text(
-                        text = "Filled from your screenshot on this phone. Check the payout, miles and time before saving.",
+                        text = draftNote ?: "Filled from your screenshot on this phone. Check the payout, miles and time before saving.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary,
                     )

@@ -89,6 +89,9 @@ object Reminders {
     /** Schedules the reminder against the next weekday-specific shift start. */
     fun sync(context: Context, enabled: Boolean, settings: Settings) {
         ensureChannel(context)
+        // The missing-log nudge has its own switch and alarm, so it is kept in step here too.
+        runCatching { LogNudgeAlarm.sync(context, settings) }
+            .onFailure { AppLog.record(context, "log nudge", it) }
         val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return
         val pending = alarmPendingIntent(context)
         if (!enabled) {

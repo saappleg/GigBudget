@@ -56,7 +56,10 @@ object Tax {
         val percent = state.settings.taxPercent.coerceIn(0, 40)
         val due = nextDue(today)
         // The day after the last payment: money that has landed since then has not been paid on yet.
-        val start = previousDue(today).plusDays(1)
+        // A payment the driver recorded pushes that start later, so an early payment stops the ask.
+        val afterDeadline = previousDue(today).plusDays(1)
+        val paidThrough = Dates.parse(state.settings.taxPaidThrough)
+        val start = paidThrough?.plusDays(1)?.takeIf { it.isAfter(afterDeadline) } ?: afterDeadline
         val gross = state.shifts.sumOf { shift ->
             val date = Dates.parse(shift.date) ?: return@sumOf 0L
             if (date.isBefore(start) || date.isAfter(today)) 0L else shift.earningsCents.coerceAtLeast(0L)

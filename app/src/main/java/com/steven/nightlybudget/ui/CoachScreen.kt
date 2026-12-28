@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import com.steven.nightlybudget.ui.icons.AppIcons as Icons
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -48,8 +49,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.steven.nightlybudget.data.ScreenshotTextReader
+import com.steven.nightlybudget.domain.Account
 import com.steven.nightlybudget.domain.AppState
 import com.steven.nightlybudget.domain.Backhaul
 import com.steven.nightlybudget.domain.Coach
@@ -62,6 +65,8 @@ import com.steven.nightlybudget.domain.toShift
 import com.steven.nightlybudget.domain.OfferStats
 import com.steven.nightlybudget.domain.Policy
 import com.steven.nightlybudget.domain.PolicyAdvice
+import com.steven.nightlybudget.domain.QuickOfferCheck
+import com.steven.nightlybudget.domain.QuickOfferVerdict
 import com.steven.nightlybudget.domain.RateGap
 import com.steven.nightlybudget.domain.TargetResult
 import com.steven.nightlybudget.domain.TripMix
@@ -114,11 +119,47 @@ fun CoachScreen(
     val rateGap = remember(state.shifts, state.offers, target) { Coach.rateGap(state, target.today) }
     var logging by rememberSaveable { mutableStateOf(false) }
     var draft by remember { mutableStateOf<Offer?>(null) }
+    // Where the offer draft came from: the screenshot wording stays the default, and the quick
+    // check names itself instead of claiming a screenshot that was never read.
+    var draftNote by remember { mutableStateOf<String?>(null) }
     var scanning by remember { mutableStateOf(false) }
     // A shared picture has no label on it: an offer card and an earnings summary are read the same
     // way and filed in different places, so the driver says which it is before anything is saved.
     var sharedText by remember { mutableStateOf<String?>(null) }
     var earningsText by remember { mutableStateOf<String?>(null) }
+    // Quick check: typed numbers only, never saved until the driver opens the offer form.
+    var checkPayout by rememberSaveable { mutableStateOf("") }
+    var checkMiles by rememberSaveable { mutableStateOf("") }
+    var checkMinutes by rememberSaveable { mutableStateOf("") }
+    var checkPickup by rememberSaveable { mutableStateOf("") }
+
+    val checkPayoutCents = if (checkPayout.isBlank()) null else Money.parseToCents(checkPayout)
+    val checkMilesTenths = if (checkMiles.isBlank()) null else Coach.parseMilesToTenths(checkMiles)
+    val checkMinutesValue = checkMinutes.trim().toIntOrNull()
+    val checkPickupValue = checkPickup.trim().toIntOrNull() ?: 0
+    val checkStarted = checkPayout.isNotBlank() || checkMiles.isNotBlank() || checkMinutes.isNotBlank()
+    val checkVerdict = if (!checkStarted) null else QuickOfferCheck.evaluate(
+        payoutCents = checkPayoutCents ?: 0L,
+        milesTenths = checkMilesTenths ?: 0,
+        minutes = checkMinutesValue ?: 0,
+        pickupMinutes = checkPickupValue,
+        policy = current,
+    )
+    val checkOffer = if (
+        checkVerdict?.valid == true && checkPayoutCents != null && checkMilesTenths != null &&
+        checkMinutesValue != null
+    ) {
+        Offer(
+            id = "",
+            date = Dates.key(defaultShiftDate(state)),
+            platform = state.platforms().firstOrNull() ?: Account.UBER,
+            payoutCents = checkPayoutCents,
+            milesTenths = checkMilesTenths,
+            minutes = checkMinutesValue,
+            pickupMinutes = checkPickupValue,
+            accepted = true,
+        )
+    } else null
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -128,6 +169,7 @@ fun CoachScreen(
     fun fileOffer(text: String) {
         val scanned = OfferScanner.parse(text)
         draft = scanned.toOffer(Dates.key(defaultShiftDate(state)))
+        draftNote = null
         logging = true
         onMessage(
             if (scanned.complete) {
@@ -215,6 +257,31 @@ fun CoachScreen(
             BreakEvenCard(state = state, policy = current, today = target.today)
         }
 
+        // A verdict before anything is saved: the driver types the ping's numbers and sees whether
+        // it clears the floor, with the reason for each threshold. Logging stays optional.
+        item(key = "offer-check") {
+            OfferCheckCard(
+                payout = checkPayout,
+                miles = checkMiles,
+                minutes = checkMinutes,
+                pickup = checkPickup,
+                onPayout = { value -> checkPayout = value.filter { it.isDigit() || it == '.' } },
+                onMiles = { value -> checkMiles = value.filter { it.isDigit() || it == '.' } },
+                onMinutes = { value -> checkMinutes = value.filter(Char::isDigit).take(3) },
+                onPickup = { value -> checkPickup = value.filter(Char::isDigit).take(3) },
+                policy = current,
+                verdict = checkVerdict,
+                canLog = checkOffer != null,
+                onLog = {
+                    checkOffer?.let { offer ->
+                        draft = offer
+                        draftNote = "Filled from the offer check. Check the payout, miles and time before saving."
+                        logging = true
+                    }
+                },
+            )
+        }
+
         item(key = "model-details") {
             ExpandablePanel(
                 title = "Forecast details",
@@ -292,17 +359,20 @@ fun CoachScreen(
         OfferDialog(
             initial = null,
             draft = draft,
+            draftNote = draftNote,
             defaultDate = defaultShiftDate(state),
             policy = current,
             platforms = state.platforms(),
             onDismiss = {
                 logging = false
                 draft = null
+                draftNote = null
             },
             onSubmit = { offer ->
                 actions.logOffer(offer)
                 logging = false
                 draft = null
+                draftNote = null
                 onMessage("Offer logged")
             },
         )
@@ -745,6 +815,113 @@ private fun FloorBadge(text: String, accepted: Boolean) {
             .padding(horizontal = 8.dp, vertical = 4.dp),
     ) {
         Text(text, style = MaterialTheme.typography.labelSmall, color = content)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun OfferCheckCard(
+    payout: String,
+    miles: String,
+    minutes: String,
+    pickup: String,
+    onPayout: (String) -> Unit,
+    onMiles: (String) -> Unit,
+    onMinutes: (String) -> Unit,
+    onPickup: (String) -> Unit,
+    policy: Policy,
+    verdict: QuickOfferVerdict?,
+    canLog: Boolean,
+    onLog: () -> Unit,
+) {
+    PanelCard(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Text("Check an offer", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "Type the numbers from the ping to see the verdict before you decide. " +
+                    "Nothing is saved.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BudgetField(
+                    value = payout,
+                    onValueChange = onPayout,
+                    label = { Text("Payout") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.weight(1f),
+                )
+                BudgetField(
+                    value = miles,
+                    onValueChange = onMiles,
+                    label = { Text("Miles") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BudgetField(
+                    value = minutes,
+                    onValueChange = onMinutes,
+                    label = { Text("Total minutes") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.weight(1f),
+                )
+                BudgetField(
+                    value = pickup,
+                    onValueChange = onPickup,
+                    label = { Text("Pickup min") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "Your floor: ${Money.format(policy.minPerMileCents)}/mi · " +
+                    "${Money.format(policy.minPerHourCents)}/hr · pickup ≤ ${policy.maxPickupMinutes} min",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(8.dp))
+            if (verdict == null) {
+                Text(
+                    text = "Enter payout, miles and total minutes to see the check.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                Text(
+                    text = verdict.headline,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = when {
+                        !verdict.valid -> MaterialTheme.colorScheme.onSurfaceVariant
+                        verdict.clearsFloor -> MaterialTheme.colorScheme.primary
+                        else -> MaterialTheme.colorScheme.error
+                    },
+                )
+                verdict.reasons.forEach { reason ->
+                    Text(
+                        text = "— $reason",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+            }
+            if (canLog) {
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(onClick = onLog, modifier = Modifier.fillMaxWidth()) {
+                    Text("Log this offer")
+                }
+            }
+        }
     }
 }
 

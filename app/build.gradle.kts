@@ -21,8 +21,8 @@ android {
         // The on-device smoke suite: the only check that proves the real store, the real clock and a
         // real Compose tree work on the phone rather than only under Robolectric.
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 136
-        versionName = "11.67"
+        versionCode = 137
+        versionName = "11.68"
 
         ndk {
             // The bundled text recogniser ships native libraries; package only phone ABIs so the
@@ -113,6 +113,8 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.12.0")
     // Offer screenshots are read by the text recogniser bundled in the app, so it works offline.
     implementation("com.google.mlkit:text-recognition:16.0.1")
+    // Play Billing sells the Pro options (tax pack, mileage deduction, sealed weekly backup).
+    implementation("com.android.billingclient:billing-ktx:7.0.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 

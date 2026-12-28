@@ -63,6 +63,8 @@ import kotlinx.coroutines.delay
 import java.time.LocalDate
 import java.time.LocalTime
 import java.util.UUID
+import androidx.compose.ui.res.stringResource
+import com.steven.nightlybudget.R
 
 /**
  * The phone in its cradle: one screen, no tabs, no app bar, and the display not turning off. Every
@@ -273,7 +275,7 @@ private fun FigureBlock(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            OutlinedButton(onClick = onExit) { Text("Back to Tonight") }
+            OutlinedButton(onClick = onExit) { Text(stringResource(R.string.ui_mountedscreen_back_to_tonight)) }
         }
         Spacer(Modifier.height(6.dp))
         MoneyFigure(
@@ -312,14 +314,14 @@ private fun FigureBlock(
         if (state.activeShiftStartedAt == null) {
             if (state.pendingShiftCloseOut) {
                 OutlinedButton(onClick = onEndShift, modifier = Modifier.fillMaxWidth()) {
-                    Text("Finish previous shift")
+                    Text(stringResource(R.string.ui_mountedscreen_finish_previous_shift))
                 }
             } else {
                 Button(
                     onClick = { choosingShift = true },
                     enabled = state.settings.shiftMinutesFor(night.date) in 60..720,
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text("Start shift") }
+                ) { Text(stringResource(R.string.ui_dialogs_start_shift)) }
             }
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -340,11 +342,11 @@ private fun FigureBlock(
                 OutlinedButton(
                     onClick = onEndShift,
                     modifier = Modifier.weight(1f),
-                ) { Text("End shift") }
+                ) { Text(stringResource(R.string.ui_mountedscreen_end_shift)) }
             }
         }
         Spacer(Modifier.height(8.dp))
-        Button(onClick = onOpenShift, modifier = Modifier.fillMaxWidth()) { Text("Log the night") }
+        Button(onClick = onOpenShift, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.ui_mountedscreen_log_the_night)) }
     }
     if (choosingShift) {
         val scheduledEndAtMillis = ShiftSchedule.nextEndAtMillis(now, state.settings)
@@ -478,8 +480,8 @@ private fun OfferBlock(
             BudgetField(
                 value = payout,
                 onValueChange = { payout = it },
-                label = { Text("Payout") },
-                placeholder = { Text("12.40") },
+                label = { Text(stringResource(R.string.ui_coachscreen_payout)) },
+                placeholder = { Text(stringResource(R.string.ui_mountedscreen_12_40)) },
                 singleLine = true,
                 isError = payout.isNotBlank() && cents == null,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -489,8 +491,8 @@ private fun OfferBlock(
             BudgetField(
                 value = milesText,
                 onValueChange = { milesText = it },
-                label = { Text("Miles") },
-                placeholder = { Text("7.4") },
+                label = { Text(stringResource(R.string.ui_coachscreen_miles)) },
+                placeholder = { Text(stringResource(R.string.ui_mountedscreen_7_4)) },
                 singleLine = true,
                 isError = milesText.isNotBlank() && miles == null,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -503,8 +505,8 @@ private fun OfferBlock(
             BudgetField(
                 value = minutesText,
                 onValueChange = { minutesText = it.filter { char -> char.isDigit() } },
-                label = { Text("Min") },
-                placeholder = { Text("18") },
+                label = { Text(stringResource(R.string.ui_mountedscreen_min)) },
+                placeholder = { Text(stringResource(R.string.ui_mountedscreen_18)) },
                 singleLine = true,
                 isError = minutesInvalid,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -514,8 +516,8 @@ private fun OfferBlock(
             BudgetField(
                 value = pickupText,
                 onValueChange = { pickupText = it.filter { char -> char.isDigit() } },
-                label = { Text("Pickup min") },
-                placeholder = { Text("5") },
+                label = { Text(stringResource(R.string.ui_coachscreen_pickup_min)) },
+                placeholder = { Text(stringResource(R.string.ui_mountedscreen_5)) },
                 singleLine = true,
                 isError = pickupInvalid || pickupTooLong,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -554,12 +556,12 @@ private fun OfferBlock(
                 enabled = valid && platforms.isNotEmpty(),
                 onClick = { log(true) },
                 modifier = Modifier.weight(1f),
-            ) { Text("Accepted") }
+            ) { Text(stringResource(R.string.ui_dialogs_accepted)) }
             OutlinedButton(
                 enabled = valid && platforms.isNotEmpty(),
                 onClick = { log(false) },
                 modifier = Modifier.weight(1f),
-            ) { Text("Declined") }
+            ) { Text(stringResource(R.string.ui_dialogs_declined)) }
         }
         if (platforms.isEmpty()) {
             Spacer(Modifier.height(6.dp))
@@ -659,11 +661,11 @@ private fun CostsBlock(
             OutlinedButton(
                 onClick = { loggingFillUp = true },
                 modifier = Modifier.weight(1f),
-            ) { Text("Fill-up") }
+            ) { Text(stringResource(R.string.ui_mountedscreen_fill_up)) }
             OutlinedButton(
                 onClick = { loggingSpend = true },
                 modifier = Modifier.weight(1f),
-            ) { Text("Log a cost") }
+            ) { Text(stringResource(R.string.ui_mountedscreen_log_a_cost)) }
         }
     }
 
@@ -793,7 +795,7 @@ private fun DeliveryBlockCard(
         OutlinedButton(
             onClick = { adding = true },
             modifier = Modifier.fillMaxWidth(),
-        ) { Text("Log a Spark or Flex block") }
+        ) { Text(stringResource(R.string.ui_mountedscreen_log_a_spark_or_flex)) }
     }
 
     if (adding || editing != null) {
@@ -867,12 +869,12 @@ private fun FareBlock(
         BudgetField(
             value = amount,
             onValueChange = { amount = it },
-            label = { Text("Fare, or fare + tip") },
-            placeholder = { Text("6.50 or 6.50+2") },
+            label = { Text(stringResource(R.string.ui_mountedscreen_fare_or_fare_tip)) },
+            placeholder = { Text(stringResource(R.string.ui_mountedscreen_6_50_or_6_50)) },
             singleLine = true,
             isError = amount.isNotBlank() && entry == null,
             supportingText = {
-                if (amount.isBlank()) Text("6.50 adds a fare · 6.50+2 adds a fare and its tip · +2 adds a tip only")
+                if (amount.isBlank()) Text(stringResource(R.string.ui_mountedscreen_6_50_adds_a_fare))
             },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             textStyle = MaterialTheme.typography.headlineSmall,
@@ -965,9 +967,9 @@ private fun FareBlock(
                         picker.selectedDateMillis?.let { fareDate = it.toLocalDateUtc() }
                         pickingDate = false
                     },
-                ) { Text("OK") }
+                ) { Text(stringResource(R.string.ui_components_ok)) }
             },
-            dismissButton = { TextButton(onClick = { pickingDate = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { pickingDate = false }) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) } },
         ) {
             DatePicker(state = picker)
         }
@@ -980,7 +982,7 @@ private fun FareBlock(
         )
         AlertDialog(
             onDismissRequest = { pickingTime = false },
-            title = { Text("Fare time") },
+            title = { Text(stringResource(R.string.ui_mountedscreen_fare_time)) },
             text = { TimePicker(state = picker) },
             confirmButton = {
                 TextButton(
@@ -988,9 +990,9 @@ private fun FareBlock(
                         fareTime = LocalTime.of(picker.hour, picker.minute)
                         pickingTime = false
                     },
-                ) { Text("Set") }
+                ) { Text(stringResource(R.string.ui_mountedscreen_set)) }
             },
-            dismissButton = { TextButton(onClick = { pickingTime = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { pickingTime = false }) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) } },
         )
     }
 }

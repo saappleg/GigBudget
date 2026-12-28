@@ -47,6 +47,8 @@ import com.steven.nightlybudget.domain.PayoutImportRow
 import com.steven.nightlybudget.ui.icons.AppIcons as Icons
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import androidx.compose.ui.res.stringResource
+import com.steven.nightlybudget.R
 
 /** One parsed payout the driver is reviewing; every field can still be changed before adding it. */
 private data class ImportDraft(
@@ -124,7 +126,7 @@ fun PayoutImportDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Import payouts") },
+        title = { Text(stringResource(R.string.ui_payoutimportdialog_import_payouts)) },
         text = {
             Column(
                 modifier = Modifier.heightIn(max = 430.dp).verticalScroll(rememberScrollState()),
@@ -145,12 +147,12 @@ fun PayoutImportDialog(
                 BudgetField(
                     value = text,
                     onValueChange = { text = it },
-                    label = { Text("Payout text") },
+                    label = { Text(stringResource(R.string.ui_payoutimportdialog_payout_text)) },
                     placeholder = { Text("12/22/2026  Uber  \$812.40") },
                     minLines = 3,
                     maxLines = 6,
                     supportingText = {
-                        Text("One payout per line is easiest: a date, the app and the amount.")
+                        Text(stringResource(R.string.ui_payoutimportdialog_one_payout_per_line_is))
                     },
                 )
                 Row(
@@ -243,7 +245,7 @@ fun PayoutImportDialog(
                                 onValueChange = { next ->
                                     updateDraft(index) { it.copy(amount = next) }
                                 },
-                                label = { Text("Amount") },
+                                label = { Text(stringResource(R.string.ui_payoutimportdialog_amount)) },
                                 prefix = { Text("$") },
                                 singleLine = true,
                                 isError = invalidAmount,
@@ -289,6 +291,6 @@ fun PayoutImportDialog(
                 )
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) } },
     )
 }

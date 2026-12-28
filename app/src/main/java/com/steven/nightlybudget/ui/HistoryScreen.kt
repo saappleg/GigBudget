@@ -77,6 +77,8 @@ import com.steven.nightlybudget.ui.theme.LocalHeroColors
 import java.time.format.TextStyle as DateTextStyle
 import java.util.Locale
 import kotlin.math.roundToInt
+import androidx.compose.ui.res.stringResource
+import com.steven.nightlybudget.R
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -320,7 +322,7 @@ fun HistoryScreen(
                                     )
                                 },
                                 modifier = Modifier.weight(1f),
-                            ) { Text("Last 30 nights") }
+                            ) { Text(stringResource(R.string.ui_historyscreen_last_30_nights)) }
                             OutlinedButton(
                                 onClick = {
                                     saveStatement(
@@ -333,7 +335,7 @@ fun HistoryScreen(
                                     )
                                 },
                                 modifier = Modifier.weight(1f),
-                            ) { Text("This quarter") }
+                            ) { Text(stringResource(R.string.ui_historyscreen_this_quarter)) }
                         }
                     }
                 }
@@ -1085,7 +1087,7 @@ private fun SettleUpCard(
                 }
             }
             TextButton(onClick = onSaveStatement, modifier = Modifier.fillMaxWidth()) {
-                Text("Save this week as a statement")
+                Text(stringResource(R.string.ui_historyscreen_save_this_week_as_a))
             }
         }
     }

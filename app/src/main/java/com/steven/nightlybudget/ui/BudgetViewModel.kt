@@ -34,7 +34,8 @@ class BudgetViewModel(private val repository: BudgetRepository) : ViewModel(), A
 
     override fun setBalances(balances: Map<Account, Long>) = repository.setBalances(balances)
 
-    override fun transfer(from: Account, to: Account, cents: Long): Boolean = repository.transfer(from, to, cents)
+    override fun transfer(from: Account, to: Account, cents: Long, feeCents: Long): Boolean =
+        repository.transfer(from, to, cents, feeCents)
 
     override fun setAllowances(gasCents: Long, foodCents: Long) = repository.setAllowances(gasCents, foodCents)
 
@@ -151,6 +152,9 @@ class BudgetViewModel(private val repository: BudgetRepository) : ViewModel(), A
 
     override fun setPayoutTiming(platform: Account, timing: PayoutTiming) =
         repository.setPayoutTiming(platform, timing)
+
+    override fun setInstantPayoutFee(platform: Account, cents: Long) =
+        repository.setInstantPayoutFee(platform, cents)
 
     override fun setPlatformEnabled(platform: Account, enabled: Boolean) =
         repository.setPlatformEnabled(platform, enabled)

@@ -42,6 +42,8 @@ import com.steven.nightlybudget.domain.TaxQuarter
 import com.steven.nightlybudget.ui.icons.AppIcons as Icons
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import androidx.compose.ui.res.stringResource
+import com.steven.nightlybudget.R
 
 /**
  * The quarterly tax pack: one calendar quarter of logged driving, built into a CSV or plain-text
@@ -261,7 +263,7 @@ private fun TaxClosingRows(
             paymentStatus = "Tax payment recorded through ${Dates.withYear(payDate)}."
         },
         modifier = Modifier.fillMaxWidth(),
-    ) { Text("Record payment") }
+    ) { Text(stringResource(R.string.ui_taxpackcard_record_payment)) }
     paymentStatus?.let { message ->
         Text(
             message,
@@ -299,12 +301,12 @@ private fun TaxClosingRows(
                 inputStatus = null
                 check = null
             },
-            label = { Text("Uber 1099-K") },
+            label = { Text(stringResource(R.string.ui_taxpackcard_uber_1099_k)) },
             prefix = { Text("$") },
             singleLine = true,
             isError = uberError,
             supportingText = if (uberError) {
-                { Text("Use a number like 12,345.00") }
+                { Text(stringResource(R.string.ui_taxpackcard_use_a_number_like_12)) }
             } else {
                 null
             },
@@ -319,12 +321,12 @@ private fun TaxClosingRows(
                 inputStatus = null
                 check = null
             },
-            label = { Text("Lyft 1099-K") },
+            label = { Text(stringResource(R.string.ui_taxpackcard_lyft_1099_k)) },
             prefix = { Text("$") },
             singleLine = true,
             isError = lyftError,
             supportingText = if (lyftError) {
-                { Text("Use a number like 12,345.00") }
+                { Text(stringResource(R.string.ui_taxpackcard_use_a_number_like_12)) }
             } else {
                 null
             },

@@ -34,6 +34,8 @@ import com.steven.nightlybudget.domain.Account
 import com.steven.nightlybudget.domain.AppState
 import com.steven.nightlybudget.domain.BackupBalancePrograms
 import com.steven.nightlybudget.domain.Money
+import androidx.compose.ui.res.stringResource
+import com.steven.nightlybudget.R
 
 @Composable
 fun BackupBalanceCard(
@@ -157,10 +159,10 @@ private fun BackupProgramRow(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = onAdvance, enabled = available > 0L) {
-                Text("Record advance")
+                Text(stringResource(R.string.ui_backupbalancecard_record_advance))
             }
             TextButton(onClick = onRepayment, enabled = owed > 0L) {
-                Text("Record repayment")
+                Text(stringResource(R.string.ui_backupbalancecard_record_repayment))
             }
         }
     }
@@ -190,7 +192,7 @@ private fun BackupLimitSelector(
             }
             if (platform == Account.LYFT) {
                 DropdownMenuItem(
-                    text = { Text("Other amount…") },
+                    text = { Text(stringResource(R.string.ui_backupbalancecard_other_amount)) },
                     onClick = {
                         expanded = false
                         customLimitOpen = true
@@ -206,7 +208,7 @@ private fun BackupLimitSelector(
         val amount = Money.parseToCents(amountText)
         AlertDialog(
             onDismissRequest = { customLimitOpen = false },
-            title = { Text("Set Lyft Balance Protection limit") },
+            title = { Text(stringResource(R.string.ui_backupbalancecard_set_lyft_balance_protection_limit)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Enter the amount Lyft currently shows, from $50 to $200.")
@@ -220,9 +222,9 @@ private fun BackupLimitSelector(
                         amount?.let(onSelect)
                         customLimitOpen = false
                     },
-                ) { Text("Save limit") }
+                ) { Text(stringResource(R.string.ui_backupbalancecard_save_limit)) }
             },
-            dismissButton = { TextButton(onClick = { customLimitOpen = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { customLimitOpen = false }) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) } },
         )
     }
 }
@@ -247,7 +249,7 @@ private fun BackupAdvanceDialog(
                 modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("Does the Money balance already include this advance?")
+                Text(stringResource(R.string.ui_backupbalancecard_does_the_money_balance_already))
                 Column(Modifier.selectableGroup()) {
                     listOf(
                         true to "Yes, record debt only",
@@ -269,7 +271,7 @@ private fun BackupAdvanceDialog(
                 if (alreadyReflected == false) {
                     AccountChoice("Deposit to", depositedTo, choices) { depositedTo = it }
                 } else if (alreadyReflected == true) {
-                    Text("Choose this if Plaid or a manual entry already added the cash to Money.")
+                    Text(stringResource(R.string.ui_backupbalancecard_choose_this_if_plaid_or))
                 }
                 DraftMoneyField(
                     "Advance amount · up to ${Money.format(state.backupBalanceAvailable(platform))}",
@@ -288,9 +290,9 @@ private fun BackupAdvanceDialog(
                         onSubmit(if (reflected) null else depositedTo, amount)
                     }
                 },
-            ) { Text("Record advance") }
+            ) { Text(stringResource(R.string.ui_backupbalancecard_record_advance)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) } },
     )
 }
 
@@ -319,16 +321,16 @@ private fun BackupRepaymentDialog(
                 modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("Record the amount the provider actually withheld. This does not change earnings history.")
+                Text(stringResource(R.string.ui_backupbalancecard_record_the_amount_the_provider))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(
                         checked = alreadyReflected,
                         onCheckedChange = { alreadyReflected = it },
                     )
-                    Text("Already reflected in Money")
+                    Text(stringResource(R.string.ui_backupbalancecard_already_reflected_in_money))
                 }
                 if (alreadyReflected) {
-                    Text("Only the debt will decrease; account balances will stay the same.")
+                    Text(stringResource(R.string.ui_backupbalancecard_only_the_debt_will_decrease))
                 } else {
                     AccountChoice("Paid from", paidFrom, choices) { paidFrom = it }
                 }
@@ -343,9 +345,9 @@ private fun BackupRepaymentDialog(
             TextButton(
                 enabled = amount != null && amount > 0L && amount <= maximum,
                 onClick = { amount?.let { onSubmit(if (alreadyReflected) null else paidFrom, it) } },
-            ) { Text("Record repayment") }
+            ) { Text(stringResource(R.string.ui_backupbalancecard_record_repayment)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) } },
     )
 }
 

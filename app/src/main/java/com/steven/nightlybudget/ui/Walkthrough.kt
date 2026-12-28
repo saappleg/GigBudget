@@ -13,6 +13,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import com.steven.nightlybudget.R
 
 private val STEPS = listOf(
     "1 · Say when you drive" to
@@ -50,7 +52,7 @@ private val STEPS = listOf(
 fun WalkthroughDialog(onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Set up Gig Budget") },
+        title = { Text(stringResource(R.string.ui_walkthrough_set_up_gig_budget)) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -81,7 +83,7 @@ fun WalkthroughDialog(onDismiss: () -> Unit) {
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Got it") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_walkthrough_got_it)) }
         },
     )
 }

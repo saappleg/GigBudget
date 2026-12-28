@@ -36,6 +36,8 @@ import com.steven.nightlybudget.data.SelfCheck
 import com.steven.nightlybudget.data.SelfCheckItem
 import com.steven.nightlybudget.domain.AppState
 import kotlinx.coroutines.launch
+import androidx.compose.ui.res.stringResource
+import com.steven.nightlybudget.R
 
 /**
  * The health check, shown where the other diagnostics live. It is the answer to "the shade stopped
@@ -126,7 +128,7 @@ fun SelfCheckCard(
                                 if (opened) "Opening the Android setting that fixes it"
                                 else "This phone does not have that settings page",
                             )
-                        }) { Text("Fix") }
+                        }) { Text(stringResource(R.string.ui_selfcheckcard_fix)) }
                     }
                 }
             }
@@ -139,7 +141,7 @@ fun SelfCheckCard(
                     onMessage(line)
                 },
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("Repair what the app can") }
+            ) { Text(stringResource(R.string.ui_selfcheckcard_repair_what_the_app_can)) }
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(

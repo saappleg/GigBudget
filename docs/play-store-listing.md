@@ -10,8 +10,9 @@ A working checklist to put Gig Budget on Google Play. Facts here come from this 
 - **Application ID:** `com.steven.nightlybudget` (ask before first upload: it can never change)
 - **Category:** Finance
 - **Contact email:** `<owner email>` (the Play Console account email works)
-- **Privacy policy URL:** missing — see section 7. Publish it at
-  `https://saappleg.github.io/GigBudget/privacy.html` (GitHub Pages serves `docs/`) and link it here.
+- **Privacy policy URL:** `https://saappleg.github.io/GigBudget/privacy.html` — the page is
+  `docs/privacy.html` in this repo, which GitHub Pages serves from `docs/`. **verify** that Pages is
+  enabled for `main` → `/docs` before submission.
 
 **Short description** (80 characters max, 70 used):
 
@@ -61,8 +62,8 @@ A working checklist to put Gig Budget on Google Play. Facts here come from this 
 | Asset | Requirement | Status |
 | --- | --- | --- |
 | App icon | 512 × 512 PNG, 32-bit | `docs/icon.png` exists and is 512 × 512 |
-| Feature graphic | 1024 × 500 PNG or JPEG, no transparency | **missing** — `docs/social-preview.png` is 1280 × 640, not this size |
-| Phone screenshots | 2–8 images, 16:9 or 9:16, min 320 px | **missing** — capture real screens from a phone build: Tonight, Plan, Money (payouts), Weeks, Coach. The PNGs in `app/build/screenshots/` are Robolectric renders, not device screenshots |
+| Feature graphic | 1024 × 500 PNG or JPEG, no transparency | `docs/feature-graphic.png` — 1024 × 500, 24-bit RGB, drawn by `tools/make_feature_graphic.py` |
+| Phone screenshots | 2–8 images, 16:9 or 9:16, min 320 px | `docs/screenshots/01-tonight.png` … `05-coach.png` — 1080 × 1920 (9:16) PNGs composed by `tools/make_listing_screenshots.py` from the real Compose screens rendered by `ScreenshotRenderTest` on the JVM test host. They are renders, not device captures: **replace them with captures from a phone or emulator before submission** (`adb exec-out screencap -p`), keeping the same five screens and order |
 | Tablet screenshots | optional | skip unless a tablet layout is checked |
 | 7-inch / 10-inch | optional | skip |
 
@@ -153,19 +154,17 @@ Testing notes:
    financial-features declaration (**verify** current Play rules for budgeting apps).
 6. Promote internal → closed → open testing → production once the checks pass.
 
-Current build in this tree: versionName `11.68`, versionCode `137`.
+Current build in this tree: versionName `11.69`, versionCode `138`.
 
 ## 7. Open gaps
 
-- **Privacy policy page is missing from `docs/`.** Play requires a public URL. Publish a page at
-  `https://saappleg.github.io/GigBudget/privacy.html` that covers: budget data on the phone and
-  no developer collection; Plaid bank link (what is sent to the Worker and Plaid, encrypted token
-  storage, disconnect deletes the link); Gemini coach (figures sent to Google with the user's own
-  key); encrypted backups in the user's folder; local crash logs; Google Play purchases.
-- **Feature graphic** (1024 × 500) still to design.
-- **Real phone screenshots** for the listing still to capture.
-- **Play Console setup** not started: app entry, products, data safety, content rating, testing
-  track, licensed test account.
+- **Done in the repo for 11.69:** the privacy policy page (`docs/privacy.html`), the feature
+  graphic (`docs/feature-graphic.png`), the listing screenshots (`docs/screenshots/`, composed from
+  rendered app screens — replace with device captures when one is available) and the updated
+  download page (`docs/index.html`).
+- **Play Console setup** is the one part that cannot be done from this repository: app entry,
+  the three products, data safety, content rating, testing track and a licensed test account.
+  Publish `docs/` with GitHub Pages first, then paste the privacy policy URL above.
 - **Verify** the Plaid SDK and Play Billing data-safety declarations and the exact-alarm
   declaration wording against current Play policy.
 - **Verify** the `targetSdk = 36` requirement at submission time (the repo's Settings card warns

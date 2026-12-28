@@ -21,7 +21,7 @@ interface AppActions {
 
     /** Applies all four account balances at once so every tracker recomputes in one step. */
     fun setBalances(balances: Map<Account, Long>): Boolean
-    fun transfer(from: Account, to: Account, cents: Long): Boolean
+    fun transfer(from: Account, to: Account, cents: Long, feeCents: Long = 0L): Boolean
     fun setAllowances(gasCents: Long, foodCents: Long)
     fun setCutoffHour(hour: Int)
     fun setCutoffTime(minuteOfDay: Int)
@@ -109,6 +109,9 @@ interface AppActions {
 
     /** Choose instant or weekly availability for one gig platform. */
     fun setPayoutTiming(platform: Account, timing: PayoutTiming)
+
+    /** Saves what one instant cash-out costs on [platform]. 0 clears it. */
+    fun setInstantPayoutFee(platform: Account, cents: Long)
 
     /** Show or hide one gig app in every picker; logged nights and balances are kept. */
     fun setPlatformEnabled(platform: Account, enabled: Boolean)
@@ -277,7 +280,7 @@ interface AppActions {
 object NoopActions : AppActions {
     override fun setBalance(account: Account, cents: Long) = Unit
     override fun setBalances(balances: Map<Account, Long>) = true
-    override fun transfer(from: Account, to: Account, cents: Long): Boolean = false
+    override fun transfer(from: Account, to: Account, cents: Long, feeCents: Long): Boolean = false
     override fun setAllowances(gasCents: Long, foodCents: Long) = Unit
     override fun setCutoffHour(hour: Int) = Unit
     override fun setCutoffTime(minuteOfDay: Int) = Unit
@@ -333,6 +336,7 @@ object NoopActions : AppActions {
     override fun setSetAsideEnabled(enabled: Boolean) = Unit
     override fun setPendingEnabled(enabled: Boolean) = Unit
     override fun setPayoutTiming(platform: Account, timing: PayoutTiming) = Unit
+    override fun setInstantPayoutFee(platform: Account, cents: Long) = Unit
     override fun setPlatformEnabled(platform: Account, enabled: Boolean) = Unit
     override fun markPayoutLanded() = Unit
     override fun markPayoutLanded(platform: Account, cents: Long) = Unit

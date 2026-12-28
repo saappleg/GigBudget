@@ -77,6 +77,8 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
+import androidx.compose.ui.res.stringResource
+import com.steven.nightlybudget.R
 
 @Composable
 fun BalancesScreen(
@@ -461,7 +463,7 @@ fun BalancesScreen(
                                 if (undone != null) "Put back · $undone"
                                 else "There is nothing to put back",
                             )
-                        }) { Text("Undo") }
+                        }) { Text(stringResource(R.string.ui_balancesscreen_undo)) }
                     }
                 }
             }
@@ -503,7 +505,7 @@ fun BalancesScreen(
                     OutlinedButton(
                         onClick = { transferring = true },
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text("Transfer between accounts") }
+                    ) { Text(stringResource(R.string.ui_balancesscreen_transfer_between_accounts)) }
                 }
             }
         }
@@ -543,7 +545,7 @@ fun BalancesScreen(
                     OutlinedButton(
                         onClick = { loggingSpend = true },
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text("Log a spend") }
+                    ) { Text(stringResource(R.string.ui_balancesscreen_log_a_spend)) }
                 }
             }
         }
@@ -746,12 +748,19 @@ fun BalancesScreen(
         TransferDialog(
             state = state,
             onDismiss = { transferring = false },
-            onSubmit = { from, to, cents ->
-                val ok = actions.transfer(from, to, cents)
+            onSubmit = { from, to, cents, fee ->
+                // Remember the fee first: saving a setting clears the one-step undo, and the
+                // transfer below is the move Undo should put back.
+                if (fee != state.instantPayoutFee(from)) actions.setInstantPayoutFee(from, fee)
+                val ok = actions.transfer(from, to, cents, fee)
                 transferring = false
                 onMessage(
-                    if (ok) "Moved ${Money.format(cents)} from ${from.label} to ${to.label}"
-                    else "That transfer could not be applied",
+                    when {
+                        !ok -> "That transfer could not be applied"
+                        fee > 0L -> "Moved ${Money.format(cents - fee)} to ${to.label} after a " +
+                            "${Money.format(fee)} fee"
+                        else -> "Moved ${Money.format(cents)} from ${from.label} to ${to.label}"
+                    },
                 )
             },
         )
@@ -840,7 +849,7 @@ private fun FuelPanel(
                 )
             }
             Spacer(Modifier.height(12.dp))
-            Button(onClick = onLog, modifier = Modifier.fillMaxWidth()) { Text("Log fill-up") }
+            Button(onClick = onLog, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.ui_balancesscreen_log_fill_up)) }
             Spacer(Modifier.height(8.dp))
             OutlinedButton(
                 onClick = onScan,
@@ -874,7 +883,7 @@ private fun VehicleCard(reading: VehicleReading, electric: Boolean, onEdit: () -
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = onEdit) { Text("Edit") }
+                TextButton(onClick = onEdit) { Text(stringResource(R.string.ui_balancesscreen_edit)) }
             }
             if (reading.hasEnergy) {
                 KeyValueRow(
@@ -1011,7 +1020,7 @@ private fun FillUpRow(fill: FillUp, onDelete: () -> Unit) {
 private fun TransferDialog(
     state: AppState,
     onDismiss: () -> Unit,
-    onSubmit: (Account, Account, Long) -> Unit,
+    onSubmit: (Account, Account, Long, Long) -> Unit,
 ) {
     val accounts = state.visibleAccounts()
     var from by remember(accounts) {
@@ -1019,13 +1028,20 @@ private fun TransferDialog(
     }
     var to by remember(accounts) { mutableStateOf(Account.BANK) }
     var amountText by remember { mutableStateOf("") }
+    var feeText by remember { mutableStateOf(feeInput(state.instantPayoutFee(from))) }
     val amount = amountText.toCentsOrZero()
     val available = state.balance(from)
-    val valid = from != to && amount != null && amount > 0L && amount <= available
+    // An instant-payout app can charge a fee on the way out; the field only appears then.
+    val instantFrom = from.gig && state.payoutTiming(from) == PayoutTiming.INSTANT
+    val fee = if (feeText.isBlank()) 0L else feeText.toCentsOrZero()
+    val feeInvalid = instantFrom && fee == null
+    val feeTooHigh = instantFrom && fee != null && amount != null && fee >= amount
+    val valid = from != to && amount != null && amount > 0L && amount <= available &&
+        (!instantFrom || (fee != null && !feeTooHigh))
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Move money") },
+        title = { Text(stringResource(R.string.ui_balancesscreen_move_money)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("From", style = MaterialTheme.typography.labelMedium)
@@ -1040,6 +1056,7 @@ private fun TransferDialog(
                                 if (to == account) {
                                     to = accounts.firstOrNull { it != account } ?: to
                                 }
+                                feeText = feeInput(state.instantPayoutFee(account))
                             },
                             label = {
                                 Text("${account.label} · ${Money.format(state.balance(account))}")
@@ -1063,6 +1080,22 @@ private fun TransferDialog(
                     onValueChange = { amountText = it },
                     supporting = "Available in ${from.label}: ${Money.format(available)}",
                 )
+                if (instantFrom) {
+                    DraftMoneyField(
+                        label = "Instant payout fee (optional)",
+                        value = feeText,
+                        onValueChange = { feeText = it },
+                        supporting = "What ${from.label} charged for this instant cash-out. " +
+                            "It comes off what reaches ${to.label} and counts as a cost.",
+                    )
+                    if (feeTooHigh) {
+                        Text(
+                            "The fee must be less than the amount.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
                 if (from == to) {
                     Text(
                         "Pick two different accounts.",
@@ -1075,12 +1108,16 @@ private fun TransferDialog(
         confirmButton = {
             TextButton(
                 enabled = valid,
-                onClick = { onSubmit(from, to, amount ?: 0L) },
-            ) { Text("Transfer") }
+                onClick = { onSubmit(from, to, amount ?: 0L, if (instantFrom) fee ?: 0L else 0L) },
+            ) { Text(stringResource(R.string.ui_balancesscreen_transfer)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) } },
     )
 }
+
+/** A saved fee in the text form the money fields take; blank when there is no fee. */
+private fun feeInput(cents: Long): String =
+    if (cents <= 0L) "" else String.format(Locale.US, "%.2f", cents / 100.0)
 
 @Composable
 private fun ActivityRow(event: MoneyActivity) {
@@ -1152,12 +1189,12 @@ private fun PendingCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    TextButton(onClick = { partialPlatform = platform }) { Text("Partial") }
+                    TextButton(onClick = { partialPlatform = platform }) { Text(stringResource(R.string.ui_balancesscreen_partial)) }
                     OutlinedButton(onClick = {
                         val amount = state.pendingBalance(platform)
                         actions.markPayoutLanded(platform, amount)
                         onMessage("${platform.label} payout recorded · ${Money.format(amount)}")
-                    }) { Text("Full") }
+                    }) { Text(stringResource(R.string.ui_balancesscreen_full)) }
                 }
             }
         }
@@ -1181,9 +1218,9 @@ private fun PendingCard(
                     BudgetField(
                         value = partialAmount,
                         onValueChange = { partialAmount = it },
-                        label = { Text("Amount received") },
+                        label = { Text(stringResource(R.string.ui_balancesscreen_amount_received)) },
                         prefix = { Text("$") },
-                        placeholder = { Text("0.00") },
+                        placeholder = { Text(stringResource(R.string.ui_balancesscreen_0_00)) },
                         singleLine = true,
                         isError = amount != null && amount <= 0L,
                     )
@@ -1198,9 +1235,9 @@ private fun PendingCard(
                         partialPlatform = null
                         onMessage("${platform.label} payout recorded · ${Money.format(cents)}")
                     },
-                ) { Text("Record payout") }
+                ) { Text(stringResource(R.string.ui_balancesscreen_record_payout)) }
             },
-            dismissButton = { TextButton(onClick = { partialPlatform = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { partialPlatform = null }) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) } },
         )
     }
 }
@@ -1246,7 +1283,7 @@ private fun ReconcileCard(state: AppState, actions: AppActions, onMessage: (Stri
             }
             Spacer(Modifier.height(4.dp))
             OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
-                Text("Refresh balances")
+                Text(stringResource(R.string.ui_balancesscreen_refresh_balances))
             }
             Text(
                 "The hero's refresh only re-reads the clock and the bills. This is the one that " +
@@ -1291,7 +1328,7 @@ private fun ReconcileDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Compare balances") },
+        title = { Text(stringResource(R.string.ui_balancesscreen_compare_balances)) },
         text = {
             Column(
                 modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
@@ -1325,9 +1362,9 @@ private fun ReconcileDialog(
             TextButton(
                 enabled = valid && total != 0L,
                 onClick = { onSubmit(parsed.mapValues { (_, cents) -> cents ?: 0L }) },
-            ) { Text("Save & log") }
+            ) { Text(stringResource(R.string.ui_balancesscreen_save_log)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) } },
     )
 }
 
@@ -1470,7 +1507,7 @@ private fun OffDeviceCard(state: AppState, onMessage: (String) -> Unit) {
                     tick++
                     onMessage(if (ok) "Sealed copy written" else "Could not write that copy")
                 }
-            }) { Text("Copy now") }
+            }) { Text(stringResource(R.string.ui_balancesscreen_copy_now)) }
         }
     }
 }

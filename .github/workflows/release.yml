@@ -26,6 +26,10 @@ jobs:
           distribution: temurin
           java-version: "21"
 
+      # Keeps the Gradle distribution, plugins and dependencies between runs, so a release does
+      # not depend on every plugin download succeeding again (one run failed on that).
+      - uses: gradle/actions/setup-gradle@v6.5.0
+
       - uses: android-actions/setup-android@v4.0.4
 
       - name: Android SDK packages

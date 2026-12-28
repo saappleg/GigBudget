@@ -21,6 +21,7 @@ import com.steven.nightlybudget.domain.NightTargetShare
 import com.steven.nightlybudget.domain.Offer
 import com.steven.nightlybudget.domain.Payout
 import com.steven.nightlybudget.domain.PayoutTiming
+import com.steven.nightlybudget.domain.MAX_INSTANT_PAYOUT_FEE_CENTS
 import com.steven.nightlybudget.domain.Quest
 import com.steven.nightlybudget.domain.Recurrence
 import com.steven.nightlybudget.domain.Blank
@@ -545,6 +546,11 @@ object BudgetStore {
                     if (account.gig) put(account.name, timing.name)
                 }
             })
+            put("instantPayoutFeeCents", JSONObject().apply {
+                state.settings.instantPayoutFeeCents.forEach { (account, cents) ->
+                    if (account.gig && cents > 0L) put(account.name, cents)
+                }
+            })
             put("backupBalanceLimits", JSONObject().apply {
                 listOf(Account.UBER, Account.LYFT).forEach { account ->
                     val cents = state.settings.backupBalanceLimits[account] ?: 0L
@@ -874,6 +880,12 @@ object BudgetStore {
                         PayoutTiming.valueOf(timings.optString(account.name))
                     }.getOrNull() ?: return@mapNotNull null
                     account to timing
+                }.toMap()
+            }.orEmpty(),
+            instantPayoutFeeCents = settingsJson.optJSONObject("instantPayoutFeeCents")?.let { fees ->
+                Account.GIGS.mapNotNull { account ->
+                    val cents = fees.optLong(account.name, 0L).coerceIn(0L, MAX_INSTANT_PAYOUT_FEE_CENTS)
+                    if (cents > 0L) account to cents else null
                 }.toMap()
             }.orEmpty(),
             backupBalanceLimits = settingsJson.optJSONObject("backupBalanceLimits")?.let { limits ->

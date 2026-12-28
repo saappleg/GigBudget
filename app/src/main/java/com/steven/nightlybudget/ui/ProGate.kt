@@ -12,6 +12,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.steven.nightlybudget.domain.Entitlements
 import com.steven.nightlybudget.domain.ProFeature
+import androidx.compose.ui.res.stringResource
+import com.steven.nightlybudget.R
 
 /**
  * The one gate a paid option goes through.
@@ -53,7 +55,7 @@ fun UpgradeCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            TextButton(onClick = onUpgrade) { Text("See options") }
+            TextButton(onClick = onUpgrade) { Text(stringResource(R.string.ui_progate_see_options)) }
         }
     }
 }

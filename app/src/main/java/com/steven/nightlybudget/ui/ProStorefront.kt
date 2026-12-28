@@ -32,6 +32,8 @@ import com.steven.nightlybudget.domain.ProPlan
 import com.steven.nightlybudget.domain.Tier
 import java.time.Instant
 import java.time.ZoneId
+import androidx.compose.ui.res.stringResource
+import com.steven.nightlybudget.R
 
 /**
  * The storefront's state is the billing state from the Play gateway; the alias keeps the screen's
@@ -154,7 +156,7 @@ fun ProStorefront(
                 enabled = state !is BillingUiState.Loading && busyPlan == null,
                 modifier = Modifier.heightIn(min = 48.dp),
             ) {
-                Text("Restore purchases")
+                Text(stringResource(R.string.ui_prostorefront_restore_purchases))
             }
         }
     }
@@ -196,7 +198,7 @@ private fun PlanRow(
             if (busy) {
                 CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
             } else {
-                Text("Buy")
+                Text(stringResource(R.string.ui_prostorefront_buy))
             }
         }
     }
@@ -213,7 +215,7 @@ private fun StorefrontProblem(message: String, onRetry: (() -> Unit)?) {
         )
         if (onRetry != null) {
             TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text("Try again")
+                Text(stringResource(R.string.ui_prostorefront_try_again))
             }
         }
     }

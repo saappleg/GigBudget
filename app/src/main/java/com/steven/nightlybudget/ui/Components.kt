@@ -95,6 +95,8 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.res.stringResource
+import com.steven.nightlybudget.R
 
 fun LocalDate.toUtcMillis(): Long = atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
 
@@ -659,7 +661,7 @@ fun EditableMoneyField(
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         supportingText = when {
             invalid -> {
-                { Text("Use a number like 12.50") }
+                { Text(stringResource(R.string.ui_components_use_a_number_like_12)) }
             }
             supporting != null -> {
                 { Text(supporting) }
@@ -726,7 +728,7 @@ fun FieldButton(
                 }
             }
             if (onClear != null) {
-                TextButton(onClick = onClear) { Text("Clear") }
+                TextButton(onClick = onClear) { Text(stringResource(R.string.ui_components_clear)) }
             }
         }
         if (supporting != null) {
@@ -773,9 +775,9 @@ fun DatePickerRow(
                         picker.selectedDateMillis?.let { onDateSelected(it.toLocalDateUtc()) }
                         open = false
                     },
-                ) { Text("OK") }
+                ) { Text(stringResource(R.string.ui_components_ok)) }
             },
-            dismissButton = { TextButton(onClick = { open = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { open = false }) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) } },
         ) {
             DatePicker(state = picker)
         }

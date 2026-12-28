@@ -25,6 +25,7 @@ import com.steven.nightlybudget.domain.Goal
 import com.steven.nightlybudget.domain.Offer
 import com.steven.nightlybudget.domain.Payout
 import com.steven.nightlybudget.domain.PayoutTiming
+import com.steven.nightlybudget.domain.MAX_INSTANT_PAYOUT_FEE_CENTS
 import com.steven.nightlybudget.domain.Money
 import com.steven.nightlybudget.domain.NightCost
 import com.steven.nightlybudget.domain.NightRollover
@@ -439,19 +440,68 @@ class BudgetRepository internal constructor(private val context: Context) {
     }
 
     /** Records a payout or cash movement without changing total money or earned income. */
-    fun transfer(from: Account, to: Account, cents: Long): Boolean {
+    fun transfer(from: Account, to: Account, cents: Long): Boolean = transfer(from, to, cents, 0L)
+
+    /**
+     * Moves money and, when [feeCents] is above zero, takes an instant-payout fee on the way.
+     *
+     * The source account loses the full [cents], the destination gains [cents] minus the fee, and
+     * the fee is written as a cost on the budget night so the week's spending, the net and the
+     * statement include it. A zero fee is the plain transfer it has always been.
+     */
+    fun transfer(from: Account, to: Account, cents: Long, feeCents: Long): Boolean {
+        if (feeCents < 0L || feeCents >= cents.coerceAtLeast(0L)) return false
+        val before = _state.value
         var applied = false
-        update("Transfer · ${from.label} → ${to.label}") { state ->
+        val label = if (feeCents > 0L) {
+            "Transfer · ${from.label} → ${to.label} · ${Money.format(feeCents)} fee"
+        } else {
+            "Transfer · ${from.label} → ${to.label}"
+        }
+        update(label) { state ->
             if (from == to || cents <= 0L || cents > state.balance(from)) return@update state
-            val destination = runCatching { Math.addExact(state.balance(to), cents) }.getOrNull()
+            val destination = runCatching { Math.addExact(state.balance(to), cents - feeCents) }.getOrNull()
                 ?: return@update state
             applied = true
-            state.copy(balances = state.balances + mapOf(
+            val moved = state.balances + mapOf(
                 from to (state.balance(from) - cents),
                 to to destination,
-            ))
+            )
+            if (feeCents == 0L) return@update state.copy(balances = moved)
+            val date = Dates.key(Dates.nightDateAt(state.settings))
+            val existing = state.shifts.firstOrNull { it.date == date }
+            val cost = NightCost("${from.label} instant payout fee", feeCents, from)
+            val row = existing?.copy(
+                otherCents = existing.otherCents + feeCents,
+                otherItems = existing.otherItems + cost,
+            ) ?: Shift(
+                id = UUID.randomUUID().toString(),
+                date = date,
+                otherCents = feeCents,
+                otherItems = listOf(cost),
+            )
+            state.copy(
+                balances = moved,
+                shifts = if (existing == null) {
+                    (state.shifts + row).sortedByDescending { it.date }
+                } else {
+                    state.shifts.map { if (it.id == existing.id) row else it }
+                },
+            )
         }
-        return applied && _saveError.value == null
+        val saved = applied && _saveError.value == null
+        // The fee is a real cost, so the whole move can be put back in one step.
+        if (saved && feeCents > 0L && _state.value !== before) rememberMoneyMove(label, before)
+        return saved
+    }
+
+    /** Saves what one instant cash-out costs on [platform]. 0 clears it. */
+    fun setInstantPayoutFee(platform: Account, cents: Long) = update(recordActivity = false) { state ->
+        if (!platform.gig) return@update state
+        val safe = cents.coerceIn(0L, MAX_INSTANT_PAYOUT_FEE_CENTS)
+        val fees = state.settings.instantPayoutFeeCents.toMutableMap()
+        if (safe == 0L) fees.remove(platform) else fees[platform] = safe
+        state.copy(settings = state.settings.copy(instantPayoutFeeCents = fees))
     }
 
     fun setAllowances(gasCents: Long, foodCents: Long) = update { state ->

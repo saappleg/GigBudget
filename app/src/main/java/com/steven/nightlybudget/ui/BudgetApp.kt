@@ -77,6 +77,8 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import androidx.compose.ui.res.stringResource
+import com.steven.nightlybudget.R
 
 enum class Tab(val label: String, val icon: ImageVector) {
     TONIGHT("Tonight", Icons.Filled.Home),
@@ -414,7 +416,7 @@ fun BudgetApp(
                                 modifier = Modifier.size(18.dp),
                             )
                             Spacer(Modifier.width(6.dp))
-                            Text("Coach")
+                            Text(stringResource(R.string.ui_budgetapp_coach))
                         }
                         Spacer(Modifier.width(12.dp))
                     }

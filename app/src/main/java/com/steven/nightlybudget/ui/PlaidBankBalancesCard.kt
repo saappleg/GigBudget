@@ -59,6 +59,8 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import androidx.compose.ui.res.stringResource
+import com.steven.nightlybudget.R
 
 @Composable
 fun PlaidBankBalancesCard(
@@ -284,7 +286,7 @@ fun PlaidBankBalancesCard(
                 OutlinedButton(
                     onClick = { reviewedBalances = review },
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text("Review balance changes") }
+                ) { Text(stringResource(R.string.ui_plaidbankbalancescard_review_balance_changes)) }
             } else if (balancesToApply.isNotEmpty()) {
                 Text(
                     "Your assigned Money balances are up to date.",
@@ -335,16 +337,16 @@ fun PlaidBankBalancesCard(
                                 .onFailure { onMessage(it.message ?: "Could not disconnect this bank.") }
                         }
                     },
-                ) { Text("Disconnect") }
+                ) { Text(stringResource(R.string.ui_plaidbankbalancescard_disconnect)) }
             },
-            dismissButton = { TextButton(onClick = { disconnecting = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { disconnecting = null }) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) } },
         )
     }
 
     reviewedBalances?.let { reviewed ->
         AlertDialog(
             onDismissRequest = { reviewedBalances = null },
-            title = { Text("Review Money balance changes") },
+            title = { Text(stringResource(R.string.ui_plaidbankbalancescard_review_money_balance_changes)) },
             text = {
                 Column(
                     Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
@@ -379,10 +381,10 @@ fun PlaidBankBalancesCard(
                     } else {
                         onMessage("Sync could not be saved. Your Money balances were not changed.")
                     }
-                }) { Text("Apply changes") }
+                }) { Text(stringResource(R.string.ui_plaidbankbalancescard_apply_changes)) }
             },
             dismissButton = {
-                TextButton(onClick = { reviewedBalances = null }) { Text("Cancel") }
+                TextButton(onClick = { reviewedBalances = null }) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) }
             },
         )
     }
@@ -422,7 +424,7 @@ private fun PlaidAccountRow(
                     }
                     DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                         DropdownMenuItem(
-                            text = { Text("Plaid only") },
+                            text = { Text(stringResource(R.string.ui_plaidbankbalancescard_plaid_only)) },
                             onClick = {
                                 expanded = false
                                 onAssignmentChange(account.accountId, null)
@@ -455,7 +457,7 @@ private fun PlaidConnectionDialog(
     val gateKey = rememberTextFieldState()
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Private Plaid connection") },
+        title = { Text(stringResource(R.string.ui_plaidbankbalancescard_private_plaid_connection)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -467,14 +469,14 @@ private fun PlaidConnectionDialog(
                     value = url,
                     onValueChange = { url = it },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Worker HTTPS URL") },
+                    label = { Text(stringResource(R.string.ui_plaidbankbalancescard_worker_https_url)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 )
                 SecureBudgetField(
                     state = gateKey,
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Worker access key") },
+                    label = { Text(stringResource(R.string.ui_plaidbankbalancescard_worker_access_key)) },
                     supportingText = {
                         Text(if (linked.hasGateToken) "Leave blank to keep the saved key." else "Paste the private key.")
                     },
@@ -490,10 +492,10 @@ private fun PlaidConnectionDialog(
         },
         confirmButton = {
             TextButton(onClick = { error = onSave(url, gateKey.text.toString()) }) {
-                Text("Save securely")
+                Text(stringResource(R.string.ui_plaidbankbalancescard_save_securely))
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) } },
     )
 }
 

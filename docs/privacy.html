@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gig Budget — privacy policy</title>
+<link rel="icon" type="image/png" href="icon.png">
+<style>
+  :root {
+    --ink: #1c1a17;
+    --paper: #f6f1e7;
+    --marigold: #b36b0e;
+    --rule: #d8cfbe;
+    --muted: #5c5548;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 32px 20px 56px;
+    background: var(--paper);
+    color: var(--ink);
+    font: 16px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { width: 100%; max-width: 44rem; margin: 0 auto; }
+  a { color: var(--marigold); }
+  header { display: flex; align-items: center; gap: 14px; margin-bottom: 8px; }
+  header img { width: 48px; height: 48px; border-radius: 12px; }
+  h1 { margin: 0; font-size: 1.6rem; letter-spacing: -0.01em; }
+  h2 { margin: 32px 0 8px; font-size: 1.12rem; }
+  p, li { color: #2a261f; }
+  .sub { margin: 0 0 24px; color: var(--muted); font-size: 0.92rem; }
+  .summary {
+    margin: 0 0 8px;
+    padding: 16px 18px;
+    border: 1px solid var(--rule);
+    border-radius: 12px;
+    background: #fffaf0;
+  }
+  ul { padding-left: 1.2rem; }
+  li { margin: 6px 0; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0 4px; font-size: 0.95rem; }
+  th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--rule); }
+  th { font-weight: 600; }
+  footer { margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--rule); color: var(--muted); font-size: 0.85rem; }
+  footer a { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <img src="icon.png" width="48" height="48" alt="Gig Budget app icon">
+    <h1>Gig Budget privacy policy</h1>
+  </header>
+  <p class="sub">Effective December 28, 2026 · Applies to the Android app Gig Budget (<code>com.steven.nightlybudget</code>)</p>
+
+  <p class="summary">
+    <strong>The short version.</strong> Gig Budget keeps your budget on your phone. There is no Gig
+    Budget account, no ad network and no analytics, and the developer cannot see your data. The app
+    sends something off the phone only in the optional features you set up yourself: a Plaid bank
+    link, the Gemini coach with your own API key, and Google Play purchases.
+  </p>
+
+  <h2>1. What the app stores on your phone</h2>
+  <p>Gig Budget stores your budget document in the app's private storage on your phone:</p>
+  <ul>
+    <li>Balances for cash, bank and the gig apps you use (for example Uber, Lyft, DoorDash, Walmart Spark and Amazon Flex).</li>
+    <li>Bills, goals, quests, shifts, earnings, tips, fares, offers, fill-ups, costs, miles, car costs and notes you log.</li>
+    <li>Your settings: shift window, driving days, payout timing, allowances, offer floor, tax rate, service interval, app lock and look.</li>
+    <li>Your Pro status: the plan, the features it unlocks and any trial end. Payment details are handled by Google Play and never reach the app.</li>
+  </ul>
+  <p>This data stays on the phone and is not collected by the developer. Android's automatic cloud backup is turned off for this app (<code>allowBackup="false"</code>).</p>
+
+  <h2>2. Backups you create</h2>
+  <ul>
+    <li><strong>Encrypted copy in your folder:</strong> you choose a folder through Android's folder picker. A copy is sealed on the phone with AES-GCM and a key derived from your passphrase, and written to that folder once a week or when you ask. Only you hold the passphrase. The developer never receives the file.</li>
+    <li><strong>Restore points:</strong> daily and before large changes, a copy is kept inside the app's private storage on the same phone. They are removed when you clear all data or uninstall the app.</li>
+  </ul>
+
+  <h2>3. Optional Plaid bank balance link</h2>
+  <p>This feature is off until you set up a private Plaid connector: a Cloudflare Worker URL you host and a gate token you choose. If you turn it on:</p>
+  <ul>
+    <li>Plaid Link collects your bank login and the accounts you select, inside Plaid's own screen. Plaid's handling of that data is covered by Plaid's privacy policy.</li>
+    <li>The app asks your Worker for a link token, sends the public token back, and exchanges the Item access token over HTTPS. The Worker forwards these to Plaid and keeps no access tokens.</li>
+    <li>The Worker calls only Plaid's <code>/accounts/balance/get</code>. No transaction history is requested.</li>
+    <li>Account names, masks and balances are stored in an Android Keystore-encrypted file on the phone, apart from the budget document and exports. Nothing is imported into your budget balances until you review and confirm it.</li>
+    <li><strong>Disconnect</strong> removes the encrypted bank file and the stored tokens from the phone. You can also remove the app's access in Plaid.</li>
+  </ul>
+  <p>The developer does not run or see your Worker, your bank data or your tokens.</p>
+
+  <h2>4. Optional Gemini coach</h2>
+  <p>The second opinion is off until you paste your own Gemini API key in Settings. When you tap it, the app sends one HTTPS request to <code>generativelanguage.googleapis.com</code> (Google) with the API key and a prompt built from tonight's minimum, gas and food allowance, bills due in the funding window, nights left this week, the week's target and per-night figure, typical shift length and start time, and your offer floor. It does not send balances, bill names, notes or account details.</p>
+  <p>Offer or payout screenshots are read on the phone by Google ML Kit; the text is not sent to Gemini unless you tap the coach button. Your API key is stored encrypted on the phone. Google's handling of the request is covered by Google's privacy policy.</p>
+
+  <h2>5. Crash and problem logs</h2>
+  <p>The app writes a local problem log on the phone, and the Health check can copy a diagnostic report to your clipboard. Neither is uploaded automatically. Where you have chosen to share one (for example by pasting it into a message), that is your action.</p>
+
+  <h2>6. Purchases</h2>
+  <p>Pro plans are sold through Google Play Billing. Google Play processes the payment; the app receives only the product ID, purchase state, order ID and purchase time, and stores your tier, unlocked features and any trial end on the phone.</p>
+
+  <h2>7. Permissions</h2>
+  <table>
+    <tr><th>Permission</th><th>Why the app asks</th></tr>
+    <tr><td>Internet</td><td>Optional Gemini request, optional Plaid Worker request, Google Play Billing. The app has no developer server.</td></tr>
+    <tr><td>Notifications</td><td>Shift reminder, missing-log nudge, the ongoing tonight's-floor card and the pace alert. You can turn each one off.</td></tr>
+    <tr><td>Exact alarm</td><td>Fires the reminder at the time you set. If you do not allow it, the reminder falls back to an inexact alarm.</td></tr>
+    <tr><td>Run at boot</td><td>Re-arms reminders, alarms and backups after the phone restarts.</td></tr>
+  </table>
+  <p>The app does not ask for location, contacts, camera, microphone or storage permissions. Photos (offer or payout screenshots) use Android's system photo picker, and backups use Android's system folder picker.</p>
+
+  <h2>8. Data sharing and sale</h2>
+  <p>The developer does not sell, rent or share your data. There are no third-party ad or analytics SDKs in the app. The only third parties involved are the ones you choose to use: Plaid (through your own Worker), Google (Gemini, ML Kit and Google Play) and any folder you pick for a backup.</p>
+
+  <h2>9. Your choices and deletion</h2>
+  <ul>
+    <li>There is no account to close. <strong>Settings → Data → Clear all data</strong> removes the budget document, restore points and local logs from the phone; uninstalling the app does the same.</li>
+    <li>You can turn off or disconnect the Plaid link and delete the Gemini API key at any time in Settings.</li>
+    <li>Backups you saved to a folder of your own are yours to delete there.</li>
+  </ul>
+
+  <h2>10. Children</h2>
+  <p>Gig Budget is a budgeting tool for gig drivers and is not directed to children under 13.</p>
+
+  <h2>11. Changes to this policy</h2>
+  <p>If this policy changes, the new version will be published on this page with a new effective date, and the app's release notes will say what changed.</p>
+
+  <h2>12. Contact</h2>
+  <p>Questions about this policy can be sent through the project's GitHub page: <a href="https://github.com/saappleg/GigBudget">github.com/saappleg/GigBudget</a>.</p>
+
+  <footer>
+    <p>Gig Budget is a budgeting aid, not financial, tax or legal advice. · <a href="index.html">Download page</a></p>
+  </footer>
+</main>
+</body>
+</html>

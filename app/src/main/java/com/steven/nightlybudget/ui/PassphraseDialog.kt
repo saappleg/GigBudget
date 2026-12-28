@@ -11,6 +11,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import com.steven.nightlybudget.R
 
 /**
  * One passphrase prompt for both halves of a sealed backup. Sealing asks twice, because a mistyped
@@ -50,7 +52,7 @@ fun PassphraseDialog(
                 )
                 SecureBudgetField(
                     state = first,
-                    label = { Text("Passphrase") },
+                    label = { Text(stringResource(R.string.ui_passphrasedialog_passphrase)) },
                     supportingText = if (sealing && firstText.isNotBlank() && !longEnough) {
                         { Text("At least $MIN_LENGTH characters.") }
                     } else {
@@ -61,10 +63,10 @@ fun PassphraseDialog(
                 if (sealing) {
                     SecureBudgetField(
                         state = second,
-                        label = { Text("Again") },
+                        label = { Text(stringResource(R.string.ui_passphrasedialog_again)) },
                         isError = secondText.isNotBlank() && firstText != secondText,
                         supportingText = if (secondText.isNotBlank() && firstText != secondText) {
-                            { Text("The two do not match.") }
+                            { Text(stringResource(R.string.ui_passphrasedialog_the_two_do_not_match)) }
                         } else {
                             null
                         },
@@ -88,7 +90,7 @@ fun PassphraseDialog(
         confirmButton = {
             TextButton(enabled = valid, onClick = { onSubmit(firstText) }) { Text(confirmLabel) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) } },
     )
 }
 

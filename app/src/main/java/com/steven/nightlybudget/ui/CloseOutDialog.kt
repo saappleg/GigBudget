@@ -41,6 +41,8 @@ import com.steven.nightlybudget.domain.ShiftProjection
 import com.steven.nightlybudget.domain.TargetEngine
 import com.steven.nightlybudget.domain.Tonight
 import com.steven.nightlybudget.domain.TonightNumber
+import androidx.compose.ui.res.stringResource
+import com.steven.nightlybudget.R
 
 data class CloseOutDraft(
     val existing: Shift?,
@@ -387,15 +389,15 @@ fun CloseOutDialog(
                 BudgetField(
                     value = milesText,
                     onValueChange = { text -> milesText = text.filter { it.isDigit() || it == '.' } },
-                    label = { Text("Miles driven") },
+                    label = { Text(stringResource(R.string.ui_closeoutdialog_miles_driven)) },
                     singleLine = true,
                     enabled = derived?.measured != true,
                     isError = derived?.measured != true && milesText.isNotBlank() && !milesValid,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     supportingText = if (derived?.measured == true) {
-                        { Text("Measured from the odometer below.") }
+                        { Text(stringResource(R.string.ui_closeoutdialog_measured_from_the_odometer_below)) }
                     } else if (milesText.isNotBlank() && !milesValid) {
-                        { Text("Enter a valid number of miles.") }
+                        { Text(stringResource(R.string.ui_closeoutdialog_enter_a_valid_number_of)) }
                     } else {
                         null
                     },
@@ -404,7 +406,7 @@ fun CloseOutDialog(
                 BudgetField(
                     value = odometerText,
                     onValueChange = { text -> odometerText = text.filter { it.isDigit() || it == '.' } },
-                    label = { Text("Odometer now") },
+                    label = { Text(stringResource(R.string.ui_closeoutdialog_odometer_now)) },
                     singleLine = true,
                     isError = odometerText.isNotBlank() && (odometer == null || derived?.problem != null),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -513,7 +515,7 @@ fun CloseOutDialog(
                 TextButton(
                     enabled = completeEarnings && milesValid && odometerValid && draftShifts != null,
                     onClick = shareCloseOut,
-                ) { Text("Share") }
+                ) { Text(stringResource(R.string.ui_closeoutdialog_share)) }
                 TextButton(
                     enabled = completeEarnings && milesValid && odometerValid,
                     onClick = {
@@ -535,8 +537,8 @@ fun CloseOutDialog(
                             additionalEarningsByDate = draftsByDate - date,
                         ),
                     )
-                }, enabled = dates.size == 1 || completeEarnings) { Text("Full form") }
-                TextButton(onClick = onDismiss) { Text("Not now") }
+                }, enabled = dates.size == 1 || completeEarnings) { Text(stringResource(R.string.ui_closeoutdialog_full_form)) }
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_closeoutdialog_not_now)) }
             }
         },
     )

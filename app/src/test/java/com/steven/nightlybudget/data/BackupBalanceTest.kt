@@ -1,7 +1,10 @@
 package com.steven.nightlybudget.data
 
 import com.steven.nightlybudget.domain.Account
+import com.steven.nightlybudget.domain.AccountKind
 import com.steven.nightlybudget.domain.BackupBalancePrograms
+import com.steven.nightlybudget.domain.PayoutCheck
+import com.steven.nightlybudget.domain.PayoutTiming
 import com.steven.nightlybudget.domain.SetAside
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -12,6 +15,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.File
+import java.time.LocalDate
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -131,5 +135,122 @@ class BackupBalanceTest {
         assertTrue(BackupBalancePrograms.validLimit(Account.LYFT, 12_500L))
         assertFalse(BackupBalancePrograms.validLimit(Account.LYFT, 20_001L))
         assertFalse(BackupBalancePrograms.validLimit(Account.DOORDASH, 5_000L))
+    }
+
+    @Test
+    fun `repayment withheld from a payout clears pending and reconciles payout history`() {
+        val repo = repository()
+        repo.setPayoutTiming(Account.UBER, PayoutTiming.WEEKLY)
+        repo.setBackupBalanceLimit(Account.UBER, 5_000L)
+        assertTrue(repo.recordBackupAdvance(Account.UBER, Account.BANK, 5_000L))
+        repo.quickLog(Account.UBER, 20_000L)
+        assertEquals(20_000L, repo.state.value.pendingBalance(Account.UBER))
+        assertEquals(20_000L, repo.state.value.balance(Account.UBER))
+        assertEquals(0L, repo.state.value.unassigned())
+
+        assertTrue(repo.recordBackupRepaymentFromPayout(Account.UBER, 5_000L))
+
+        val after = repo.state.value
+        assertEquals(0L, after.backupBalanceOwed(Account.UBER))
+        assertEquals(15_000L, after.pendingBalance(Account.UBER))
+        assertEquals(15_000L, after.balance(Account.UBER))
+        assertEquals(5_000L, after.balance(Account.BANK))
+        assertEquals(5_000L, after.unassigned())
+        assertEquals("Uber backup repayment · \$50.00", after.activity.first().description)
+        assertEquals(mapOf(Account.UBER to -5_000L), after.activity.first().changes)
+        assertEquals("Uber backup repayment", repo.moneyUndoLabel())
+        val saved = after.backupRepayments.single()
+        assertEquals(Account.UBER, saved.platform)
+        assertEquals(5_000L, saved.cents)
+
+        val restored = BudgetStore.decode(BudgetStore.encode(after))
+        assertEquals(Account.UBER, restored.backupRepayments.single().platform)
+        assertEquals(5_000L, restored.backupRepayments.single().cents)
+        assertEquals(15_000L, restored.pendingBalance(Account.UBER))
+        assertEquals(0L, restored.backupBalanceOwed(Account.UBER))
+
+        // The payout arrives at the reduced amount; Payout history counts the withheld part.
+        repo.markPayoutLanded(Account.UBER, 15_000L)
+        val landed = repo.state.value
+        assertEquals(0L, landed.pendingBalance(Account.UBER))
+        val reading = PayoutCheck.read(landed, LocalDate.now())
+        val row = reading.rows.first { it.platform == Account.UBER }
+        assertEquals(20_000L, row.earnedCents)
+        assertEquals(15_000L, row.paidCents)
+        assertEquals(5_000L, row.withheldCents)
+        assertEquals(0L, row.varianceCents)
+        assertTrue(row.settled)
+        assertFalse(reading.hasMismatch)
+    }
+
+    @Test
+    fun `withheld repayment checks the debt and pending payout and is undone whole`() {
+        val repo = repository()
+        repo.setPayoutTiming(Account.UBER, PayoutTiming.WEEKLY)
+        repo.setBackupBalanceLimit(Account.UBER, 10_000L)
+        assertTrue(repo.recordBackupAdvance(Account.UBER, Account.UBER, 10_000L))
+        repo.quickLog(Account.UBER, 4_000L)
+
+        assertFalse(repo.recordBackupRepaymentFromPayout(Account.DOORDASH, 1_000L))
+        assertFalse(repo.recordBackupRepaymentFromPayout(Account.UBER, 0L))
+        assertFalse(repo.recordBackupRepaymentFromPayout(Account.UBER, 4_001L))
+        assertTrue(repo.recordBackupRepaymentFromPayout(Account.UBER, 2_500L))
+        val after = repo.state.value
+        assertEquals(7_500L, after.backupBalanceOwed(Account.UBER))
+        assertEquals(1_500L, after.pendingBalance(Account.UBER))
+        assertEquals(11_500L, after.balance(Account.UBER))
+
+        assertEquals("Uber backup repayment", repo.undoMoneyMove())
+        val undone = repo.state.value
+        assertEquals(10_000L, undone.backupBalanceOwed(Account.UBER))
+        assertEquals(4_000L, undone.pendingBalance(Account.UBER))
+        assertEquals(14_000L, undone.balance(Account.UBER))
+        assertTrue(undone.backupRepayments.isEmpty())
+
+        // With no pending payout waiting, nothing can be withheld from it.
+        repo.markPayoutLanded(Account.UBER, 4_000L)
+        assertFalse(repo.recordBackupRepaymentFromPayout(Account.UBER, 1_000L))
+        assertEquals(10_000L, repo.state.value.backupBalanceOwed(Account.UBER))
+        assertTrue(repo.state.value.backupRepayments.isEmpty())
+    }
+
+    @Test
+    fun `withheld repayment does not take the platform balance below zero`() {
+        val repo = repository()
+        repo.setPayoutTiming(Account.UBER, PayoutTiming.WEEKLY)
+        repo.setBackupBalanceLimit(Account.UBER, 5_000L)
+        assertTrue(repo.recordBackupAdvance(Account.UBER, Account.BANK, 5_000L))
+        repo.quickLog(Account.UBER, 10_000L)
+        repo.reconcile(mapOf(Account.UBER to 0L, Account.BANK to 5_000L))
+
+        assertTrue(repo.recordBackupRepaymentFromPayout(Account.UBER, 5_000L))
+
+        val after = repo.state.value
+        assertEquals(0L, after.balance(Account.UBER))
+        assertEquals(0L, after.backupBalanceOwed(Account.UBER))
+        assertEquals(5_000L, after.pendingBalance(Account.UBER))
+        assertTrue(after.activity.first().recordWithoutBalanceChanges)
+        val restored = BudgetStore.decode(BudgetStore.encode(after))
+        assertEquals(5_000L, restored.pendingBalance(Account.UBER))
+        assertEquals(5_000L, restored.backupRepayments.single().cents)
+    }
+
+    @Test
+    fun `renaming an added gig app carries its withheld repayments`() {
+        val repo = repository()
+        assertTrue(repo.addAccount("Instacart", AccountKind.GIG))
+        val insta = repo.state.value.settings.customAccounts.single()
+        repo.setPayoutTiming(insta, PayoutTiming.WEEKLY)
+        repo.setBackupBalanceLimit(insta, 2_500L)
+        assertTrue(repo.recordBackupAdvance(insta, Account.BANK, 2_500L))
+        repo.quickLog(insta, 5_000L)
+        assertTrue(repo.recordBackupRepaymentFromPayout(insta, 2_500L))
+        assertEquals(2_500L, repo.state.value.pendingBalance(insta))
+
+        assertTrue(repo.renameAccount(insta, "Cart"))
+
+        val stored = BudgetStore.decode(BudgetStore.encode(repo.state.value))
+        assertEquals("Cart", stored.backupRepayments.single().platform.label)
+        assertEquals(insta.id, stored.backupRepayments.single().platform.id)
     }
 }

@@ -32,6 +32,8 @@
     <string name="ui_backupbalancecard_record_the_amount_the_provider">Record the amount the provider actually withheld. This does not change earnings history.</string>
     <string name="ui_backupbalancecard_already_reflected_in_money">Already reflected in Money</string>
     <string name="ui_backupbalancecard_only_the_debt_will_decrease">Only the debt will decrease; account balances will stay the same.</string>
+    <string name="ui_backupbalancecard_withheld_from_payout">Withheld from the %1$s payout</string>
+    <string name="ui_backupbalancecard_uses_the_pending_payout">Uses the pending payout: the debt, the pending amount and the %1$s balance all go down by this amount. Payout history counts it as settled.</string>
     <string name="ui_balancesscreen_undo">Undo</string>
     <string name="ui_balancesscreen_transfer_between_accounts">Transfer between accounts</string>
     <string name="ui_balancesscreen_log_a_spend">Log a spend</string>

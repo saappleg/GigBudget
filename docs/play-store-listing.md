@@ -154,7 +154,7 @@ Testing notes:
    financial-features declaration (**verify** current Play rules for budgeting apps).
 6. Promote internal → closed → open testing → production once the checks pass.
 
-Current build in this tree: versionName `11.71`, versionCode `140`.
+Current build in this tree: versionName `11.72`, versionCode `141`.
 
 ## 7. Open gaps
 

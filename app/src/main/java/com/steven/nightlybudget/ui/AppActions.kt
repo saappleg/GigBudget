@@ -59,6 +59,9 @@ interface AppActions {
     fun setBackupBalanceLimit(platform: Account, cents: Long)
     fun recordBackupAdvance(platform: Account, depositedTo: Account?, cents: Long): Boolean
     fun recordBackupRepayment(platform: Account, paidFrom: Account?, cents: Long): Boolean
+
+    /** Records a repayment kept from [platform]'s pending payout; counts in Payout history. */
+    fun recordBackupRepaymentFromPayout(platform: Account, cents: Long): Boolean
     fun setRemindersEnabled(enabled: Boolean)
     fun markOnboarded()
     fun setSkipped(date: LocalDate, skipped: Boolean)
@@ -328,6 +331,7 @@ object NoopActions : AppActions {
     override fun setBackupBalanceLimit(platform: Account, cents: Long) = Unit
     override fun recordBackupAdvance(platform: Account, depositedTo: Account?, cents: Long): Boolean = false
     override fun recordBackupRepayment(platform: Account, paidFrom: Account?, cents: Long): Boolean = false
+    override fun recordBackupRepaymentFromPayout(platform: Account, cents: Long): Boolean = false
     override fun setRemindersEnabled(enabled: Boolean) = Unit
     override fun markOnboarded() = Unit
     override fun setSkipped(date: LocalDate, skipped: Boolean) = Unit

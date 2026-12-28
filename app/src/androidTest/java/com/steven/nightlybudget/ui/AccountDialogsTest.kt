@@ -2,6 +2,7 @@ package com.steven.nightlybudget.ui
 
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -12,6 +13,8 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import com.steven.nightlybudget.domain.Account
 import com.steven.nightlybudget.domain.AccountKind
+import com.steven.nightlybudget.domain.AppState
+import com.steven.nightlybudget.domain.Settings
 import com.steven.nightlybudget.ui.theme.NightlyBudgetTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -170,5 +173,34 @@ class AccountDialogsTest {
         compose.onNodeWithText("25%").performScrollTo().performClick()
         compose.onNodeWithText("Save rule").performClick()
         assertEquals(Triple(instacart, Account.BANK, 25), saved)
+    }
+
+    @Test
+    fun repaymentDialog_defaultsToWithheldFromPendingPayout() {
+        val state = AppState(
+            balances = mapOf(Account.UBER to 25_000L, Account.BANK to 5_000L),
+            pending = mapOf(Account.UBER to 20_000L),
+            backupBalanceOwed = mapOf(Account.UBER to 5_000L),
+            settings = Settings(backupBalanceLimits = mapOf(Account.UBER to 5_000L)),
+        )
+        var outcome: Triple<Account?, Long, Boolean>? = null
+        compose.setContent {
+            NightlyBudgetTheme {
+                BackupRepaymentDialog(
+                    state = state,
+                    platform = Account.UBER,
+                    onDismiss = {},
+                    onSubmit = { paidFrom, cents, withheld ->
+                        outcome = Triple(paidFrom, cents, withheld)
+                    },
+                )
+            }
+        }
+        compose.onNodeWithText("Withheld from the Uber payout").assertIsOn()
+        compose.onNodeWithText("Already reflected in Money").assertDoesNotExist()
+        compose.onNodeWithText("Repayment · up to \$50.00").assertExists()
+        compose.onNode(hasSetTextAction()).performTextInput("50")
+        compose.onNodeWithText("Record repayment").performClick()
+        assertEquals(Triple(null, 5_000L, true), outcome)
     }
 }

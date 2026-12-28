@@ -8,6 +8,7 @@ import com.steven.nightlybudget.domain.Account
 import com.steven.nightlybudget.domain.AccountKind
 import com.steven.nightlybudget.domain.AutoTransfer
 import com.steven.nightlybudget.domain.BackupBalancePrograms
+import com.steven.nightlybudget.domain.BackupRepayment
 import com.steven.nightlybudget.domain.AppState
 import com.steven.nightlybudget.domain.BudgetItem
 import com.steven.nightlybudget.domain.CarCost
@@ -691,6 +692,16 @@ object BudgetStore {
                 })
             }
         })
+        put("backupRepayments", JSONArray().apply {
+            state.backupRepayments.forEach { repayment ->
+                put(JSONObject().apply {
+                    put("id", repayment.id)
+                    put("date", repayment.date)
+                    put("platform", repayment.platform.name)
+                    put("cents", repayment.cents)
+                })
+            }
+        })
         // Every key this build knows is written even when it holds nothing. [save] fills in a key
         // this document leaves out from the file already on disk, because a missing key is how a
         // newer build's field arrives here; so an empty clock has to be written as an empty clock.
@@ -1269,6 +1280,20 @@ object BudgetStore {
             payout.takeIf { it.valid && Dates.parse(it.date) != null }
         }
 
+        val backupRepaymentsJson = json.optJSONArray("backupRepayments") ?: JSONArray()
+        val backupRepayments = (0 until backupRepaymentsJson.length()).mapNotNull { index ->
+            val o = backupRepaymentsJson.optJSONObject(index) ?: return@mapNotNull null
+            val platform = accountOf(o.optString("platform", Account.UBER.name)) ?: return@mapNotNull null
+            if (!platform.gig) return@mapNotNull null
+            val repayment = BackupRepayment(
+                id = o.optString("id", "repayment-$index"),
+                date = o.optString("date", ""),
+                platform = platform,
+                cents = o.optLong("cents", 0L),
+            )
+            repayment.takeIf { it.valid && Dates.parse(it.date) != null }
+        }
+
         val drivenJson = json.optJSONArray("drivenAnyway") ?: JSONArray()
         val drivenAnyway = (0 until drivenJson.length()).mapNotNull { index ->
             drivenJson.optString(index, "").takeIf { it.isNotBlank() }
@@ -1337,6 +1362,7 @@ object BudgetStore {
             goals = goals,
             carCosts = carCosts,
             payouts = payouts,
+            backupRepayments = backupRepayments,
             activeShiftStartedAt = json.optLong("activeShiftStartedAt", 0L).takeIf { it > 0L },
             activeShiftSessionId = json.optString("activeShiftSessionId", "")
                 .takeIf { it.isNotBlank() && it != "null" },

@@ -59,6 +59,7 @@ import com.steven.nightlybudget.domain.FuelReceipt
 import com.steven.nightlybudget.domain.FuelSummary
 import com.steven.nightlybudget.domain.ReceiptScanner
 import com.steven.nightlybudget.domain.Money
+import com.steven.nightlybudget.domain.PayoutForecast
 import com.steven.nightlybudget.domain.PayoutTiming
 import com.steven.nightlybudget.domain.Reconcile
 import com.steven.nightlybudget.domain.SetAside
@@ -104,6 +105,7 @@ fun BalancesScreen(
     var editingVehicle by remember { mutableStateOf(false) }
     var fillDraft by remember { mutableStateOf<FuelReceipt?>(null) }
     var scanningReceipt by remember { mutableStateOf(false) }
+    var importingPayout by remember { mutableStateOf(false) }
 
     val fuel = remember(state.fillUps) { Fuel.summary(state.fillUps) }
     // The car's own costs read the pump's measured figure when there is one, and the charger's rate
@@ -475,6 +477,14 @@ fun BalancesScreen(
             ReconcileCard(state = state, actions = actions, onMessage = onMessage)
         }
 
+        item(key = "payout-forecast") {
+            val forecast = remember(state, target.today) { PayoutForecast.read(state, target.today) }
+            PayoutForecastCard(
+                forecast = forecast,
+                onImport = { importingPayout = true },
+            )
+        }
+
         item(key = "payouts") {
             PayoutCard(state = state, today = target.today, actions = actions)
         }
@@ -742,6 +752,24 @@ fun BalancesScreen(
                 onMessage(
                     if (ok) "Moved ${Money.format(cents)} from ${from.label} to ${to.label}"
                     else "That transfer could not be applied",
+                )
+            },
+        )
+    }
+
+    if (importingPayout) {
+        PayoutImportDialog(
+            fallbackPlatform = state.platforms().firstOrNull() ?: Account.UBER,
+            onDismiss = { importingPayout = false },
+            onAdd = { payouts ->
+                payouts.forEach { actions.addPayout(it) }
+                importingPayout = false
+                onMessage(
+                    when (payouts.size) {
+                        0 -> "No payouts added"
+                        1 -> "1 payout added"
+                        else -> "${payouts.size} payouts added"
+                    },
                 )
             },
         )

@@ -49,6 +49,7 @@ import com.steven.nightlybudget.domain.AppState
 import com.steven.nightlybudget.domain.Coach
 import com.steven.nightlybudget.domain.Dates
 import com.steven.nightlybudget.domain.GigBlock
+import com.steven.nightlybudget.domain.LiveOfferFloor
 import com.steven.nightlybudget.domain.Money
 import com.steven.nightlybudget.domain.Offer
 import com.steven.nightlybudget.domain.Policy
@@ -118,6 +119,21 @@ fun MountedScreen(
     val night = remember(state, target, now / 60_000) {
         Tonight.of(state, target.today, now = now)
     }
+    // Tonight's target spread over the working time left, read as an hourly offer floor while
+    // the clock runs. Null once the clock stops or the target is covered; the offer panel says
+    // which of those it is, so no figure is ever left unexplained.
+    val liveFloor = remember(state, night, now / 60_000) {
+        LiveOfferFloor.read(state, night.remainingCents, now)
+    }
+    val liveFloorNote = remember(state, night, liveFloor) {
+        when {
+            liveFloor != null -> null
+            state.activeShiftStartedAt == null ->
+                "Start the shift clock to see tonight's live floor."
+            night.remainingCents <= 0L -> "Tonight's target is covered."
+            else -> "No working time is left in this shift."
+        }
+    }
 
     Surface(
         modifier = modifier
@@ -166,6 +182,8 @@ fun MountedScreen(
                         today = target.today,
                         platforms = state.platforms(),
                         policy = offerPolicy,
+                        liveFloor = liveFloor,
+                        liveFloorNote = liveFloorNote,
                         actions = actions,
                         onMessage = onMessage,
                     )
@@ -177,6 +195,12 @@ fun MountedScreen(
                             onMessage = onMessage,
                         )
                     }
+                    CostsBlock(
+                        today = target.today,
+                        state = state,
+                        actions = actions,
+                        onMessage = onMessage,
+                    )
                 }
             }
             // safeDrawing on the Surface already includes the keyboard inset, so the scroll
@@ -355,6 +379,10 @@ private fun OfferBlock(
     today: LocalDate,
     platforms: List<Account>,
     policy: Policy,
+    /** Tonight's live floor while the clock runs; null when there is nothing to divide. */
+    liveFloor: LiveOfferFloor?,
+    /** Why there is no live floor, for the one line shown in its place. */
+    liveFloorNote: String?,
     actions: AppActions,
     onMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -422,9 +450,23 @@ private fun OfferBlock(
 
     ExpandablePanel(
         title = "Log an offer",
-        summary = "Payout, miles and minutes · checked against your floor as you type",
+        // While the clock runs the header carries the live floor, so the figure is readable with
+        // the panel shut; otherwise it keeps describing what is behind the header.
+        summary = liveFloor?.label
+            ?: "Payout, miles and minutes · checked against your floor as you type",
         modifier = modifier,
     ) {
+        if (liveFloor != null) {
+            LiveFloorBar(floor = liveFloor, policy = policy)
+            Spacer(Modifier.height(10.dp))
+        } else if (liveFloorNote != null) {
+            Text(
+                text = liveFloorNote,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(10.dp))
+        }
         PlatformDropdown(
             selected = platform,
             onSelect = { platform = it },
@@ -527,6 +569,137 @@ private fun OfferBlock(
                 color = MaterialTheme.colorScheme.error,
             )
         }
+    }
+}
+
+/**
+ * The live offer floor as a compact readout inside the offer panel: tonight's remaining target
+ * over the working time left, set beside the saved offer limits. It states the arithmetic
+ * (remaining ÷ hours left) and whether that sits above or below the driver's own per-hour floor;
+ * it is a figure about the target, not advice about driving.
+ */
+@Composable
+private fun LiveFloorBar(
+    floor: LiveOfferFloor,
+    policy: Policy,
+    modifier: Modifier = Modifier,
+) {
+    val relation = floor.atOrAboveSavedFloor
+    val below = relation == false
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+        ) {
+            Text(
+                text = floor.label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = when {
+                    below -> MaterialTheme.colorScheme.error
+                    relation == true -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.onSurface
+                },
+            )
+            floor.savedFloorLabel?.let { note ->
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = note,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (below) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.primary,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "Saved limits: ${Money.format(policy.minPerMileCents)}/mi · " +
+                        "${Money.format(policy.minPerHourCents)}/hr · " +
+                        "pickup ${policy.maxPickupMinutes} min",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Fill-ups and the night's other costs, kept folded behind one header so the pad stays about
+ * fares. Both actions open the same Money tab dialogs, so a fill-up logged at the pump follows
+ * the same account and same-night gas rules as one logged anywhere else, and the pump receipt is
+ * never charged a second time.
+ */
+@Composable
+private fun CostsBlock(
+    today: LocalDate,
+    state: AppState,
+    actions: AppActions,
+    onMessage: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var loggingFillUp by remember { mutableStateOf(false) }
+    var loggingSpend by remember { mutableStateOf(false) }
+
+    ExpandablePanel(
+        title = "Fill-up / cost",
+        summary = "Gas at the pump, or a toll or parking charge",
+        modifier = modifier,
+    ) {
+        Text(
+            "A fill-up leaves the account you pick and counts as that night's gas. " +
+                "Other costs — a toll, parking, a wash — go on the same budget night.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = { loggingFillUp = true },
+                modifier = Modifier.weight(1f),
+            ) { Text("Fill-up") }
+            OutlinedButton(
+                onClick = { loggingSpend = true },
+                modifier = Modifier.weight(1f),
+            ) { Text("Log a cost") }
+        }
+    }
+
+    if (loggingFillUp) {
+        FillUpDialog(
+            // The budget night, the same date the screen is showing, so a 1 a.m. fill-up lands
+            // on the night it was bought on.
+            defaultDate = today,
+            state = state,
+            onDismiss = { loggingFillUp = false },
+            onSubmit = { fillUp ->
+                loggingFillUp = false
+                val move = actions.logFillUp(fillUp)
+                onMessage(
+                    if (move != null) {
+                        "Fill-up saved · ${Money.format(fillUp.costCents)} from ${fillUp.account.label}"
+                    } else {
+                        "Fill-up was not saved"
+                    },
+                )
+            },
+        )
+    }
+
+    if (loggingSpend) {
+        SpendDialog(
+            state = state,
+            onDismiss = { loggingSpend = false },
+            onSubmit = { what, cents, account ->
+                val move = actions.logSpend(what, cents, account)
+                onMessage(
+                    if (move != null) "${Money.format(cents)} · $what · ${account.label}"
+                    else "Cost was not saved",
+                )
+            },
+        )
     }
 }
 

@@ -119,6 +119,38 @@ class BudgetStoreFieldsTest {
     }
 
     @Test
+    fun taxPaidThroughServiceTrackingAndTheLogNudgeSurviveARoundTrip() {
+        val original = AppState(
+            settings = Settings(
+                taxPaidThrough = "2026-04-15",
+                serviceIntervalMiles = 6_000,
+                lastServiceMiles = 152_400,
+                lastServiceDate = "2026-11-20",
+                logNudgeEnabled = true,
+            ),
+        )
+
+        val restored = BudgetStore.decode(BudgetStore.encode(original))
+
+        assertEquals("2026-04-15", restored.settings.taxPaidThrough)
+        assertEquals(6_000, restored.settings.serviceIntervalMiles)
+        assertEquals(152_400, restored.settings.lastServiceMiles)
+        assertEquals("2026-11-20", restored.settings.lastServiceDate)
+        assertTrue(restored.settings.logNudgeEnabled)
+
+        // An older document keeps the nudge off and the tracker off, and a damaged paid-through date
+        // is dropped instead of being trusted as a start date.
+        val defaults = BudgetStore.decode(BudgetStore.encode(AppState()))
+        assertEquals("", defaults.settings.taxPaidThrough)
+        assertEquals(0, defaults.settings.serviceIntervalMiles)
+        assertFalse(defaults.settings.logNudgeEnabled)
+        val damaged = BudgetStore.decode(
+            BudgetStore.encode(AppState(settings = Settings(taxPaidThrough = "not-a-date"))),
+        )
+        assertEquals("", damaged.settings.taxPaidThrough)
+    }
+
+    @Test
     fun perWeekdayShiftWindowsSurviveARoundTrip() {
         val windows = mapOf(
             DayOfWeek.MONDAY to ShiftWindow(18 * 60, 2 * 60),

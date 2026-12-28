@@ -726,6 +726,23 @@ data class Settings(
      */
     val taxPercent: Int = 0,
     /**
+     * The last day a recorded tax payment covers, as yyyy-MM-dd. Empty means no payment has been
+     * recorded, so the envelope still starts at the day after the last deadline above.
+     */
+    val taxPaidThrough: String = "",
+    /**
+     * Service tracking: how many whole miles between services, the odometer reading at the last
+     * one and its date. A zero interval leaves the tracker off.
+     */
+    val serviceIntervalMiles: Int = 0,
+    val lastServiceMiles: Int = 0,
+    val lastServiceDate: String = "",
+    /**
+     * When on, a reminder reaches the phone after a scheduled shift ends and no shift is logged
+     * for that date. Off by default: it is a new notification the driver chooses to get.
+     */
+    val logNudgeEnabled: Boolean = false,
+    /**
      * The gig apps this driver actually works. Every app starts on, so a budget saved before
      * this setting existed keeps reading the same; cash and the bank are always shown because
      * they are where the money sits, not jobs. Switching an app off hides it from the pickers

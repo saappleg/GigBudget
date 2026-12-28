@@ -46,6 +46,12 @@ class BudgetViewModel(private val repository: BudgetRepository) : ViewModel(), A
 
     override fun setTier(tier: Tier) = repository.setTier(tier)
 
+    override fun applyEntitlements(
+        tier: Tier,
+        permanent: Set<com.steven.nightlybudget.domain.ProFeature>,
+        trialEndsAtMillis: Long,
+    ) = repository.applyEntitlements(tier, permanent, trialEndsAtMillis)
+
     override fun setShiftMinutes(minutes: Int) = repository.setShiftMinutes(minutes)
 
     override fun setShiftStartHour(hour: Int) = repository.setShiftStartHour(hour)
@@ -187,6 +193,16 @@ class BudgetViewModel(private val repository: BudgetRepository) : ViewModel(), A
     override fun setNightFloor(cents: Long) = repository.setNightFloor(cents)
 
     override fun setTaxPercent(percent: Int) = repository.setTaxPercent(percent)
+
+    override fun recordTaxPayment(paidThrough: LocalDate) = repository.recordTaxPayment(paidThrough)
+
+    override fun setServiceTracking(
+        intervalMiles: Int,
+        lastServiceMiles: Int,
+        lastServiceDate: LocalDate?,
+    ) = repository.setServiceTracking(intervalMiles, lastServiceMiles, lastServiceDate)
+
+    override fun setLogNudgeEnabled(enabled: Boolean) = repository.setLogNudgeEnabled(enabled)
 
     override fun addCarCost(cost: CarCost) = repository.addCarCost(cost)
 

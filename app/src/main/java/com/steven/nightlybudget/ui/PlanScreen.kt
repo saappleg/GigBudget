@@ -17,7 +17,11 @@ import com.steven.nightlybudget.domain.Horizon
 import com.steven.nightlybudget.domain.HorizonReading
 import com.steven.nightlybudget.domain.Quest
 import com.steven.nightlybudget.domain.WeekPlan
+import com.steven.nightlybudget.domain.ExtraHourReading
+import com.steven.nightlybudget.domain.ExtraNightReading
 import com.steven.nightlybudget.domain.TargetEngine
+import com.steven.nightlybudget.domain.WhatIfEvidence
+import com.steven.nightlybudget.domain.WhatIfExtra
 import java.util.UUID
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,6 +44,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -264,7 +269,7 @@ fun PlanScreen(
         item(key = "planning-tools") {
             ExpandablePanel(
                 title = "Planning tools",
-                summary = "What-if bill, nights off, taxes and quests",
+                summary = "What-if bill, night or hour, nights off, taxes and quests",
                 initiallyExpanded = false,
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -632,9 +637,11 @@ private fun nightWindowLabel(state: AppState, date: LocalDate): String {
 }
 
 /**
- * A dry run: add one bill and read the consequence without touching the budget. Nothing here is
- * saved. Pricing a night off lives in the Nights off card, so there is one such tool, not two.
+ * A dry run: add one bill, one extra night or an extra hour each night, and read the consequence
+ * without touching the budget. Nothing here is saved. Pricing a night off lives in the Nights off
+ * card, so there is one such tool, not two.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WhatIfCard(state: AppState, target: TargetResult) {
     val today = target.today
@@ -658,11 +665,26 @@ private fun WhatIfCard(state: AppState, target: TargetResult) {
         TargetEngine.compute(billState, today, actualNow.toLocalTime(), actualNow)
     }
 
+    val eligibleNights = remember(state, today) { WhatIfExtra.eligibleNights(state, today) }
+    var pickedNightKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val pickedNight = eligibleNights.firstOrNull { Dates.key(it) == pickedNightKey }
+        ?: eligibleNights.firstOrNull()
+    val nightReading = remember(state, today, pickedNight, actualNow) {
+        pickedNight?.let { date ->
+            WhatIfExtra.extraNight(state, today, date, actualNow.toLocalTime(), actualNow)
+        }
+    }
+    var previewHour by rememberSaveable { mutableStateOf(false) }
+    val hourReading = remember(state, today, actualNow, previewHour) {
+        if (previewHour) WhatIfExtra.extraHour(state, today, actualNow.toLocalTime(), actualNow) else null
+    }
+
     PanelCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("What if I add a bill?", style = MaterialTheme.typography.titleMedium)
+            Text("What if…", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Preview a one-time bill before you commit to it. Nothing here is saved.",
+                "Preview a one-time bill, an extra night or an extra hour each night before you " +
+                    "commit to it. Nothing here is saved.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -686,9 +708,164 @@ private fun WhatIfCard(state: AppState, target: TargetResult) {
                         "(${Money.signed(billTarget.weekSummary.targetCents - target.weekSummary.targetCents)})",
                 )
             }
+
+            HorizontalDivider(
+                modifier = Modifier.padding(vertical = 12.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+            )
+            Text("Add a night", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "Pick a rest day in the next seven days to see what working it does to the target " +
+                    "and the driving hours. A night already on the plan, skipped or planned off is " +
+                    "not offered.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(8.dp))
+            if (eligibleNights.isEmpty()) {
+                Text(
+                    "No rest day left in the next seven days: every night is already a driving " +
+                        "night or planned off.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    eligibleNights.forEach { date ->
+                        FilterChip(
+                            selected = pickedNight == date,
+                            onClick = { pickedNightKey = Dates.key(date) },
+                            label = { Text(if (date == today) "Tonight" else Dates.short(date)) },
+                        )
+                    }
+                }
+                nightReading?.let { reading ->
+                    Spacer(Modifier.height(6.dp))
+                    WhatIfNightPreview(reading)
+                }
+            }
+
+            HorizontalDivider(
+                modifier = Modifier.padding(vertical = 12.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Add an hour each night", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "Every scheduled shift in the next seven days runs an hour longer.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = previewHour,
+                    onCheckedChange = { previewHour = it },
+                    modifier = Modifier.semantics {
+                        contentDescription = "Preview an extra hour on each scheduled shift"
+                    },
+                )
+            }
+            hourReading?.let { reading ->
+                Spacer(Modifier.height(6.dp))
+                WhatIfHourPreview(reading)
+            }
         }
     }
 }
+
+/** Target and hours before and after one extra night, plus what the driver's own rate says it pays. */
+@Composable
+private fun WhatIfNightPreview(reading: ExtraNightReading) {
+    KeyValueRow(
+        "Next seven days",
+        "${Money.format(reading.baselineWeekTargetCents)} → " +
+            "${Money.format(reading.withNightWeekTargetCents)} " +
+            "(${Money.signed(reading.weekTargetDeltaCents)})",
+        valueColor = MaterialTheme.colorScheme.primary,
+    )
+    KeyValueRow(
+        "Driving hours",
+        "${Feasibility.duration(reading.baselineWeekMinutes)} → " +
+            "${Feasibility.duration(reading.withNightWeekMinutes)} " +
+            "(${signedDuration(reading.weekMinutesDelta)})",
+    )
+    val addedNights = reading.withNightNightsLeft - reading.baselineNightsLeft
+    if (addedNights > 0) {
+        Text(
+            "One more night · ${Feasibility.duration(reading.extraMinutes)} on the clock.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    WhatIfEvidenceLine(reading.evidence, reading.expectedExtraCents, reading.extraMinutes)
+}
+
+/** Target and hours before and after one more hour on every scheduled night. */
+@Composable
+private fun WhatIfHourPreview(reading: ExtraHourReading) {
+    if (reading.nightsExtended == 0) {
+        Text(
+            "No scheduled shift in the next seven days can grow: none is left, or each is " +
+                "already at the 12-hour cap.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        return
+    }
+    KeyValueRow(
+        "Next seven days",
+        "${Money.format(reading.baselineWeekTargetCents)} → " +
+            "${Money.format(reading.withHourWeekTargetCents)} " +
+            "(${Money.signed(reading.weekTargetDeltaCents)})",
+        valueColor = MaterialTheme.colorScheme.primary,
+    )
+    KeyValueRow(
+        "Driving hours",
+        "${Feasibility.duration(reading.baselineWeekMinutes)} → " +
+            "${Feasibility.duration(reading.withHourWeekMinutes)} " +
+            "(${signedDuration(reading.weekMinutesDelta)})",
+    )
+    Text(
+        "One more hour on ${reading.nightsExtended} night" +
+            "${if (reading.nightsExtended == 1) "" else "s"}.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    WhatIfEvidenceLine(reading.evidence, reading.expectedExtraCents, reading.extraMinutes)
+}
+
+/**
+ * The evidence line under a preview. With too few logged hours it says so instead of naming a
+ * rate the driver never earned; otherwise it names the nights, the rate and what the time adds.
+ */
+@Composable
+private fun WhatIfEvidenceLine(evidence: WhatIfEvidence, expectedExtraCents: Long, extraMinutes: Int) {
+    if (evidence.learning) {
+        Text(
+            "Not enough history yet. Log a few nights with their hours and this will be priced at " +
+                "your own hourly rate.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        return
+    }
+    val nights = "${evidence.nights} night${if (evidence.nights == 1) "" else "s"}"
+    Text(
+        "Based on your last $nights at ${Money.format(evidence.ratePerHourCents)}/hr: about " +
+            "${Money.format(expectedExtraCents)} more for ${Feasibility.duration(extraMinutes)} " +
+            "on the clock.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.primary,
+    )
+}
+
+/** "+5h", "+1h 30m", or "0m" — a duration shown as a change beside its before and after values. */
+private fun signedDuration(minutes: Int): String =
+    if (minutes > 0) "+${Feasibility.duration(minutes)}" else Feasibility.duration(minutes)
 
 /** Platform quests: the bonus per remaining ride is what makes a thin offer worth taking. */
 @Composable

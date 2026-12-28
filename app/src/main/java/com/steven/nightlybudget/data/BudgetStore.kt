@@ -561,6 +561,11 @@ object BudgetStore {
             put("carYearlyMilesTenths", state.settings.carYearlyMilesTenths)
             put("nightFloorCents", state.settings.nightFloorCents)
             put("taxPercent", state.settings.taxPercent)
+            put("taxPaidThrough", state.settings.taxPaidThrough)
+            put("serviceIntervalMiles", state.settings.serviceIntervalMiles)
+            put("lastServiceMiles", state.settings.lastServiceMiles)
+            put("lastServiceDate", state.settings.lastServiceDate)
+            put("logNudgeEnabled", state.settings.logNudgeEnabled)
             put("enabledPlatforms", JSONArray(state.settings.enabledPlatforms.map { it.name }))
             put("themeMode", state.settings.themeMode.name)
             put("tier", state.settings.tier.name)
@@ -887,6 +892,11 @@ object BudgetStore {
             carYearlyMilesTenths = settingsJson.optInt("carYearlyMilesTenths", 0).coerceIn(0, 2_000_000),
             nightFloorCents = settingsJson.optLong("nightFloorCents", 0L).coerceIn(0L, 50_000L),
             taxPercent = settingsJson.optInt("taxPercent", 0).coerceIn(0, 40),
+            taxPaidThrough = settingsJson.optString("taxPaidThrough", "").takeIf { Dates.parse(it) != null }.orEmpty(),
+            serviceIntervalMiles = settingsJson.optInt("serviceIntervalMiles", 0).coerceIn(0, 100_000),
+            lastServiceMiles = settingsJson.optInt("lastServiceMiles", 0).coerceIn(0, 2_000_000),
+            lastServiceDate = settingsJson.optString("lastServiceDate", "").takeIf { Dates.parse(it) != null }.orEmpty(),
+            logNudgeEnabled = settingsJson.optBoolean("logNudgeEnabled", false),
             // A file saved before this setting existed has no list, so every app stays on, which
             // is how those budgets read when they were written.
             enabledPlatforms = settingsJson.optJSONArray("enabledPlatforms")?.let { array ->

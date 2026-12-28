@@ -206,7 +206,8 @@ class BudgetRepository internal constructor(private val context: Context) {
         if (next.settings.remindersEnabled != previous.settings.remindersEnabled ||
             next.settings.startMinuteOfDay != previous.settings.startMinuteOfDay ||
             next.settings.nightShiftWindows != previous.settings.nightShiftWindows ||
-            next.settings.drivingDays != previous.settings.drivingDays) {
+            next.settings.drivingDays != previous.settings.drivingDays ||
+            next.settings.logNudgeEnabled != previous.settings.logNudgeEnabled) {
             Reminders.sync(
                 context,
                 next.settings.remindersEnabled,
@@ -315,6 +316,39 @@ class BudgetRepository internal constructor(private val context: Context) {
     /** The share of earnings held back for tax. 0 turns the envelope off. */
     fun setTaxPercent(percent: Int) = update(recordActivity = false) { state ->
         state.copy(settings = state.settings.copy(taxPercent = percent.coerceIn(0, 40)))
+    }
+
+    /**
+     * Records a tax payment that covers earnings through [paidThrough]. The envelope then starts the
+     * next day instead of at the last calendar deadline, so an early payment stops the ask.
+     */
+    fun recordTaxPayment(paidThrough: LocalDate) = update(recordActivity = false) { state ->
+        val previous = Dates.parse(state.settings.taxPaidThrough)
+        if (previous != null && paidThrough.isBefore(previous)) return@update state
+        state.copy(settings = state.settings.copy(taxPaidThrough = Dates.key(paidThrough)))
+    }
+
+    /**
+     * Service tracking: whole miles between services, the odometer at the last one and its date.
+     * A zero interval turns the tracker off while keeping the last readings.
+     */
+    fun setServiceTracking(
+        intervalMiles: Int,
+        lastServiceMiles: Int,
+        lastServiceDate: LocalDate?,
+    ) = update(recordActivity = false) { state ->
+        state.copy(
+            settings = state.settings.copy(
+                serviceIntervalMiles = intervalMiles.coerceIn(0, 100_000),
+                lastServiceMiles = lastServiceMiles.coerceIn(0, 2_000_000),
+                lastServiceDate = lastServiceDate?.let { Dates.key(it) }.orEmpty(),
+            ),
+        )
+    }
+
+    /** Turns the end-of-shift reminder for a missing log on or off. */
+    fun setLogNudgeEnabled(enabled: Boolean) = update(recordActivity = false) { state ->
+        state.copy(settings = state.settings.copy(logNudgeEnabled = enabled))
     }
 
     /** One thing the car needed, kept as a dated row so the upkeep becomes a measurement. */
@@ -459,6 +493,29 @@ class BudgetRepository internal constructor(private val context: Context) {
      */
     fun setTier(tier: Tier) = update { state ->
         state.copy(settings = state.settings.copy(tier = tier))
+    }
+
+    /**
+     * Writes the whole entitlement answer after a Play Billing query or purchase: the tier, the
+     * features bought outright and when a trial ends. It is the one place billing writes to, so
+     * every gated screen keeps reading [com.steven.nightlybudget.domain.Settings.entitlements].
+     */
+    fun applyEntitlements(
+        tier: Tier,
+        permanent: Set<com.steven.nightlybudget.domain.ProFeature>,
+        trialEndsAtMillis: Long,
+    ) = update(recordActivity = false) { state ->
+        val settings = state.settings
+        if (settings.tier == tier && settings.unlockedFeatures == permanent &&
+            settings.trialEndsAtMillis == trialEndsAtMillis.coerceAtLeast(0L)
+        ) return@update state
+        state.copy(
+            settings = settings.copy(
+                tier = tier,
+                unlockedFeatures = permanent,
+                trialEndsAtMillis = trialEndsAtMillis.coerceAtLeast(0L),
+            ),
+        )
     }
 
     fun setShiftMinutes(minutes: Int) = update { state ->

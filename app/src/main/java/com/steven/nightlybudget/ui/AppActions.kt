@@ -33,6 +33,13 @@ interface AppActions {
     /** The paid tier; until billing is connected the Settings switch writes it. */
     fun setTier(tier: Tier)
 
+    /** Writes the whole entitlement answer from Play Billing: tier, permanent features, trial end. */
+    fun applyEntitlements(
+        tier: Tier,
+        permanent: Set<com.steven.nightlybudget.domain.ProFeature>,
+        trialEndsAtMillis: Long,
+    )
+
     fun setShiftMinutes(minutes: Int)
     fun setShiftStartHour(hour: Int)
 
@@ -149,6 +156,15 @@ interface AppActions {
 
     /** The share of earnings held back for tax; 0 turns the envelope off. */
     fun setTaxPercent(percent: Int)
+
+    /** Records a tax payment that covers earnings through [paidThrough]. */
+    fun recordTaxPayment(paidThrough: LocalDate)
+
+    /** Whole miles between services, the odometer at the last one and its date. 0 turns it off. */
+    fun setServiceTracking(intervalMiles: Int, lastServiceMiles: Int, lastServiceDate: LocalDate?)
+
+    /** Reminder after a scheduled shift when no shift is logged for that date. */
+    fun setLogNudgeEnabled(enabled: Boolean)
 
     /** One dated cost the car needed: a repair, tyres, the insurance renewal. */
     fun addCarCost(cost: CarCost)
@@ -268,6 +284,11 @@ object NoopActions : AppActions {
     override fun setCutoffFollowsShiftEnd(follows: Boolean) = Unit
     override fun setThemeMode(mode: ThemeMode) = Unit
     override fun setTier(tier: Tier) = Unit
+    override fun applyEntitlements(
+        tier: Tier,
+        permanent: Set<com.steven.nightlybudget.domain.ProFeature>,
+        trialEndsAtMillis: Long,
+    ) = Unit
     override fun setShiftMinutes(minutes: Int) = Unit
     override fun setShiftStartHour(hour: Int) = Unit
     override fun setShiftStartTime(minuteOfDay: Int) = Unit
@@ -332,6 +353,9 @@ object NoopActions : AppActions {
     ) = Unit
     override fun setNightFloor(cents: Long) = Unit
     override fun setTaxPercent(percent: Int) = Unit
+    override fun recordTaxPayment(paidThrough: LocalDate) = Unit
+    override fun setServiceTracking(intervalMiles: Int, lastServiceMiles: Int, lastServiceDate: LocalDate?) = Unit
+    override fun setLogNudgeEnabled(enabled: Boolean) = Unit
     override fun addCarCost(cost: CarCost) = Unit
     override fun deleteCarCost(id: String) = Unit
     override fun addPayout(payout: Payout) = Unit

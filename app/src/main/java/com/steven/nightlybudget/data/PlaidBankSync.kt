@@ -7,6 +7,7 @@ import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import android.util.Base64
 import com.steven.nightlybudget.domain.Account
+import com.steven.nightlybudget.domain.AccountKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -378,7 +379,13 @@ private class PlaidVault(context: Context) {
                                 put("currentCents", account.currentCents ?: JSONObject.NULL)
                                 put("availableCents", account.availableCents ?: JSONObject.NULL)
                                 put("currencyCode", account.currencyCode ?: JSONObject.NULL)
-                                put("assignedBudgetAccount", account.assignedBudgetAccount?.name ?: JSONObject.NULL)
+                                put("assignedBudgetAccount", account.assignedBudgetAccount?.let { target ->
+                                    JSONObject().apply {
+                                        put("id", target.id)
+                                        put("label", target.label)
+                                        put("kind", target.kind.name)
+                                    }
+                                } ?: JSONObject.NULL)
                             })
                         }
                     })
@@ -415,14 +422,34 @@ private class PlaidVault(context: Context) {
                                 currentCents = account.optNullableLong("currentCents"),
                                 availableCents = account.optNullableLong("availableCents"),
                                 currencyCode = account.optNullableString("currencyCode"),
-                                assignedBudgetAccount = account.optNullableString("assignedBudgetAccount")
-                                    ?.let { name -> runCatching { Account.valueOf(name) }.getOrNull() },
+                                assignedBudgetAccount = readAssignedAccount(account.opt("assignedBudgetAccount")),
                             )
                         },
                     ),
                 )
             }.filter { it.accessToken.isNotBlank() },
         )
+    }
+
+    /**
+     * The Money account a Plaid balance is assigned to. New vaults keep the whole account row, so a
+     * bank or gig account the driver added survives a reload; vaults written before added accounts
+     * existed stored only the name, which is always a built-in one.
+     */
+    private fun readAssignedAccount(value: Any?): Account? = when (value) {
+        is JSONObject -> {
+            val id = value.optString("id", "")
+            val kind = runCatching { AccountKind.valueOf(value.optString("kind", "")) }.getOrNull()
+            Account.builtIn(id) ?: if (Account.isCustomId(id) && kind != null) {
+                Account(
+                    id = id,
+                    label = value.optString("label", "").let { Account.cleanLabel(it) } ?: id,
+                    kind = kind,
+                )
+            } else null
+        }
+        is String -> Account.builtIn(value)
+        else -> null
     }
 
     private fun encrypt(plain: String): String {

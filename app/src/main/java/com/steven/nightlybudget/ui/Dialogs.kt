@@ -184,8 +184,8 @@ fun ShiftDialog(
     var date by remember { mutableStateOf(source?.let { Dates.parse(it.date) } ?: quickDraft?.date ?: defaultDate) }
     // The apps to fill in: the ones switched on, plus any app an existing night already has money
     // on even if it has since been turned off — editing a night must never silently drop it.
-    val platforms = remember(state.settings.enabledPlatforms, amounts) {
-        (state.platforms() + Account.GIGS.filter {
+    val platforms = remember(state.settings.enabledPlatforms, state.settings.customAccounts, amounts) {
+        (state.platforms() + amounts?.gigAccountsOn.orEmpty().filter {
             (amounts?.earningsFor(it) ?: 0L) > 0L || (amounts?.tipsFor(it) ?: 0L) > 0L
         }).distinct()
     }
@@ -295,7 +295,7 @@ fun ShiftDialog(
     val baseBalances = remember(state.balances, initial) {
         val out = state.balances.toMutableMap()
         if (initial != null) {
-            Account.GIGS.forEach { platform ->
+            initial.gigAccountsOn.forEach { platform ->
                 out[platform] = (out[platform] ?: 0L) -
                     initial.earningsFor(platform) - initial.tipsFor(platform)
             }
@@ -2691,7 +2691,7 @@ fun NightReceiptDialog(
             ) {
                 // Only the apps that put something on this night. An app with no money on it is
                 // not a line here, and one switched off since is still shown while its money is.
-                Account.GIGS
+                shift.gigAccountsOn
                     .filter { shift.earningsFor(it) > 0L || shift.tipsFor(it) > 0L }
                     .ifEmpty { listOf(Account.UBER, Account.LYFT) }
                     .forEach { platform ->

@@ -49,10 +49,10 @@ object PaySuggest {
         // What each account already owes for the bills named against it inside the week, so a
         // suggestion does not spend money another bill is waiting on.
         val committed = committedByAccount(state, today, excluding = item.id)
-        val free = Account.entries.associateWith { account ->
+        val free = state.allAccounts().associateWith { account ->
             (state.balance(account) - committed[account].orZero()).coerceAtLeast(0L)
         }
-        val sole = Account.entries.filter { free.getValue(it) >= owed }.minByOrNull { free.getValue(it) }
+        val sole = state.allAccounts().filter { free.getValue(it) >= owed }.minByOrNull { free.getValue(it) }
         if (sole != null) {
             val why = if (named != null) {
                 "${named.label} cannot cover it without its own bills; ${sole.label} can, and keeps its next week covered too."
@@ -66,7 +66,7 @@ object PaySuggest {
             return PaySuggestion(split.first, owed, true, "No single account covers it, so this split pays it without moving another bill's money.")
         }
         // The reserved money is not enough. Fall back to the plain balances, and be clear about it.
-        val plain = Account.entries.associateWith { state.balance(it) }
+        val plain = state.allAccounts().associateWith { state.balance(it) }
         val fallback = split(owed, plain)
         return PaySuggestion(
             allocations = fallback.first,
@@ -84,7 +84,7 @@ object PaySuggest {
     private fun split(owed: Long, available: Map<Account, Long>): Pair<Map<Account, Long>, Long> {
         var need = owed
         val out = linkedMapOf<Account, Long>()
-        Account.entries.sortedByDescending { available[it].orZero() }.forEach { account ->
+        available.keys.sortedByDescending { available[it].orZero() }.forEach { account ->
             if (need <= 0L) return@forEach
             val take = minOf(need, available[account].orZero())
             if (take > 0L) {

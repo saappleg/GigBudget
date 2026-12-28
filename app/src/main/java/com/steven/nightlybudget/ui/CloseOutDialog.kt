@@ -185,10 +185,10 @@ fun CloseOutDialog(
     val existingByDate = remember(state.shifts, dates) {
         dates.associateWith { closeOutExistingShift(state.shifts, it) }
     }
-    val platforms = remember(state.settings.enabledPlatforms, existingByDate) {
-        (state.platforms() + Account.GIGS.filter {
-            existingByDate.values.any { shift ->
-                (shift?.earningsFor(it) ?: 0L) > 0L || (shift?.tipsFor(it) ?: 0L) > 0L
+    val platforms = remember(state.settings.enabledPlatforms, state.settings.customAccounts, existingByDate) {
+        (state.platforms() + existingByDate.values.flatMap { shift ->
+            shift?.gigAccountsOn.orEmpty().filter { platform ->
+                (shift?.earningsFor(platform) ?: 0L) > 0L || (shift?.tipsFor(platform) ?: 0L) > 0L
             }
         }).distinct()
     }

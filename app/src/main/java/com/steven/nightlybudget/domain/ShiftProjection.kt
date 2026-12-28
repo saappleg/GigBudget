@@ -55,7 +55,7 @@ object ShiftProjection {
 
     private fun classifyPending(state: AppState, previous: Shift?, incoming: Shift): Shift {
         if (previous == null && incoming.pendingEarnings != null) return incoming
-        val pending = Account.GIGS.mapNotNull { platform ->
+        val pending = state.gigAccounts().mapNotNull { platform ->
             val currentTotal = (incoming.earningsFor(platform) + incoming.tipsFor(platform)).coerceAtLeast(0L)
             val previousTotal = previous?.let {
                 (it.earningsFor(platform) + it.tipsFor(platform)).coerceAtLeast(0L)
@@ -85,7 +85,7 @@ object ShiftProjection {
         sign: Int,
     ): Map<Account, Long> {
         val out = pending.toMutableMap()
-        Account.GIGS.forEach { platform ->
+        state.gigAccounts().forEach { platform ->
             val cents = if (shift.pendingEarnings != null) {
                 shift.pendingEarnings[platform] ?: 0L
             } else if (state.payoutTiming(platform) == PayoutTiming.WEEKLY) {
@@ -103,7 +103,7 @@ object ShiftProjection {
         fun bump(account: Account, cents: Long) {
             out[account] = (out[account] ?: 0L) + sign * cents
         }
-        Account.GIGS.forEach { platform ->
+        shift.gigAccountsOn.forEach { platform ->
             bump(platform, shift.earningsFor(platform) + shift.tipsFor(platform))
         }
         bump(Account.CASH, shift.cashTipsCents)

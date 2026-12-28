@@ -334,7 +334,7 @@ class MainActivity : ComponentActivity() {
         startShiftRequested = intent?.getBooleanExtra(EXTRA_START_SHIFT, false) == true
         logTipRequested = intent?.getBooleanExtra(EXTRA_LOG_TIP, false) == true
         farePlatformRequested = intent?.getStringExtra(EXTRA_FARE_PLATFORM)
-            ?.let { name -> runCatching { Account.valueOf(name) }.getOrNull() }
+            ?.let { name -> BudgetRepository.get(this).state.value.accountById(name)?.takeIf { it.gig } }
         logFareRequested = intent?.getBooleanExtra(EXTRA_QUICK_FARE, false) == true ||
             farePlatformRequested != null
         // The launcher's long-press shortcuts carry an action rather than an extra, because a static

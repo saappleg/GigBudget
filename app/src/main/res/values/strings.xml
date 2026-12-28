@@ -252,4 +252,8 @@
     <string name="ui_tonightscreen_reserve_money_toward_this">Reserve money toward this</string>
     <string name="ui_walkthrough_set_up_gig_budget">Set up Gig Budget</string>
     <string name="ui_walkthrough_got_it">Got it</string>
+    <string name="ui_accountmanager_add_account">Add account</string>
+    <string name="ui_accountmanager_account_name">Account name</string>
+    <string name="ui_accountmanager_add">Add</string>
+    <string name="ui_accountmanager_add_money_account">Add a Money account…</string>
 </resources>

@@ -126,6 +126,13 @@ object LiveCard {
             Account.CASH -> colours.accent
             Account.BANK -> colours.accentDeep
             null -> colours.accentSoft
+            // An added account keeps one colour for its slice across redraws.
+            else -> when ((source.account.id.hashCode() and 0x7fffffff) % 4) {
+                0 -> 0xFFFF5A3DL.toInt()
+                1 -> 0xFF2AA9E0L.toInt()
+                2 -> 0xFFFF9900L.toInt()
+                else -> colours.accent
+            }
         }
 
     /**

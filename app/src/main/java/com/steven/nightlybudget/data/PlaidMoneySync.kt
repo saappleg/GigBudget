@@ -47,11 +47,13 @@ internal data class PlaidMoneySyncReview(
 }
 
 internal fun PlaidBalanceState.moneySyncReview(
+    /** The accounts Money shows now. A target that was removed since it was assigned is skipped. */
+    accounts: List<Account> = Account.entries,
     currentBalance: (Account) -> Long,
 ): PlaidMoneySyncReview? {
     val batch = moneySyncBatchAtMillis ?: return null
     val proposed = moneySyncPreview() ?: return null
-    val changes = Account.entries.mapNotNull { account ->
+    val changes = accounts.mapNotNull { account ->
         val new = proposed[account] ?: return@mapNotNull null
         val previous = currentBalance(account)
         if (previous == new) null else PlaidMoneySyncChange(account, previous, new)

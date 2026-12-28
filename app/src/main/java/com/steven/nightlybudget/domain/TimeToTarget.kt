@@ -24,7 +24,7 @@ object TimeToTarget {
         // An opted-in pending balance can already be counted by the target engine, but it is not
         // spendable. Suppress the estimate while any weekly payout is unavailable so the estimate
         // never borrows that money's apparent progress.
-        val unavailablePending = Account.GIGS.any { account ->
+        val unavailablePending = state.gigAccounts().any { account ->
             state.payoutTiming(account) == PayoutTiming.WEEKLY && state.pendingBalance(account) > 0L
         }
         if (unavailablePending) return null

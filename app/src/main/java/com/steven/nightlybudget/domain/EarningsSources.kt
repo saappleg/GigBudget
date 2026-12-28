@@ -12,12 +12,19 @@ data class EarningsSource(
 
 /** Source attribution for the earnings recorded on one driving night. */
 object EarningsSources {
-    fun forNight(shifts: List<Shift>, date: String): List<EarningsSource> {
+    fun forNight(
+        shifts: List<Shift>,
+        date: String,
+        gigs: List<Account> = Account.GIGS,
+    ): List<EarningsSource> {
         val nightShifts = shifts.filter { it.date == date }
         if (nightShifts.isEmpty()) return emptyList()
+        // Any app with money on these nights is read too, so a removed app's past earnings stay
+        // attributed instead of folding into cash.
+        val platforms = (gigs + nightShifts.flatMap { it.gigAccountsOn }).distinct()
 
         return buildList {
-            Account.GIGS.forEach { platform ->
+            platforms.forEach { platform ->
                 val platformPaid = nightShifts.sumOf { shift ->
                     (shift.earningsFor(platform) + shift.tipsFor(platform)).coerceAtLeast(0L)
                 }

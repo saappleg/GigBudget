@@ -1536,7 +1536,7 @@ private fun ShiftCard(shift: Shift, onEdit: () -> Unit, onDelete: () -> Unit) {
                     )
                     Text(
                         text = buildString {
-                            val split = Account.GIGS.mapNotNull { platform ->
+                            val split = shift.gigAccountsOn.mapNotNull { platform ->
                                 shift.earningsFor(platform).takeIf { it > 0L }
                                     ?.let { "${platform.label} ${Money.format(it)}" }
                             }

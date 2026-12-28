@@ -33,6 +33,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import com.steven.nightlybudget.ui.icons.AppIcons as Icons
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -1006,24 +1007,80 @@ fun SettingsScreen(
         }
 
         item(key = "gigs-header") {
+            val added = state.settings.customAccounts.size
             CollapsibleHeader(
-                title = "Gig apps",
-                summary = state.platforms().takeIf { it.isNotEmpty() }
-                    ?.joinToString(" · ") { it.label }
-                    ?: "None on — income entry is empty until one is switched on",
+                title = "Accounts & apps",
+                summary = buildString {
+                    val apps = state.platforms()
+                    append("${apps.size} gig app${if (apps.size == 1) "" else "s"} on")
+                    if (added > 0) append(" · $added added account${if (added == 1) "" else "s"}")
+                },
                 open = openSection == "gigs",
                 onToggle = { openSection = if (openSection == "gigs") null else "gigs" },
             )
         }
-        // Gig apps
+        // Accounts and gig apps
         if (openSection == "gigs") {
 
         item(key = "gigs") {
+            var addingAccount by remember { mutableStateOf(false) }
+            fun removeAccount(account: Account) {
+                val blocker = state.accountRemovalBlocker(account)
+                when {
+                    blocker != null -> onMessage(blocker)
+                    actions.removeAccount(account) -> onMessage("${account.label} removed")
+                    else -> onMessage("Could not remove ${account.label}.")
+                }
+            }
             PanelCard(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
+                    Text("Accounts", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Add a second bank account, a cash stash or an app you drive for. Added " +
+                            "accounts show up in every picker, balance list and bank connection. An " +
+                            "added account can be removed once it is empty and pays no open bill.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    state.moneyAccounts().forEach { account ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(account.label, style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    accountKindNote(account),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (!account.builtIn) {
+                                TextButton(onClick = { removeAccount(account) }) { Text("Remove") }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    OutlinedButton(
+                        onClick = { addingAccount = true },
+                        enabled = state.settings.customAccounts.size < Account.MAX_CUSTOM_ACCOUNTS,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Add account") }
+                    if (state.settings.customAccounts.size >= Account.MAX_CUSTOM_ACCOUNTS) {
+                        Text(
+                            "This app holds ${Account.MAX_CUSTOM_ACCOUNTS} added accounts at most. " +
+                                "Remove one to add another.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    HorizontalDivider()
+                    Spacer(Modifier.height(10.dp))
                     Text("Which apps you work", style = MaterialTheme.typography.titleMedium)
                     Text(
                         "Only the apps switched on are offered when you log income, tips, offers " +
@@ -1063,7 +1120,25 @@ fun SettingsScreen(
                             )
                         }
                     }
-                    if (state.settings.enabledPlatforms.isEmpty()) {
+                    state.settings.customAccounts.filter { it.gig }.forEach { account ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(account.label, style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    accountKindNote(account),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            TextButton(onClick = { removeAccount(account) }) { Text("Remove") }
+                        }
+                    }
+                    if (state.settings.enabledPlatforms.isEmpty() &&
+                        state.settings.customAccounts.none { it.gig }
+                    ) {
                         Text(
                             "No gig app is on, so there is nothing to log income against. " +
                                 "Switch one back on whenever you need it.",
@@ -1072,6 +1147,17 @@ fun SettingsScreen(
                         )
                     }
                 }
+            }
+            if (addingAccount) {
+                AddAccountDialog(
+                    existingLabels = (state.allAccounts() + state.settings.retiredAccounts).map { it.label },
+                    onDismiss = { addingAccount = false },
+                    onAdd = { label, kind ->
+                        actions.addAccount(label, kind).also { added ->
+                            if (added) onMessage("$label added")
+                        }
+                    },
+                )
             }
         }
 
@@ -1134,7 +1220,7 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Account.GIGS.forEach { platform ->
+                    state.gigAccounts().forEach { platform ->
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(platform.label, style = MaterialTheme.typography.bodyLarge)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

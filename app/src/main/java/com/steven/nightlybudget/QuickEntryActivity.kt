@@ -63,7 +63,7 @@ class QuickEntryActivity : ComponentActivity() {
         // Settings has it turned off, and the pad has to open on an app that is actually worked.
         val platforms = state.platforms()
         val tapped = intent?.getStringExtra(EXTRA_PLATFORM)
-            ?.let { name -> runCatching { Account.valueOf(name) }.getOrNull() }
+            ?.let { name -> state.accountById(name) }
             ?.takeIf { it in platforms }
             ?: platforms.firstOrNull()
             ?: Account.UBER

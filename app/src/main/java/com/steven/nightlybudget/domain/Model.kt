@@ -5,19 +5,82 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 
-enum class Account(val label: String, val gig: Boolean = false) {
-    CASH("Cash"),
-    BANK("Bank"),
-    UBER("Uber", gig = true),
-    LYFT("Lyft", gig = true),
-    DOORDASH("DoorDash", gig = true),
-    SPARK("Walmart Spark", gig = true),
-    FLEX("Amazon Flex", gig = true),
-    ;
+/** What an account is for: where money sits, or an app that pays. */
+enum class AccountKind(val label: String) {
+    BANK("Bank account"),
+    CASH("Cash account"),
+    GIG("Gig app"),
+}
+
+/**
+ * One pot of money or one earning app. The seven accounts the app ships with are constants on the
+ * companion; the driver can add more (a second bank, another delivery app) and remove the ones they
+ * added. Identity is [id] alone, so a changed label never forks the balances, nights and history
+ * that point at the same account.
+ */
+data class Account(
+    val id: String,
+    val label: String,
+    val kind: AccountKind = AccountKind.BANK,
+    /** True for the seven built-in accounts: they can be switched off but not deleted. */
+    val builtIn: Boolean = false,
+) {
+    /** True when this account is an app that pays earnings. */
+    val gig: Boolean get() = kind == AccountKind.GIG
+
+    /** The stable key this account is saved under in the budget document. */
+    val name: String get() = id
+
+    override fun equals(other: Any?): Boolean = other is Account && other.id == id
+
+    override fun hashCode(): Int = id.hashCode()
+
+    override fun toString(): String = label
 
     companion object {
-        /** Every earning app, in the order the app offers them wherever a driver picks one. */
+        val CASH = Account("CASH", "Cash", AccountKind.CASH, builtIn = true)
+        val BANK = Account("BANK", "Bank", AccountKind.BANK, builtIn = true)
+        val UBER = Account("UBER", "Uber", AccountKind.GIG, builtIn = true)
+        val LYFT = Account("LYFT", "Lyft", AccountKind.GIG, builtIn = true)
+        val DOORDASH = Account("DOORDASH", "DoorDash", AccountKind.GIG, builtIn = true)
+        val SPARK = Account("SPARK", "Walmart Spark", AccountKind.GIG, builtIn = true)
+        val FLEX = Account("FLEX", "Amazon Flex", AccountKind.GIG, builtIn = true)
+
+        /** Every built-in earning app, in the order the app offers them wherever a driver picks one. */
         val GIGS = listOf(UBER, LYFT, DOORDASH, SPARK, FLEX)
+
+        /** The seven accounts the app ships with, in picker order. */
+        val BUILT_INS = listOf(CASH, BANK) + GIGS
+
+        /**
+         * The built-in accounts. Kept under the old enum's name so code that only ever means the
+         * fixed accounts reads the same; anything that must also see the driver's own accounts
+         * asks [AppState.visibleAccounts] or [AppState.allAccounts] instead.
+         */
+        val entries: List<Account> get() = BUILT_INS
+
+        const val MAX_LABEL_LENGTH = 32
+        const val MAX_CUSTOM_ACCOUNTS = 20
+        private val CUSTOM_ID = Regex("CUSTOM_[1-9][0-9]{0,5}")
+
+        /** The built-in account saved under [name], or null when [name] is not one of them. */
+        fun builtIn(name: String): Account? = BUILT_INS.firstOrNull { it.name == name }
+
+        /** True for an id this app generates when the driver adds an account. */
+        fun isCustomId(id: String): Boolean = CUSTOM_ID.matches(id)
+
+        /** The next free CUSTOM_n id, counting active and removed accounts alike. */
+        fun nextCustomId(used: Collection<Account>): String {
+            val next = used.mapNotNull { it.id.removePrefix("CUSTOM_").toIntOrNull() }
+                .maxOrNull()?.plus(1) ?: 1
+            return "CUSTOM_$next"
+        }
+
+        /** A typed account name trimmed and tidied, or null when nothing usable is left. */
+        fun cleanLabel(raw: String): String? {
+            val clean = raw.trim().replace(Regex("\\s+"), " ").take(MAX_LABEL_LENGTH)
+            return clean.ifBlank { null }
+        }
 
         /** The app a piece of pasted screen text names, or null when it names none of them. */
         fun fromText(text: String): Account? {
@@ -352,20 +415,31 @@ data class Shift(
         else -> gigTipsCents[platform] ?: 0L
     }
 
-    val tipsCents: Long get() = Account.GIGS.sumOf { tipsFor(it) } + cashTipsCents
+    /** Every app with fares or tips on this night, the built-ins first, then any added app. */
+    val gigAccountsOn: List<Account>
+        get() = (Account.GIGS + gigCents.keys + gigTipsCents.keys).distinct()
+
+    /**
+     * Uber and Lyft keep their own fields; every other app, built-in or added by the driver, sits
+     * in the gig maps. Summing those maps is what lets an added app count without naming it here.
+     */
+    val tipsCents: Long
+        get() = uberTipsCents + lyftTipsCents + gigTipsCents.values.sum() + cashTipsCents
     /**
      * Everything the night brought in. Cash tips never reach a platform balance, and an adjustment can
      * be negative, so both are part of what the night paid rather than a separate running total.
      */
     val earningsCents: Long
-        get() = Account.GIGS.sumOf { earningsFor(it) + tipsFor(it) } +
+        get() = uberCents + lyftCents + gigCents.values.sum() +
+            uberTipsCents + lyftTipsCents + gigTipsCents.values.sum() +
             cashTipsCents + cashRideCents + adjustmentCents
     val expensesCents: Long get() = gasCents + foodCents + otherCents
 
     /** Earnings from this shift that already contributed to balances spendable by the target. */
     fun availableEarningsCents(state: AppState): Long {
-        val platformEarnings = Account.GIGS.sumOf { earningsFor(it) + tipsFor(it) }
-        val pending = pendingEarnings?.values?.sum() ?: Account.GIGS.sumOf { platform ->
+        val platformEarnings = uberCents + lyftCents + gigCents.values.sum() +
+            uberTipsCents + lyftTipsCents + gigTipsCents.values.sum()
+        val pending = pendingEarnings?.values?.sum() ?: state.gigAccounts().sumOf { platform ->
             if (state.payoutTiming(platform) == PayoutTiming.WEEKLY) {
                 earningsFor(platform) + tipsFor(platform)
             } else {
@@ -757,6 +831,16 @@ data class Settings(
      * without touching a night already logged on it.
      */
     val enabledPlatforms: Set<Account> = Account.GIGS.toSet(),
+    /**
+     * Bank, cash and gig accounts the driver added. The built-in accounts are always there; these
+     * sit beside them in every picker and balance list until the driver removes them.
+     */
+    val customAccounts: List<Account> = emptyList(),
+    /**
+     * Added accounts the driver removed after emptying. Kept only so saved history and nights that
+     * still name them keep their label; they never appear in a picker or count toward a total.
+     */
+    val retiredAccounts: List<Account> = emptyList(),
     /** Light, dark, or whatever the phone is doing. */
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     /**
@@ -933,13 +1017,57 @@ data class AppState(
     val completedNightTargets: Set<String> = emptySet(),
 ) {
     fun balance(account: Account): Long = balances[account] ?: 0L
-    fun totalBalance(): Long = Account.entries.sumOf { balance(it) }
 
-    /** The earning apps turned on, in the app's fixed order. */
-    fun platforms(): List<Account> = Account.GIGS.filter { it in settings.enabledPlatforms }
+    /** Every earning app in the budget: the built-ins, then the gig apps the driver added. */
+    fun gigAccounts(): List<Account> = Account.GIGS + settings.customAccounts.filter { it.gig }
 
-    /** Cash and bank, then each gig app the driver uses, in the order every picker shows them. */
-    fun visibleAccounts(): List<Account> = listOf(Account.CASH, Account.BANK) + platforms()
+    /** Every active account in the budget, built-in apps switched off included. */
+    fun allAccounts(): List<Account> = Account.BUILT_INS + settings.customAccounts
+
+    /** Active accounts plus removed ones kept for history, for reading a saved account name. */
+    fun knownAccounts(): List<Account> = allAccounts() + settings.retiredAccounts
+
+    /** The saved account with [id], active or removed, or null when neither has it. */
+    fun accountById(id: String): Account? = knownAccounts().firstOrNull { it.id == id }
+
+    fun totalBalance(): Long = allAccounts().sumOf { balance(it) }
+
+    /** The earning apps turned on: built-in apps kept on, then the gig apps the driver added. */
+    fun platforms(): List<Account> =
+        gigAccounts().filter { !it.builtIn || it in settings.enabledPlatforms }
+
+    /** Cash and the bank plus any bank or cash accounts the driver added, in picker order. */
+    fun moneyAccounts(): List<Account> =
+        listOf(Account.CASH, Account.BANK) + settings.customAccounts.filter { !it.gig }
+
+    /** Cash and bank first, then each gig app the driver uses, in the order every picker shows them. */
+    fun visibleAccounts(): List<Account> = moneyAccounts() + platforms()
+
+    /**
+     * Why [account] cannot be removed right now, or null when it can be. Built-in gig apps are
+     * switched off instead of removed, and an added account has to be empty and free of open bills
+     * before it leaves the pickers; its history keeps its label through [Settings.retiredAccounts].
+     */
+    fun accountRemovalBlocker(account: Account): String? {
+        if (account.builtIn) return if (account.gig) {
+            "${account.label} is a built-in app. Switch it off to hide it; its history stays."
+        } else {
+            "${account.label} is part of Gig Budget and cannot be removed."
+        }
+        if (settings.customAccounts.none { it.id == account.id }) return "That account is not saved."
+        val held = balance(account)
+        if (held != 0L) {
+            return "Set the ${account.label} balance to $0.00 first. It holds ${Money.format(held)}."
+        }
+        if (pendingBalance(account) > 0L) {
+            return "${account.label} still has a pending payout. Record the payout first."
+        }
+        val bill = items.firstOrNull { !it.closed && it.payingAccount?.id == account.id }
+        if (bill != null) {
+            return "${account.label} pays ${bill.name}. Pick another account for that bill first."
+        }
+        return null
+    }
     fun pendingBalance(account: Account): Long = pending[account] ?: 0L
     fun backupBalanceLimit(account: Account): Long =
         if (BackupBalancePrograms.supports(account)) settings.backupBalanceLimits[account] ?: 0L else 0L
@@ -959,7 +1087,7 @@ data class AppState(
 
     /** Platform money that has been earned but not paid out, across weekly platforms only. */
     fun pendingTotal(): Long =
-        Account.GIGS.sumOf { account ->
+        gigAccounts().sumOf { account ->
             if (payoutTiming(account) == PayoutTiming.WEEKLY) pendingBalance(account) else 0L
         }
     /** Envelopes only count while set-aside is on; off, they are inert bookkeeping. */

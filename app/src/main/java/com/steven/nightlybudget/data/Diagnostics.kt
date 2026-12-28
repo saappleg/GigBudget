@@ -78,7 +78,7 @@ object Diagnostics {
             appendLine("subtext ${number.split}")
             appendLine()
             appendLine("— balances —")
-            Account.entries.forEach { account ->
+            state.allAccounts().forEach { account ->
                 append(account.label)
                 append(' ')
                 append(Money.format(state.balance(account)))
@@ -102,7 +102,7 @@ object Diagnostics {
                 "set aside ${Money.format(state.reservedForItems())} of " +
                     "${Money.format(SetAside.backing(state))} in the accounts",
             )
-            val weeklyPlatforms = Account.GIGS.filter {
+            val weeklyPlatforms = state.gigAccounts().filter {
                 state.payoutTiming(it) == com.steven.nightlybudget.domain.PayoutTiming.WEEKLY
             }
             appendLine("set-aside ${if (state.settings.setAsideEnabled) "on" else "off"} · " +

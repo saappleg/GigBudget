@@ -69,13 +69,16 @@ private data class ImportDraft(
 @Composable
 fun PayoutImportDialog(
     fallbackPlatform: Account,
+    /** The gig apps a row may be filed under, the built-ins and the driver's added apps alike. */
+    platforms: List<Account>,
     onDismiss: () -> Unit,
     onAdd: (List<Payout>) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val choices = platforms.filter { it.gig }.ifEmpty { Account.GIGS }
     var fallback by remember {
-        mutableStateOf(if (fallbackPlatform.gig) fallbackPlatform else Account.GIGS.first())
+        mutableStateOf(if (fallbackPlatform in choices) fallbackPlatform else choices.first())
     }
     var text by remember { mutableStateOf("") }
     var reading by remember { mutableStateOf(false) }
@@ -141,7 +144,7 @@ fun PayoutImportDialog(
                 PlatformDropdown(
                     selected = fallback,
                     onSelect = { fallback = it },
-                    platforms = Account.GIGS,
+                    platforms = choices,
                     label = "App when a line does not name one",
                 )
                 BudgetField(
@@ -236,7 +239,7 @@ fun PayoutImportDialog(
                                 onSelect = { platform ->
                                     updateDraft(index) { it.copy(platform = platform) }
                                 },
-                                platforms = Account.GIGS,
+                                platforms = choices,
                                 label = "App",
                                 modifier = Modifier.weight(1f),
                             )

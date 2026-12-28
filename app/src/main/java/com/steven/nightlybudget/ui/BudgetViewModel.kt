@@ -7,6 +7,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.steven.nightlybudget.data.BudgetRepository
 import com.steven.nightlybudget.domain.Account
+import com.steven.nightlybudget.domain.AccountKind
 import com.steven.nightlybudget.domain.AppState
 import com.steven.nightlybudget.domain.BudgetItem
 import com.steven.nightlybudget.domain.CarCost
@@ -158,6 +159,11 @@ class BudgetViewModel(private val repository: BudgetRepository) : ViewModel(), A
 
     override fun setPlatformEnabled(platform: Account, enabled: Boolean) =
         repository.setPlatformEnabled(platform, enabled)
+
+    override fun addAccount(label: String, kind: AccountKind): Boolean =
+        repository.addAccount(label, kind)
+
+    override fun removeAccount(account: Account): Boolean = repository.removeAccount(account)
 
     override fun markPayoutLanded() = repository.markPayoutLanded()
 

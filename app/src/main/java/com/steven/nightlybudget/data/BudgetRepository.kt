@@ -15,6 +15,7 @@ import java.util.UUID
 import com.steven.nightlybudget.domain.Account
 import com.steven.nightlybudget.domain.AccountKind
 import com.steven.nightlybudget.domain.BackupBalancePrograms
+import com.steven.nightlybudget.domain.BackupRepayment
 import com.steven.nightlybudget.domain.AppState
 import com.steven.nightlybudget.domain.Blank
 import com.steven.nightlybudget.domain.BudgetItem
@@ -1067,6 +1068,57 @@ class BudgetRepository internal constructor(private val context: Context) {
     }
 
     /**
+     * Records a repayment the provider kept from [platform]'s pending payout. The debt and the
+     * pending payout both drop by [cents]; the platform balance drops with the earnings that paid
+     * it, never below zero, and the amount is saved so Payout history reconciles the smaller
+     * transfer that lands.
+     */
+    fun recordBackupRepaymentFromPayout(platform: Account, cents: Long): Boolean {
+        if (!BackupBalancePrograms.supports(platform) || cents <= 0L) return false
+        val before = _state.value
+        // Reject invalid input before entering the write path, which consumes the pending Undo.
+        if (cents > before.backupBalanceOwed(platform) || cents > before.pendingBalance(platform)) {
+            return false
+        }
+        var recorded = false
+        update(
+            description = "${platform.label} backup repayment · ${Money.format(cents)}",
+            recordActivityWithoutBalanceChanges = true,
+        ) { state ->
+            val owed = state.backupBalanceOwed(platform)
+            val pending = state.pendingBalance(platform)
+            if (cents > owed || cents > pending) return@update state
+            val remaining = owed - cents
+            val debts = state.backupBalanceOwed.toMutableMap()
+            if (remaining == 0L) debts.remove(platform) else debts[platform] = remaining
+            val settled = consumePending(state, platform, cents)
+            // Pending earnings sit inside the platform balance. The earnings that paid the debt
+            // leave with it, capped at what the balance holds so a reconciled balance never goes
+            // below zero.
+            val debited = minOf(cents, settled.balance(platform).coerceAtLeast(0L))
+            recorded = true
+            settled.copy(
+                balances = if (debited == 0L) settled.balances else {
+                    settled.balances + (platform to settled.balance(platform) - debited)
+                },
+                backupBalanceOwed = debts,
+                backupRepayments = settled.backupRepayments + BackupRepayment(
+                    id = UUID.randomUUID().toString(),
+                    date = Dates.key(LocalDate.now()),
+                    platform = platform,
+                    cents = cents,
+                ),
+                settings = if (debited == 0L) settled.settings else {
+                    settled.settings.copy(lastBalancesEditedMillis = System.currentTimeMillis())
+                },
+            )
+        }
+        val saved = recorded && _state.value !== before
+        if (saved) rememberMoneyMove("${platform.label} backup repayment", before)
+        return saved
+    }
+
+    /**
      * Shows or hides one gig app. The nights already logged on it are kept, and its balance stays in
      * the document; this only decides which apps the driver is offered from now on.
      */
@@ -1174,6 +1226,9 @@ class BudgetRepository internal constructor(private val context: Context) {
                 blocks = state.blocks.map { if (it.platform.id == existing.id) it.copy(platform = target) else it },
                 fillUps = state.fillUps.map { if (it.account.id == existing.id) it.copy(account = target) else it },
                 payouts = state.payouts.map { if (it.platform.id == existing.id) it.copy(platform = target) else it },
+                backupRepayments = state.backupRepayments.map {
+                    if (it.platform.id == existing.id) it.copy(platform = target) else it
+                },
                 accountNamesRevision = state.accountNamesRevision + 1L,
                 settings = state.settings.copy(
                     customAccounts = state.settings.customAccounts.map {

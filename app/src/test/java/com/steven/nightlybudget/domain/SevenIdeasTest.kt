@@ -213,6 +213,43 @@ class SevenIdeasTest {
     }
 
     @Test
+    fun `backup repayments withheld from a payout count toward the payout check`() {
+        val state = AppState(
+            shifts = listOf(shift("u", "2026-11-10", uber = 50_000L)),
+            payouts = listOf(Payout("p1", "2026-11-17", Account.UBER, 45_000L)),
+            backupRepayments = listOf(BackupRepayment("r1", "2026-11-17", Account.UBER, 5_000L)),
+        )
+
+        val reading = PayoutCheck.read(state, today)
+        val uber = reading.rows.first { it.platform == Account.UBER }
+
+        assertEquals(45_000L, uber.paidCents)
+        assertEquals(5_000L, uber.withheldCents)
+        assertEquals(1, uber.withheldCount)
+        assertEquals(0L, uber.varianceCents)
+        assertTrue(uber.settled)
+        assertEquals(5_000L, reading.withheldCents)
+        assertEquals(0L, reading.varianceCents)
+        assertFalse(reading.hasMismatch)
+
+        // A payout that arrived lighter than the withheld amount still shows the rest as short.
+        val lighter = state.copy(
+            payouts = listOf(Payout("p1", "2026-11-17", Account.UBER, 44_000L)),
+        )
+        val short = PayoutCheck.read(lighter, today).rows.first { it.platform == Account.UBER }
+        assertEquals(1_000L, short.shortCents)
+        assertFalse(short.settled)
+
+        // A withheld repayment from outside the pay-week window does not settle this payout.
+        val outside = state.copy(
+            backupRepayments = listOf(BackupRepayment("r2", "2026-09-01", Account.UBER, 5_000L)),
+        )
+        val missed = PayoutCheck.read(outside, today)
+        assertEquals(5_000L, missed.rows.first { it.platform == Account.UBER }.shortCents)
+        assertTrue(missed.hasMismatch)
+    }
+
+    @Test
     fun `a payout can only be a platform transfer`() {
         val repo = repository()
         repo.addPayout(Payout("bad", "2026-11-17", Account.CASH, 10_000L))

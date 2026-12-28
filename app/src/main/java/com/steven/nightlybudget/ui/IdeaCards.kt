@@ -490,7 +490,7 @@ private fun CarCostDialog(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PayoutCard(state: AppState, today: LocalDate, actions: AppActions) {
-    val reading = remember(state.shifts, state.payouts, state.settings.payoutDay, today) {
+    val reading = remember(state.shifts, state.payouts, state.backupRepayments, state.settings.payoutDay, today) {
         PayoutCheck.read(state, today)
     }
     // A payout row is a reading of an app this driver still works; one switched off keeps its
@@ -501,7 +501,11 @@ fun PayoutCard(state: AppState, today: LocalDate, actions: AppActions) {
         !reading.hasReading -> "No landed payout data · add one when a transfer arrives"
         reading.hasMismatch -> "Difference ${Money.signed(reading.varianceCents)} · " +
             "${reading.weeks} pay weeks · ${reading.rangeLabel}"
-        else -> "Earned and landed totals agree · ${reading.weeks} pay weeks · ${reading.rangeLabel}"
+        else -> if (reading.withheldCents > 0L) {
+            "Earned, landed and withheld agree · ${reading.weeks} pay weeks · ${reading.rangeLabel}"
+        } else {
+            "Earned and landed totals agree · ${reading.weeks} pay weeks · ${reading.rangeLabel}"
+        }
     }
 
     ExpandablePanel(
@@ -520,7 +524,8 @@ fun PayoutCard(state: AppState, today: LocalDate, actions: AppActions) {
             }
             Text(
                 "One row per transfer that actually reached an account. Read against the nights, it " +
-                    "shows a payout that came in light.",
+                    "shows a payout that came in light. A backup repayment withheld from a payout counts " +
+                    "beside the transfer.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -549,7 +554,8 @@ fun PayoutCard(state: AppState, today: LocalDate, actions: AppActions) {
                             "${Money.format(row.earnedCents)} from ${row.nights} night" +
                                 "${if (row.nights == 1) "" else "s"} · " +
                                 "${Money.format(row.paidCents)} landed" +
-                                (if (row.payouts > 0) " (${row.payouts} transfer${if (row.payouts == 1) "" else "s"})" else ""),
+                                (if (row.payouts > 0) " (${row.payouts} transfer${if (row.payouts == 1) "" else "s"})" else "") +
+                                (if (row.withheldCents > 0L) " · ${Money.format(row.withheldCents)} withheld for backup" else ""),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -568,9 +574,14 @@ fun PayoutCard(state: AppState, today: LocalDate, actions: AppActions) {
                 }
                 Spacer(Modifier.height(4.dp))
             }
-            if (reading.payouts.isNotEmpty()) {
+            if (reading.payouts.isNotEmpty() || reading.withheldCents > 0L) {
                 Spacer(Modifier.height(6.dp))
-                KeyValueRow("Landed in all", Money.format(reading.paidCents))
+                if (reading.payouts.isNotEmpty()) {
+                    KeyValueRow("Landed in all", Money.format(reading.paidCents))
+                }
+                if (reading.withheldCents > 0L) {
+                    KeyValueRow("Backup repaid from payouts", Money.format(reading.withheldCents))
+                }
                 reading.payouts.filter { it.platform in platforms }.take(6).forEach { payout ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(

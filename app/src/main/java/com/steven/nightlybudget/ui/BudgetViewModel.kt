@@ -83,6 +83,9 @@ class BudgetViewModel(private val repository: BudgetRepository) : ViewModel(), A
     override fun recordBackupRepayment(platform: Account, paidFrom: Account?, cents: Long): Boolean =
         repository.recordBackupRepayment(platform, paidFrom, cents)
 
+    override fun recordBackupRepaymentFromPayout(platform: Account, cents: Long): Boolean =
+        repository.recordBackupRepaymentFromPayout(platform, cents)
+
     override fun setRemindersEnabled(enabled: Boolean) = repository.setRemindersEnabled(enabled)
 
     override fun markOnboarded() = repository.markOnboarded()

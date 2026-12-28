@@ -622,6 +622,20 @@ data class Payout(
 }
 
 /**
+ * A backup-fund repayment kept by the provider out of a platform payout. It clears debt and
+ * pending earnings instead of arriving as cash, so Payout history counts it beside the transfer.
+ */
+data class BackupRepayment(
+    val id: String,
+    val date: String,
+    val platform: Account = Account.UBER,
+    val cents: Long = 0L,
+) {
+    val day: LocalDate? get() = Dates.parse(date)
+    val valid: Boolean get() = cents > 0L && platform.gig
+}
+
+/**
  * One offer as it appeared on the phone: money, distance, the time it eats and the pickup leg.
  * Whether it was taken or declined is the training data behind the offer floor.
  */
@@ -1027,6 +1041,8 @@ data class AppState(
     val carCosts: List<CarCost> = emptyList(),
     /** Platform payouts as they landed, so the nights can be checked against what was sent. */
     val payouts: List<Payout> = emptyList(),
+    /** Backup-fund repayments withheld from a platform payout; counted by the payout check. */
+    val backupRepayments: List<BackupRepayment> = emptyList(),
     /**
      * Platform money earned but not paid out yet, per account. Only counted when pending money is
      * switched on, and only ever cleared by marking a payout as landed.

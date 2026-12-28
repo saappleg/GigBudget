@@ -2,6 +2,7 @@ package com.steven.nightlybudget.ui
 
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -115,14 +116,19 @@ fun BackupBalanceCard(
             state = state,
             platform = platform,
             onDismiss = { repaymentPlatform = null },
-            onSubmit = { paidFrom, cents ->
-                val recorded = actions.recordBackupRepayment(platform, paidFrom, cents)
+            onSubmit = { paidFrom, cents, withheld ->
+                val recorded = if (withheld) {
+                    actions.recordBackupRepaymentFromPayout(platform, cents)
+                } else {
+                    actions.recordBackupRepayment(platform, paidFrom, cents)
+                }
                 if (recorded) {
                     onMessage(
-                        if (paidFrom == null) {
-                            "${platform.label} repayment recorded; Money balances were unchanged."
-                        } else {
-                            "${platform.label} repayment recorded."
+                        when {
+                            withheld -> "${platform.label} repayment withheld from the payout."
+                            paidFrom == null ->
+                                "${platform.label} repayment recorded; Money balances were unchanged."
+                            else -> "${platform.label} repayment recorded."
                         },
                     )
                     repaymentPlatform = null
@@ -234,17 +240,19 @@ private fun BackupLimitSelector(
 }
 
 @Composable
-private fun BackupAdvanceDialog(
+fun BackupAdvanceDialog(
     state: AppState,
     platform: Account,
     onDismiss: () -> Unit,
     onSubmit: (Account?, Long) -> Unit,
 ) {
     var amountText by rememberSaveable(platform) { mutableStateOf("") }
-    var depositedTo by rememberSaveable(platform) { mutableStateOf(platform) }
+    // Saved as an id: an Account holds fields Android's saved state cannot store.
+    var depositedToId by rememberSaveable(platform) { mutableStateOf(platform.id) }
     var alreadyReflected by rememberSaveable(platform) { mutableStateOf<Boolean?>(null) }
     val amount = Money.parseToCents(amountText)
     val choices = (state.visibleAccounts() + platform).distinct()
+    val depositedTo = choices.firstOrNull { it.id == depositedToId } ?: platform
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Record ${platform.label} advance") },
@@ -273,7 +281,7 @@ private fun BackupAdvanceDialog(
                     }
                 }
                 if (alreadyReflected == false) {
-                    AccountChoice("Deposit to", depositedTo, choices) { depositedTo = it }
+                    AccountChoice("Deposit to", depositedTo, choices) { depositedToId = it.id }
                 } else if (alreadyReflected == true) {
                     Text(stringResource(R.string.ui_backupbalancecard_choose_this_if_plaid_or))
                 }
@@ -301,21 +309,28 @@ private fun BackupAdvanceDialog(
 }
 
 @Composable
-private fun BackupRepaymentDialog(
+fun BackupRepaymentDialog(
     state: AppState,
     platform: Account,
     onDismiss: () -> Unit,
-    onSubmit: (Account?, Long) -> Unit,
+    onSubmit: (Account?, Long, Boolean) -> Unit,
 ) {
+    val owed = state.backupBalanceOwed(platform)
+    val pending = state.pendingBalance(platform)
     var amountText by rememberSaveable(platform) { mutableStateOf("") }
-    var paidFrom by rememberSaveable(platform) { mutableStateOf(platform) }
+    // Saved as an id: an Account holds fields Android's saved state cannot store.
+    var paidFromId by rememberSaveable(platform) { mutableStateOf(platform.id) }
     var alreadyReflected by rememberSaveable(platform) { mutableStateOf(false) }
+    // The provider normally keeps a repayment from the weekly payout. When one is waiting, that is
+    // the default: it clears the pending amount and lets Payout history count the shortfall.
+    var withheld by rememberSaveable(platform) { mutableStateOf(pending > 0L) }
     val amount = Money.parseToCents(amountText)
     val choices = (state.visibleAccounts() + platform).distinct()
-    val maximum = if (alreadyReflected) {
-        state.backupBalanceOwed(platform)
-    } else {
-        minOf(state.backupBalanceOwed(platform), state.balance(paidFrom).coerceAtLeast(0L))
+    val paidFrom = choices.firstOrNull { it.id == paidFromId } ?: platform
+    val maximum = when {
+        withheld -> minOf(owed, pending)
+        alreadyReflected -> owed
+        else -> minOf(owed, state.balance(paidFrom).coerceAtLeast(0L))
     }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -326,17 +341,48 @@ private fun BackupRepaymentDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(stringResource(R.string.ui_backupbalancecard_record_the_amount_the_provider))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(
-                        checked = alreadyReflected,
-                        onCheckedChange = { alreadyReflected = it },
-                    )
-                    Text(stringResource(R.string.ui_backupbalancecard_already_reflected_in_money))
+                if (pending > 0L) {
+                    Row(
+                        Modifier.toggleable(
+                            value = withheld,
+                            role = Role.Checkbox,
+                            onValueChange = { withheld = it },
+                        ),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(checked = withheld, onCheckedChange = null)
+                        Text(
+                            stringResource(R.string.ui_backupbalancecard_withheld_from_payout, platform.label),
+                            Modifier.padding(start = 4.dp),
+                        )
+                    }
                 }
-                if (alreadyReflected) {
-                    Text(stringResource(R.string.ui_backupbalancecard_only_the_debt_will_decrease))
+                if (withheld) {
+                    Text(
+                        stringResource(R.string.ui_backupbalancecard_uses_the_pending_payout, platform.label),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 } else {
-                    AccountChoice("Paid from", paidFrom, choices) { paidFrom = it }
+                    Row(
+                        Modifier.toggleable(
+                            value = alreadyReflected,
+                            role = Role.Checkbox,
+                            onValueChange = { alreadyReflected = it },
+                        ),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(checked = alreadyReflected, onCheckedChange = null)
+                        Text(
+                            stringResource(R.string.ui_backupbalancecard_already_reflected_in_money),
+                            Modifier.padding(start = 4.dp),
+                        )
+                    }
+                    if (alreadyReflected) {
+                        Text(stringResource(R.string.ui_backupbalancecard_only_the_debt_will_decrease))
+                    } else {
+                        AccountChoice("Paid from", paidFrom, choices) { paidFromId = it.id }
+                    }
                 }
                 DraftMoneyField(
                     "Repayment · up to ${Money.format(maximum)}",
@@ -348,7 +394,14 @@ private fun BackupRepaymentDialog(
         confirmButton = {
             TextButton(
                 enabled = amount != null && amount > 0L && amount <= maximum,
-                onClick = { amount?.let { onSubmit(if (alreadyReflected) null else paidFrom, it) } },
+                onClick = {
+                    val cents = amount ?: return@TextButton
+                    onSubmit(
+                        if (withheld || alreadyReflected) null else paidFrom,
+                        cents,
+                        withheld,
+                    )
+                },
             ) { Text(stringResource(R.string.ui_backupbalancecard_record_repayment)) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) } },

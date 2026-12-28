@@ -117,11 +117,28 @@ interface AppActions {
     /** Show or hide one gig app in every picker; logged nights and balances are kept. */
     fun setPlatformEnabled(platform: Account, enabled: Boolean)
 
-    /** Adds a bank, cash or gig account of the driver's own. False when the name is blank or taken. */
-    fun addAccount(label: String, kind: AccountKind): Boolean
+    /**
+     * Adds a bank, cash or gig account of the driver's own. False when the name is blank or taken.
+     * [institution] and [mask] are the optional bank name and last digits a Plaid link knows.
+     */
+    fun addAccount(
+        label: String,
+        kind: AccountKind,
+        institution: String? = null,
+        mask: String? = null,
+    ): Boolean
 
-    /** Removes an added account once it is empty and pays no open bill. */
-    fun removeAccount(account: Account): Boolean
+    /** Renames an added account. False when the name is blank, taken, or unchanged. */
+    fun renameAccount(account: Account, label: String): Boolean
+
+    /**
+     * Removes an added account once it pays no open bill and has no pending payout or advance.
+     * When it still holds money, [moveTo] receives the whole balance in the same step.
+     */
+    fun removeAccount(account: Account, moveTo: Account? = null): Boolean
+
+    /** Sets or clears the standing payout rule. A null [from] turns the rule off. */
+    fun setAutoTransfer(from: Account?, to: Account?, percent: Int): Boolean
 
     /** The payout arrived: pending platform money becomes spendable. */
     fun markPayoutLanded()
@@ -345,8 +362,10 @@ object NoopActions : AppActions {
     override fun setPayoutTiming(platform: Account, timing: PayoutTiming) = Unit
     override fun setInstantPayoutFee(platform: Account, cents: Long) = Unit
     override fun setPlatformEnabled(platform: Account, enabled: Boolean) = Unit
-    override fun addAccount(label: String, kind: AccountKind): Boolean = false
-    override fun removeAccount(account: Account): Boolean = false
+    override fun addAccount(label: String, kind: AccountKind, institution: String?, mask: String?): Boolean = false
+    override fun renameAccount(account: Account, label: String): Boolean = false
+    override fun removeAccount(account: Account, moveTo: Account?): Boolean = false
+    override fun setAutoTransfer(from: Account?, to: Account?, percent: Int): Boolean = false
     override fun markPayoutLanded() = Unit
     override fun markPayoutLanded(platform: Account, cents: Long) = Unit
     override fun setPaused(itemId: String, paused: Boolean) = Unit

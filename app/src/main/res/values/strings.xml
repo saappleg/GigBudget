@@ -151,7 +151,7 @@
     <string name="ui_mountedscreen_5">5</string>
     <string name="ui_mountedscreen_fill_up">Fill-up</string>
     <string name="ui_mountedscreen_log_a_cost">Log a cost</string>
-    <string name="ui_mountedscreen_log_a_spark_or_flex">Log a Spark or Flex block</string>
+    <string name="ui_mountedscreen_log_a_spark_or_flex">Log a delivery block</string>
     <string name="ui_mountedscreen_fare_or_fare_tip">Fare, or fare + tip</string>
     <string name="ui_mountedscreen_6_50_or_6_50">6.50 or 6.50+2</string>
     <string name="ui_mountedscreen_6_50_adds_a_fare">6.50 adds a fare · 6.50+2 adds a fare and its tip · +2 adds a tip only</string>

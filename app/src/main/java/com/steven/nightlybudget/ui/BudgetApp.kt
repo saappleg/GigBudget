@@ -588,6 +588,7 @@ fun BudgetApp(
                             chromePadding = chromePadding,
                             actions = actions,
                             onMessage = message,
+                            onUndo = undo,
                         )
 
                         Tab.COACH -> CoachScreen(

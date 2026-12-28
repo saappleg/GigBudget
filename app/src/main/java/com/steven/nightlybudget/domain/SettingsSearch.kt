@@ -83,8 +83,16 @@ object SettingsSearch {
             "Add or remove accounts",
             "gigs",
             listOf(
-                "account", "accounts", "add account", "remove account", "bank", "second bank",
-                "savings", "checking", "cash", "custom", "delete",
+                "account", "accounts", "add account", "remove account", "rename", "move balance",
+                "bank", "second bank", "savings", "checking", "cash", "custom", "delete",
+            ),
+        ),
+        Entry(
+            "Auto-transfer payouts",
+            "gigs",
+            listOf(
+                "auto-transfer", "auto transfer", "payout", "payouts", "percent", "share",
+                "sweep", "savings", "bills account",
             ),
         ),
         Entry(

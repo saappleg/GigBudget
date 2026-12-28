@@ -5,7 +5,9 @@ import com.steven.nightlybudget.reminders.Reminders
 import com.steven.nightlybudget.reminders.ShiftEndAlarm
 import com.steven.nightlybudget.reminders.TargetBoundaryAlarm
 import com.steven.nightlybudget.reminders.TonightTileService
+import com.steven.nightlybudget.widget.QuickShortcuts
 import com.steven.nightlybudget.widget.WidgetUpdater
+import com.steven.nightlybudget.domain.AutoTransfer
 import com.steven.nightlybudget.domain.MoneyActivity
 import com.steven.nightlybudget.domain.Quest
 import com.steven.nightlybudget.reminders.LiveTonight
@@ -65,6 +67,8 @@ class BudgetRepository internal constructor(private val context: Context) {
         reconcileExpiredShift()
         com.steven.nightlybudget.reminders.ShiftEndAlarm.sync(context, _state.value)
         TargetBoundaryAlarm.sync(context, _state.value)
+        // Added gig apps get launcher long-press shortcuts even on the first open after upgrade.
+        runCatching { QuickShortcuts.sync(context, _state.value) }
     }
 
     /** An alarm can be delayed by Android or lost during a force-stop; reconcile from disk on open. */
@@ -156,7 +160,11 @@ class BudgetRepository internal constructor(private val context: Context) {
             .atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
         val transformed = NightRollover.record(previous, transform(previous), at, nowMillis)
         var next = SetAside.fit(transformed)
-        if (next == previous) return
+        // Account equality is id-only, so a rename leaves the two states equal by data class;
+        // compare the saved labels too, or the new name would never be written.
+        val renamed = next.settings.customAccounts.map { it.id to it.label } !=
+            previous.settings.customAccounts.map { it.id to it.label }
+        if (next == previous && !renamed) return
         val changes = (previous.allAccounts() + next.allAccounts()).distinct()
             .associateWith { next.balance(it) - previous.balance(it) }
             .filterValues { it != 0L }
@@ -206,6 +214,10 @@ class BudgetRepository internal constructor(private val context: Context) {
         WidgetUpdater.request(context)
         TonightTileService.refresh(context)
         LiveTonight.sync(context, next)
+        val gigShortcutKey = { s: AppState -> s.settings.customAccounts.filter { it.gig }.map { it.id to it.label } }
+        if (gigShortcutKey(next) != gigShortcutKey(previous)) {
+            runCatching { QuickShortcuts.sync(context, next) }
+        }
         if (next.settings.remindersEnabled != previous.settings.remindersEnabled ||
             next.settings.startMinuteOfDay != previous.settings.startMinuteOfDay ||
             next.settings.nightShiftWindows != previous.settings.nightShiftWindows ||
@@ -1072,8 +1084,17 @@ class BudgetRepository internal constructor(private val context: Context) {
      * Adds a bank, cash or gig account of the driver's own. Returns false when the name is blank,
      * already taken or the limit of added accounts is reached; nothing changes in that case.
      */
-    fun addAccount(label: String, kind: AccountKind): Boolean {
+    fun addAccount(
+        label: String,
+        kind: AccountKind,
+        /** Bank name from Plaid when the account is created from a bank connection; otherwise null. */
+        institution: String? = null,
+        /** Last digits from Plaid, shown as a hint beside the name. */
+        mask: String? = null,
+    ): Boolean {
         val clean = Account.cleanLabel(label) ?: return false
+        val bankName = Account.cleanInstitution(institution)
+        val last4 = Account.cleanMask(mask)
         var added = false
         update(recordActivity = false) { state ->
             added = false
@@ -1086,6 +1107,8 @@ class BudgetRepository internal constructor(private val context: Context) {
                 id = Account.nextCustomId(active + state.settings.retiredAccounts),
                 label = clean,
                 kind = kind,
+                institution = bankName,
+                mask = last4,
             )
             added = true
             state.copy(
@@ -1097,19 +1120,127 @@ class BudgetRepository internal constructor(private val context: Context) {
     }
 
     /**
-     * Removes an added account once it holds nothing and pays no open bill. Its rows in saved nights,
-     * payouts and history stay readable under the same label through the retired list; built-in
-     * accounts are switched off instead of removed.
+     * Renames an added account. Balances, nights, history and Plaid assignments point at the
+     * account's id, so only the name changes. A blank name, or one another account already uses,
+     * is refused; changing only the letter case of its own name is allowed.
      */
-    fun removeAccount(account: Account): Boolean {
-        if (_state.value.accountRemovalBlocker(account) != null) return false
-        var removed = false
+    fun renameAccount(account: Account, label: String): Boolean {
+        val clean = Account.cleanLabel(label) ?: return false
+        var renamed = false
         update(recordActivity = false) { state ->
-            removed = false
-            if (state.accountRemovalBlocker(account) != null) return@update state
-            removed = true
+            renamed = false
+            val existing = state.settings.customAccounts.firstOrNull { it.id == account.id }
+                ?: return@update state
+            if (existing.label == clean) return@update state
+            val taken = (state.settings.customAccounts + state.settings.retiredAccounts + Account.BUILT_INS)
+                .any { it.id != existing.id && it.label.equals(clean, ignoreCase = true) }
+            if (taken) return@update state
+            renamed = true
+            val target = existing.copy(label = clean)
+            // Account equality is id-only, so the maps and rows below keep matching without help;
+            // this swaps the stored copies too, so every screen reads the new name straight away
+            // instead of showing the old one until the next load.
+            fun fix(account: Account): Account = if (account.id == existing.id) target else account
+            fun fixMap(map: Map<Account, Long>): Map<Account, Long> =
+                map.entries.associate { (key, value) -> fix(key) to value }
+            fun fixShift(shift: Shift): Shift = shift.copy(
+                gigCents = fixMap(shift.gigCents),
+                gigTipsCents = fixMap(shift.gigTipsCents),
+                pendingEarnings = shift.pendingEarnings?.let(::fixMap),
+                gasAccount = fix(shift.gasAccount),
+                foodAccount = fix(shift.foodAccount),
+                otherAccount = fix(shift.otherAccount),
+                fares = shift.fares.map { if (it.platform.id == existing.id) it.copy(platform = target) else it },
+                otherItems = shift.otherItems.map {
+                    if (it.account?.id == existing.id) it.copy(account = target) else it
+                },
+                foodItems = shift.foodItems.map {
+                    if (it.account?.id == existing.id) it.copy(account = target) else it
+                },
+            )
             state.copy(
-                balances = state.balances - account,
+                balances = fixMap(state.balances),
+                pending = fixMap(state.pending),
+                backupBalanceOwed = fixMap(state.backupBalanceOwed),
+                activity = state.activity.map { entry ->
+                    if (entry.changes.keys.any { it.id == existing.id }) {
+                        entry.copy(changes = fixMap(entry.changes))
+                    } else {
+                        entry
+                    }
+                },
+                shifts = state.shifts.map(::fixShift),
+                offers = state.offers.map { if (it.platform.id == existing.id) it.copy(platform = target) else it },
+                blocks = state.blocks.map { if (it.platform.id == existing.id) it.copy(platform = target) else it },
+                fillUps = state.fillUps.map { if (it.account.id == existing.id) it.copy(account = target) else it },
+                payouts = state.payouts.map { if (it.platform.id == existing.id) it.copy(platform = target) else it },
+                accountNamesRevision = state.accountNamesRevision + 1L,
+                settings = state.settings.copy(
+                    customAccounts = state.settings.customAccounts.map {
+                        if (it.id == existing.id) target else it
+                    },
+                    payoutTimings = state.settings.payoutTimings.mapKeys { (key, _) -> fix(key) },
+                    instantPayoutFeeCents = fixMap(state.settings.instantPayoutFeeCents),
+                    backupBalanceLimits = fixMap(state.settings.backupBalanceLimits),
+                    enabledPlatforms = state.settings.enabledPlatforms.map(::fix).toSet(),
+                    autoTransfer = state.settings.autoTransfer?.let { rule ->
+                        rule.copy(from = fix(rule.from), to = fix(rule.to))
+                    },
+                ),
+            )
+        }
+        return renamed
+    }
+
+    /**
+     * Removes an added account once it pays no open bill and has no pending payout or advance.
+     * When it still holds money, [moveTo] receives the whole balance in the same step; without a
+     * destination a non-zero balance refuses the removal. Its rows in saved nights, payouts and
+     * history stay readable under the same label through the retired list. Built-in accounts are
+     * switched off instead of removed. The move is saved as the last money move, so Undo puts the
+     * account and its balance back.
+     */
+    fun removeAccount(account: Account, moveTo: Account? = null): Boolean {
+        val before = _state.value
+        if (account.builtIn) return false
+        if (before.balance(account) == 0L) {
+            if (before.accountRemovalBlocker(account) != null) return false
+        } else {
+            if (moveTo == null || moveTo == account) return false
+            if (moveTo !in before.allAccounts()) return false
+            if (before.accountRemovalBlocker(account, ignoreBalance = true) != null) return false
+        }
+        val destination = moveTo?.takeIf { before.balance(account) != 0L }
+        val label = if (destination != null) {
+            "Removed ${account.label} · ${Money.format(before.balance(account))} → ${destination.label}"
+        } else {
+            "Removed ${account.label}"
+        }
+        var removed = false
+        update(
+            description = label,
+            recordActivity = destination != null,
+            recordActivityWithoutBalanceChanges = false,
+        ) { state ->
+            removed = false
+            val held = state.balance(account)
+            if (held == 0L) {
+                if (state.accountRemovalBlocker(account) != null) return@update state
+            } else {
+                if (destination == null || destination !in state.allAccounts()) return@update state
+                if (state.accountRemovalBlocker(account, ignoreBalance = true) != null) return@update state
+            }
+            var movedBalances = state.balances - account
+            if (destination != null && held != 0L) {
+                val credited = runCatching { Math.addExact(state.balance(destination), held) }.getOrNull()
+                    ?: return@update state
+                movedBalances = movedBalances + (destination to credited)
+            }
+            removed = true
+            val rule = state.settings.autoTransfer
+            state.copy(
+                balances = movedBalances,
+                backupBalanceOwed = state.backupBalanceOwed - account,
                 settings = state.settings.copy(
                     customAccounts = state.settings.customAccounts.filterNot { it.id == account.id },
                     retiredAccounts = (state.settings.retiredAccounts.filterNot { it.id == account.id } + account)
@@ -1118,10 +1249,54 @@ class BudgetRepository internal constructor(private val context: Context) {
                     instantPayoutFeeCents = state.settings.instantPayoutFeeCents - account,
                     backupBalanceLimits = state.settings.backupBalanceLimits - account,
                     enabledPlatforms = state.settings.enabledPlatforms - account,
+                    autoTransfer = rule?.takeIf { it.from.id != account.id && it.to.id != account.id },
                 ),
             )
         }
+        if (removed && _state.value !== before) rememberMoneyMove(label, before)
         return removed
+    }
+
+    /**
+     * Sets or clears the one standing payout rule: after [from] pays out, [percent] of that payout
+     * moves to [to]. Pass a null [from] to turn the rule off.
+     */
+    fun setAutoTransfer(from: Account?, to: Account?, percent: Int): Boolean {
+        var saved = false
+        update(recordActivity = false) { state ->
+            saved = false
+            if (from == null) {
+                if (state.settings.autoTransfer == null) return@update state
+                saved = true
+                return@update state.copy(settings = state.settings.copy(autoTransfer = null))
+            }
+            if (to == null || from !in state.gigAccounts() || to !in state.allAccounts()) return@update state
+            val rule = AutoTransfer(from, to, percent).takeIf { it.valid } ?: return@update state
+            if (rule == state.settings.autoTransfer) return@update state
+            saved = true
+            state.copy(settings = state.settings.copy(autoTransfer = rule))
+        }
+        return saved
+    }
+
+    /**
+     * Moves the auto-transfer share of a settled payout out of [platform]. The share never goes
+     * below zero: it moves only what the app balance actually holds.
+     */
+    private fun applyAutoTransfer(state: AppState, platform: Account, landedCents: Long): Pair<AppState, Long> {
+        val rule = state.settings.autoTransfer?.takeIf { it.valid && it.from.id == platform.id }
+            ?: return state to 0L
+        if (rule.to !in state.allAccounts() || rule.to.id == platform.id) return state to 0L
+        val movable = minOf(rule.shareCents(landedCents), state.balance(platform).coerceAtLeast(0L))
+        if (movable <= 0L) return state to 0L
+        val credited = runCatching { Math.addExact(state.balance(rule.to), movable) }.getOrNull()
+            ?: return state to 0L
+        return state.copy(
+            balances = state.balances + mapOf(
+                platform to state.balance(platform) - movable,
+                rule.to to credited,
+            ),
+        ) to movable
     }
 
     /**
@@ -1130,7 +1305,11 @@ class BudgetRepository internal constructor(private val context: Context) {
      */
     fun markPayoutLanded() {
         val before = _state.value
-        update("Payout landed") { state ->
+        val rule = before.settings.autoTransfer?.takeIf {
+            it.valid && before.payoutTiming(it.from) == PayoutTiming.WEEKLY && before.pendingBalance(it.from) > 0L
+        }
+        val label = if (rule != null) "Payout landed · ${rule.percent}% → ${rule.to.label}" else "Payout landed"
+        update(label) { state ->
             val landed = state.gigAccounts().mapNotNull { platform ->
                 state.pendingBalance(platform).takeIf {
                     it > 0L && state.payoutTiming(platform) == PayoutTiming.WEEKLY
@@ -1141,25 +1320,36 @@ class BudgetRepository internal constructor(private val context: Context) {
             val settled = landed.fold(state) { current, (platform, cents) ->
                 consumePending(current, platform, cents)
             }
-            settled.copy(
+            val withPayouts = settled.copy(
                 payouts = (settled.payouts + landed.map { (platform, cents) ->
                     Payout(UUID.randomUUID().toString(), date, platform, cents)
                 }).sortedByDescending { it.date },
             )
+            landed.fold(withPayouts to 0L) { (current, moved), (platform, cents) ->
+                val (next, share) = applyAutoTransfer(current, platform, cents)
+                next to moved + share
+            }.first
         }
-        if (_state.value !== before) rememberMoneyMove("Payout landed", before)
+        if (_state.value !== before) rememberMoneyMove(label, before)
     }
 
     /** Records all or part of one weekly platform payout as it actually arrived. */
     fun markPayoutLanded(platform: Account, cents: Long) {
         if (!platform.gig || cents <= 0L) return
         val before = _state.value
-        update("${platform.label} payout landed") { state ->
+        val rule = before.settings.autoTransfer?.takeIf { it.valid && it.from.id == platform.id }
+        val label = if (rule != null) {
+            "${platform.label} payout landed · ${rule.percent}% → ${rule.to.label}"
+        } else {
+            "${platform.label} payout landed"
+        }
+        update(label) { state ->
             if (state.payoutTiming(platform) != PayoutTiming.WEEKLY) return@update state
             val pending = state.pendingBalance(platform)
             if (pending <= 0L) return@update state
+            val settledAmount = minOf(cents, pending)
             val settled = consumePending(state, platform, cents)
-            settled.copy(
+            val withPayout = settled.copy(
                 payouts = (settled.payouts + Payout(
                     id = UUID.randomUUID().toString(),
                     date = Dates.key(LocalDate.now()),
@@ -1167,8 +1357,9 @@ class BudgetRepository internal constructor(private val context: Context) {
                     cents = cents,
                 )).sortedByDescending { it.date },
             )
+            applyAutoTransfer(withPayout, platform, settledAmount).first
         }
-        if (_state.value !== before) rememberMoneyMove("${platform.label} payout landed", before)
+        if (_state.value !== before) rememberMoneyMove(label, before)
     }
 
     /**

@@ -51,7 +51,10 @@ import com.steven.nightlybudget.data.PlaidBankSync
 import com.steven.nightlybudget.data.PlaidMoneySyncReview
 import com.steven.nightlybudget.data.moneySyncPreview
 import com.steven.nightlybudget.data.moneySyncReview
+import com.steven.nightlybudget.data.suggestedAccountLabel
+import com.steven.nightlybudget.data.suggestedPlaidTarget
 import com.steven.nightlybudget.domain.Account
+import com.steven.nightlybudget.domain.AccountKind
 import com.steven.nightlybudget.domain.AppState
 import com.steven.nightlybudget.domain.Money
 import kotlinx.coroutines.launch
@@ -77,7 +80,7 @@ fun PlaidBankBalancesCard(
     var editingConnection by remember { mutableStateOf(false) }
     var disconnecting by remember { mutableStateOf<String?>(null) }
     var reviewedBalances by remember { mutableStateOf<PlaidMoneySyncReview?>(null) }
-    var addingAccount by remember { mutableStateOf(false) }
+    var addingFor by remember { mutableStateOf<PlaidAddRequest?>(null) }
 
     val linkLauncher = rememberLauncherForActivityResult(OpenPlaidLink()) { result ->
         when (result) {
@@ -185,14 +188,16 @@ fun PlaidBankBalancesCard(
                         item.accounts.forEach { account ->
                             PlaidAccountRow(
                                 itemId = item.itemId,
+                                institutionName = item.institutionName,
                                 account = account,
                                 budgetAccounts = activeAccounts,
+                                existingLabels = (state.allAccounts() + state.settings.retiredAccounts).map { it.label },
                                 assignmentsEnabled = !linked.isLoading && !linked.isLocked,
                                 onAssignmentChange = { accountId, target ->
                                     controller.setAccountAssignment(item.itemId, accountId, target)
                                         ?.let(onMessage)
                                 },
-                                onAddAccount = { addingAccount = true },
+                                onAddAccount = { request -> addingFor = request },
                             )
                         }
                         Text(
@@ -314,14 +319,38 @@ fun PlaidBankBalancesCard(
         }
     }
 
-    if (addingAccount) {
+    addingFor?.let { target ->
         AddAccountDialog(
             existingLabels = (state.allAccounts() + state.settings.retiredAccounts).map { it.label },
-            onDismiss = { addingAccount = false },
+            initialName = target.suggestedName,
+            onDismiss = { addingFor = null },
             onAdd = { label, kind ->
-                actions.addAccount(label, kind).also { added ->
-                    if (added) onMessage("$label added. Pick it as the Money balance for the Plaid account.")
+                // The repository numbers added accounts in order, so the new account is known
+                // before the state snapshot settles; it is linked to this Plaid row right away.
+                val predictedId = Account.nextCustomId(state.settings.customAccounts + state.settings.retiredAccounts)
+                val added = actions.addAccount(
+                    label,
+                    kind,
+                    institution = target.institution,
+                    mask = target.mask,
+                )
+                if (added) {
+                    val clean = Account.cleanLabel(label) ?: label
+                    val created = Account(
+                        id = predictedId,
+                        label = clean,
+                        kind = kind,
+                        institution = Account.cleanInstitution(target.institution),
+                        mask = Account.cleanMask(target.mask),
+                    )
+                    val error = controller.setAccountAssignment(target.itemId, target.accountId, created)
+                    onMessage(
+                        if (error == null) "$clean added and linked to ${target.plaidName}."
+                        else "$clean added. $error",
+                    )
+                    addingFor = null
                 }
+                added
             },
         )
     }
@@ -420,18 +449,34 @@ fun PlaidBankBalancesCard(
     }
 }
 
+/** A request to add an account from one Plaid row; the new account is linked to that row. */
+private data class PlaidAddRequest(
+    val itemId: String,
+    val accountId: String,
+    val institution: String,
+    val mask: String?,
+    val plaidName: String,
+    val suggestedName: String,
+)
+
 @Composable
 private fun PlaidAccountRow(
     itemId: String,
+    institutionName: String,
     account: PlaidBankAccountSnapshot,
     budgetAccounts: List<Account>,
+    existingLabels: List<String>,
     assignmentsEnabled: Boolean,
     onAssignmentChange: (String, Account?) -> Unit,
-    onAddAccount: () -> Unit,
+    onAddAccount: (PlaidAddRequest) -> Unit,
 ) {
     var expanded by remember(itemId, account.accountId) { mutableStateOf(false) }
     val eligible = account.type.equals("depository", ignoreCase = true) &&
         account.currencyCode.equals("USD", ignoreCase = true)
+    // The vault keeps its own copy of the linked account; the live account has the current name.
+    val assigned = account.assignedBudgetAccount
+    val assignedLive = assigned?.let { saved -> budgetAccounts.firstOrNull { it.id == saved.id } ?: saved }
+    val suggested = suggestedPlaidTarget(account, institutionName, budgetAccounts)
     Column(
         modifier = Modifier.fillMaxWidth().padding(start = 10.dp, top = 4.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp),
@@ -451,7 +496,7 @@ private fun PlaidAccountRow(
                 Spacer(Modifier.weight(1f))
                 Box {
                     OutlinedButton(enabled = assignmentsEnabled, onClick = { expanded = true }) {
-                        Text(account.assignedBudgetAccount?.label ?: "Plaid only")
+                        Text(assignedLive?.displayLabel ?: "Plaid only")
                     }
                     DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                         DropdownMenuItem(
@@ -463,7 +508,7 @@ private fun PlaidAccountRow(
                         )
                         budgetAccounts.forEach { budgetAccount ->
                             DropdownMenuItem(
-                                text = { Text(budgetAccount.label) },
+                                text = { Text(budgetAccount.displayLabel) },
                                 onClick = {
                                     expanded = false
                                     onAssignmentChange(account.accountId, budgetAccount)
@@ -475,11 +520,31 @@ private fun PlaidAccountRow(
                             text = { Text(stringResource(R.string.ui_accountmanager_add_money_account)) },
                             onClick = {
                                 expanded = false
-                                onAddAccount()
+                                onAddAccount(
+                                    PlaidAddRequest(
+                                        itemId = itemId,
+                                        accountId = account.accountId,
+                                        institution = institutionName,
+                                        mask = account.mask,
+                                        plaidName = account.name,
+                                        suggestedName = suggestedAccountLabel(
+                                            institutionName,
+                                            account.name,
+                                            account.mask,
+                                            existingLabels,
+                                        ),
+                                    ),
+                                )
                             },
                         )
                     }
                 }
+            }
+            if (suggested != null) {
+                TextButton(
+                    enabled = assignmentsEnabled,
+                    onClick = { onAssignmentChange(account.accountId, suggested) },
+                ) { Text("Link to ${suggested.displayLabel}") }
             }
         }
     }

@@ -24,6 +24,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -43,10 +44,13 @@ fun BackupBalanceCard(
     actions: AppActions,
     onMessage: (String) -> Unit,
 ) {
-    var advancePlatform by rememberSaveable { mutableStateOf<Account?>(null) }
-    var repaymentPlatform by rememberSaveable { mutableStateOf<Account?>(null) }
-    val owed = listOf(Account.UBER, Account.LYFT).sumOf { state.backupBalanceOwed(it) }
-    val available = listOf(Account.UBER, Account.LYFT).sumOf { state.backupBalanceAvailable(it) }
+    var advancePlatform by remember { mutableStateOf<Account?>(null) }
+    var repaymentPlatform by remember { mutableStateOf<Account?>(null) }
+    val programs = remember(state.settings.customAccounts) {
+        state.gigAccounts().filter { BackupBalancePrograms.supports(it) }
+    }
+    val owed = programs.sumOf { state.backupBalanceOwed(it) }
+    val available = programs.sumOf { state.backupBalanceAvailable(it) }
 
     ExpandablePanel(
         title = "Backup funds",
@@ -61,13 +65,13 @@ fun BackupBalanceCard(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
-                "Set the limit currently shown in Uber or Lyft; availability can change. Record a " +
+                "Set the limit currently shown in each app; availability can change. Record a " +
                     "draw and its repayment here. Borrowed money is tracked as debt, not earnings " +
                     "or bill set-aside.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            listOf(Account.UBER, Account.LYFT).forEachIndexed { index, platform ->
+            programs.forEachIndexed { index, platform ->
                 if (index > 0) androidx.compose.material3.HorizontalDivider()
                 BackupProgramRow(
                     state = state,
@@ -79,7 +83,7 @@ fun BackupBalanceCard(
             }
             Text(
                 "This is a manual tracker. Gig Budget does not request a loan or read repayment " +
-                    "activity from Uber or Lyft.",
+                    "activity from these apps.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

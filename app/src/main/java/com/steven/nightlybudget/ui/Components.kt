@@ -805,7 +805,7 @@ fun AccountChips(
                 FilterChip(
                     selected = account == selected,
                     onClick = { onSelect(account) },
-                    label = { Text(account.label) },
+                    label = { Text(account.displayLabel) },
                 )
             }
         }
@@ -952,7 +952,7 @@ fun PlatformDropdown(
         ) {
             platforms.forEach { account ->
                 DropdownMenuItem(
-                    text = { Text(account.label) },
+                    text = { Text(account.displayLabel) },
                     onClick = {
                         onSelect(account)
                         expanded = false

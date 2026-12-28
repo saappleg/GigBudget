@@ -26,6 +26,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -76,14 +77,22 @@ fun OnboardingScreen(
     var foodText by rememberSaveable { mutableStateOf(Money.plain(state.settings.foodAllowanceCents)) }
     var payoutDayName by rememberSaveable { mutableStateOf(state.settings.payoutDay.name) }
     val payoutDay = Weekday.valueOf(payoutDayName)
+    // Balances typed so far, keyed by account id: accounts added during setup slot straight in.
     var draftValues by rememberSaveable {
-        mutableStateOf(Account.entries.map { Money.plain(state.balance(it)) })
+        mutableStateOf(Account.entries.associate { it.id to Money.plain(state.balance(it)) })
     }
-    val drafts = remember(draftValues) {
-        Account.entries.mapIndexed { index, account ->
-            account to draftValues.getOrElse(index) { "" }
-        }.toMap()
+    val setupAccounts = remember(state.settings.customAccounts) {
+        listOf(Account.CASH, Account.BANK) +
+            state.settings.customAccounts.filter { !it.gig } +
+            listOf(Account.UBER, Account.LYFT) +
+            state.settings.customAccounts.filter { it.gig }
     }
+    val drafts = remember(draftValues, setupAccounts) {
+        setupAccounts.associateWith { account ->
+            draftValues[account.id] ?: Money.plain(state.balance(account))
+        }
+    }
+    var addingAccount by rememberSaveable { mutableStateOf(false) }
     // "Clear all data" returns here, so the restore points kept on this phone must be reachable
     // from the first screen instead of only after setting the app up again.
     val context = LocalContext.current
@@ -95,7 +104,7 @@ fun OnboardingScreen(
 
     val gas = gasText.toCentsOrZero()
     val food = foodText.toCentsOrZero()
-    val parsedBalances = Account.entries.associateWith { drafts[it]?.toCentsOrZero() }
+    val parsedBalances = setupAccounts.associateWith { drafts[it]?.toCentsOrZero() }
     val balancesValid = parsedBalances.values.all { it != null }
 
     BackHandler(enabled = step > 0) { step -= 1 }
@@ -157,13 +166,11 @@ fun OnboardingScreen(
                     onFood = { foodText = it },
                 )
                 else -> BalancesStep(
+                    accounts = setupAccounts,
                     drafts = drafts,
-                    onDraft = { account, value ->
-                        draftValues = Account.entries.mapIndexed { index, candidate ->
-                            if (candidate == account) value else draftValues.getOrElse(index) { "" }
-                        }
-                    },
+                    onDraft = { account, value -> draftValues = draftValues + (account.id to value) },
                     balancesValid = balancesValid,
+                    onAddAccount = { addingAccount = true },
                 )
             }
             Spacer(Modifier.height(24.dp))
@@ -208,6 +215,16 @@ fun OnboardingScreen(
             }
             Spacer(Modifier.height(20.dp))
         }
+    }
+
+    if (addingAccount) {
+        val labels = (state.allAccounts() + state.settings.retiredAccounts).map { it.label }
+        AddAccountDialog(
+            existingLabels = labels,
+            suggestions = gigSuggestions(labels),
+            onDismiss = { addingAccount = false },
+            onAdd = { label, kind -> actions.addAccount(label, kind) },
+        )
     }
 
     if (showingWalkthrough) {
@@ -416,9 +433,11 @@ private fun WeekStep(
 
 @Composable
 private fun BalancesStep(
+    accounts: List<Account>,
     drafts: Map<Account, String>,
     onDraft: (Account, String) -> Unit,
     balancesValid: Boolean,
+    onAddAccount: () -> Unit,
 ) {
     Spacer(Modifier.height(10.dp))
     Text("What you have right now", style = MaterialTheme.typography.headlineSmall)
@@ -429,23 +448,23 @@ private fun BalancesStep(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     Spacer(Modifier.height(14.dp))
-    AdaptiveMoneyFields(
-        first = { fieldModifier ->
-            DraftMoneyField("Cash", drafts[Account.CASH].orEmpty(), { onDraft(Account.CASH, it) }, fieldModifier)
-        },
-        second = { fieldModifier ->
-            DraftMoneyField("Bank", drafts[Account.BANK].orEmpty(), { onDraft(Account.BANK, it) }, fieldModifier)
-        },
-    )
+    AccountFields(listOf(Account.CASH, Account.BANK), drafts, onDraft)
     Spacer(Modifier.height(8.dp))
-    AdaptiveMoneyFields(
-        first = { fieldModifier ->
-            DraftMoneyField("Uber", drafts[Account.UBER].orEmpty(), { onDraft(Account.UBER, it) }, fieldModifier)
-        },
-        second = { fieldModifier ->
-            DraftMoneyField("Lyft", drafts[Account.LYFT].orEmpty(), { onDraft(Account.LYFT, it) }, fieldModifier)
-        },
-    )
+    val addedMoney = accounts.filter { !it.builtIn && !it.gig }
+    if (addedMoney.isNotEmpty()) {
+        AccountFields(addedMoney, drafts, onDraft)
+        Spacer(Modifier.height(8.dp))
+    }
+    AccountFields(listOf(Account.UBER, Account.LYFT), drafts, onDraft)
+    val addedGigs = accounts.filter { !it.builtIn && it.gig }
+    if (addedGigs.isNotEmpty()) {
+        Spacer(Modifier.height(8.dp))
+        AccountFields(addedGigs, drafts, onDraft)
+    }
+    Spacer(Modifier.height(10.dp))
+    OutlinedButton(onClick = onAddAccount, modifier = Modifier.fillMaxWidth()) {
+        Text("Add another bank account or gig app")
+    }
     if (!balancesValid) {
         Spacer(Modifier.height(8.dp))
         Text(
@@ -468,6 +487,30 @@ private fun BalancesStep(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+    }
+}
+
+@Composable
+private fun AccountFields(
+    accounts: List<Account>,
+    drafts: Map<Account, String>,
+    onDraft: (Account, String) -> Unit,
+) {
+    accounts.chunked(2).forEach { pair ->
+        val first = pair[0]
+        val second = pair.getOrNull(1)
+        if (second != null) {
+            AdaptiveMoneyFields(
+                first = { fieldModifier ->
+                    DraftMoneyField(first.label, drafts[first].orEmpty(), { onDraft(first, it) }, fieldModifier)
+                },
+                second = { fieldModifier ->
+                    DraftMoneyField(second.label, drafts[second].orEmpty(), { onDraft(second, it) }, fieldModifier)
+                },
+            )
+        } else {
+            DraftMoneyField(first.label, drafts[first].orEmpty(), { onDraft(first, it) }, Modifier.fillMaxWidth())
         }
     }
 }

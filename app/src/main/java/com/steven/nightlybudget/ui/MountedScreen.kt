@@ -189,7 +189,7 @@ fun MountedScreen(
                         actions = actions,
                         onMessage = onMessage,
                     )
-                    if (state.platforms().any { it == Account.SPARK || it == Account.FLEX }) {
+                    if (state.platforms().any { GigBlock.supports(it) }) {
                         DeliveryBlockCard(
                             state = state,
                             today = target.today,
@@ -713,8 +713,8 @@ private fun DeliveryBlockCard(
     onMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val platforms = remember(state.settings.enabledPlatforms) {
-        state.platforms().filter { it == Account.SPARK || it == Account.FLEX }
+    val platforms = remember(state.settings.enabledPlatforms, state.settings.customAccounts) {
+        state.platforms().filter { GigBlock.supports(it) }
     }
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<GigBlock?>(null) }
@@ -723,7 +723,7 @@ private fun DeliveryBlockCard(
     }
 
     ExpandablePanel(
-        title = "Spark & Flex blocks",
+        title = "Delivery blocks",
         summary = if (blocks.isEmpty()) {
             "None logged · quoted time against the time it actually took"
         } else {

@@ -59,9 +59,10 @@ class QuickEntryActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val tipOnly = intent?.getStringExtra(EXTRA_MODE) == MODE_TIP
         val state = BudgetRepository.get(this).state.value
-        // The apps the driver keeps switched on, not a fixed pair: the card may name Uber while
-        // Settings has it turned off, and the pad has to open on an app that is actually worked.
-        val platforms = state.platforms()
+        // The apps the driver keeps switched on, not a fixed pair, with the one used most recently
+        // first: the card may name Uber while Settings has it turned off, and the pad has to open
+        // on an app that is actually worked.
+        val platforms = state.platformsByRecentUse()
         val tapped = intent?.getStringExtra(EXTRA_PLATFORM)
             ?.let { name -> state.accountById(name) }
             ?.takeIf { it in platforms }
@@ -172,7 +173,7 @@ private fun QuickEntryDialog(
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (platforms.isEmpty()) {
                     Text(
-                        "No gig app is switched on. Turn one on in Settings → Gig apps, then come back.",
+                        "No gig app is switched on. Turn one on in Settings → Accounts & apps, then come back.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )

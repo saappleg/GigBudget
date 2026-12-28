@@ -111,6 +111,8 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.ui.res.stringResource
+import com.steven.nightlybudget.R
 
 private enum class NotificationSetting { REMINDER, PACE, LIVE, NUDGE }
 
@@ -390,8 +392,8 @@ fun SettingsScreen(
                 BudgetField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    label = { Text("Find a setting") },
-                    placeholder = { Text("cutoff, backup, tax, service") },
+                    label = { Text(stringResource(R.string.ui_settingsscreen_find_a_setting)) },
+                    placeholder = { Text(stringResource(R.string.ui_settingsscreen_cutoff_backup_tax_service)) },
                     singleLine = true,
                     modifier = Modifier.weight(1f),
                 )
@@ -399,7 +401,7 @@ fun SettingsScreen(
                     TextButton(
                         onClick = { searchQuery = "" },
                         modifier = Modifier.heightIn(min = 48.dp),
-                    ) { Text("Clear") }
+                    ) { Text(stringResource(R.string.ui_components_clear)) }
                 }
             }
         }
@@ -541,7 +543,7 @@ fun SettingsScreen(
                             copyShiftFrom = Dates.nightDateAt(state.settings).dayOfWeek
                             copyShiftTo = emptySet()
                             copyingShiftTimes = true
-                        }) { Text("Copy times to other nights") }
+                        }) { Text(stringResource(R.string.ui_settingsscreen_copy_times_to_other_nights)) }
                         DayOfWeek.entries.forEach { day ->
                             val window = state.settings.shiftWindowFor(
                                 java.time.LocalDate.now().with(java.time.temporal.TemporalAdjusters.nextOrSame(day)),
@@ -612,7 +614,7 @@ fun SettingsScreen(
                                         .setData(android.net.Uri.parse("package:${context.packageName}")),
                                 )
                             }.onFailure { onMessage("Open Android settings and allow alarms and reminders for Gig Budget.") }
-                        }) { Text("Allow exact alarms") }
+                        }) { Text(stringResource(R.string.ui_settingsscreen_allow_exact_alarms)) }
                     }
                     FormSection(
                         title = "Quick shift length",
@@ -725,7 +727,7 @@ fun SettingsScreen(
                                 Intent(AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS)
                                     .putExtra(AndroidSettings.EXTRA_APP_PACKAGE, context.packageName),
                             )
-                        }) { Text("Open notification settings") }
+                        }) { Text(stringResource(R.string.ui_settingsscreen_open_notification_settings)) }
                     }
                 }
             }
@@ -881,7 +883,7 @@ fun SettingsScreen(
                                 }
                             },
                             modifier = Modifier.heightIn(min = 48.dp),
-                        ) { Text("Open battery settings") }
+                        ) { Text(stringResource(R.string.ui_settingsscreen_open_battery_settings)) }
                     }
                 }
             }
@@ -1127,7 +1129,8 @@ fun SettingsScreen(
                         "Instant earnings are available in that app's balance as soon as you log " +
                             "them. Weekly earnings stay pending until you record each payout. " +
                             "Changing timing applies to new earnings; weekly apps use the pay-week " +
-                            "start day set on Plan.",
+                            "start day set on Plan. When you cash out an instant app in Move money, " +
+                            "enter its instant payout fee there so the fee counts as a cost.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1141,12 +1144,12 @@ fun SettingsScreen(
                                     // payout first, so the chip says so instead of doing nothing.
                                     enabled = state.pendingBalance(platform) <= 0L,
                                     onClick = { actions.setPayoutTiming(platform, PayoutTiming.INSTANT) },
-                                    label = { Text("Instant") },
+                                    label = { Text(stringResource(R.string.ui_settingsscreen_instant)) },
                                 )
                                 FilterChip(
                                     selected = state.payoutTiming(platform) == PayoutTiming.WEEKLY,
                                     onClick = { actions.setPayoutTiming(platform, PayoutTiming.WEEKLY) },
-                                    label = { Text("Weekly") },
+                                    label = { Text(stringResource(R.string.ui_settingsscreen_weekly)) },
                                 )
                             }
                             if (state.payoutTiming(platform) == PayoutTiming.WEEKLY &&
@@ -1155,6 +1158,20 @@ fun SettingsScreen(
                                 Text(
                                     "Record ${Money.format(state.pendingBalance(platform))} as received " +
                                         "before switching to Instant.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (state.payoutTiming(platform) == PayoutTiming.INSTANT) {
+                                val fee = state.instantPayoutFee(platform)
+                                Text(
+                                    if (fee > 0L) {
+                                        "Instant cash-out fee ${Money.format(fee)} per payout, " +
+                                            "pre-filled in Move money."
+                                    } else {
+                                        "No instant cash-out fee saved yet. Add it in Move money " +
+                                            "when you cash out."
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -1270,7 +1287,7 @@ fun SettingsScreen(
                                 onMessage("Gemini key removed")
                             },
                             modifier = Modifier.fillMaxWidth(),
-                        ) { Text("Remove key") }
+                        ) { Text(stringResource(R.string.ui_settingsscreen_remove_key)) }
                     }
                 }
             }
@@ -1512,7 +1529,7 @@ fun SettingsScreen(
                                 } else {
                                     onMessage("That copy could not be read")
                                 }
-                            }) { Text("Put it back") }
+                            }) { Text(stringResource(R.string.ui_settingsscreen_put_it_back)) }
                         }
                     }
                     Spacer(Modifier.height(6.dp))
@@ -1549,7 +1566,7 @@ fun SettingsScreen(
                                     } else {
                                         previewing = preview
                                     }
-                                }) { Text("Review") }
+                                }) { Text(stringResource(R.string.ui_settingsscreen_review)) }
                             }
                         }
                     }
@@ -1587,13 +1604,13 @@ fun SettingsScreen(
                                         } else {
                                             onMessage("That copy could not be restored")
                                         }
-                                    }) { Text("Recover") }
+                                    }) { Text(stringResource(R.string.ui_settingsscreen_recover)) }
                                 }
                                 TextButton(onClick = {
                                     BudgetStore.discardQuarantined(file)
                                     refresh++
                                     onMessage("Discarded ${file.name}")
-                                }) { Text("Discard") }
+                                }) { Text(stringResource(R.string.ui_settingsscreen_discard)) }
                             }
                         }
                     }
@@ -1645,7 +1662,7 @@ fun SettingsScreen(
                     OutlinedButton(
                         onClick = { showWalkthrough = true },
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text("Open walkthrough") }
+                    ) { Text(stringResource(R.string.ui_settingsscreen_open_walkthrough)) }
                 }
             }
         }
@@ -1682,7 +1699,7 @@ fun SettingsScreen(
                                 onMessage("Asked the widget to redraw")
                             },
                             modifier = Modifier.weight(1f),
-                        ) { Text("Redraw") }
+                        ) { Text(stringResource(R.string.ui_settingsscreen_redraw)) }
                         OutlinedButton(
                             onClick = {
                                 val history = WidgetLog.full(context)
@@ -1695,7 +1712,7 @@ fun SettingsScreen(
                                 }
                             },
                             modifier = Modifier.weight(1f),
-                        ) { Text("Copy log") }
+                        ) { Text(stringResource(R.string.ui_settingsscreen_copy_log)) }
                     }
                     Spacer(Modifier.height(8.dp))
                     OutlinedButton(
@@ -1704,7 +1721,7 @@ fun SettingsScreen(
                             onMessage("Android will ask before adding the tile")
                         },
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text("Add Quick Settings tile") }
+                    ) { Text(stringResource(R.string.ui_settingsscreen_add_quick_settings_tile)) }
                 }
             }
         }
@@ -1820,7 +1837,7 @@ fun SettingsScreen(
     previewing?.let { preview ->
         AlertDialog(
             onDismissRequest = { previewing = null },
-            title = { Text("Restore this point?") },
+            title = { Text(stringResource(R.string.ui_settingsscreen_restore_this_point)) },
             text = {
                 Text(
                     "${preview.savedAt}\n\n" +
@@ -1841,9 +1858,9 @@ fun SettingsScreen(
                         if (ok) "Restored ${preview.savedAt}"
                         else "Restore failed; your current budget was kept",
                     )
-                }) { Text("Restore") }
+                }) { Text(stringResource(R.string.ui_ideacards_restore)) }
             },
-            dismissButton = { TextButton(onClick = { previewing = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { previewing = null }) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) } },
         )
     }
 
@@ -1868,7 +1885,7 @@ fun SettingsScreen(
         val diff = importDiff
         AlertDialog(
             onDismissRequest = { importPreview = null },
-            title = { Text("Replace this budget with the file?") },
+            title = { Text(stringResource(R.string.ui_settingsscreen_replace_this_budget_with_the)) },
             text = {
                 Text(
                     buildString {
@@ -1914,9 +1931,9 @@ fun SettingsScreen(
                         if (ok) "Backup imported"
                         else "Import failed; your current budget was kept",
                     )
-                }) { Text("Import") }
+                }) { Text(stringResource(R.string.ui_settingsscreen_import)) }
             },
-            dismissButton = { TextButton(onClick = { importPreview = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { importPreview = null }) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) } },
         )
     }
 
@@ -1974,7 +1991,7 @@ fun SettingsScreen(
     if (confirmClear) {
         AlertDialog(
             onDismissRequest = { confirmClear = false },
-            title = { Text("Clear all data?") },
+            title = { Text(stringResource(R.string.ui_settingsscreen_clear_all_data)) },
             text = {
                 Text(
                     "Bills, shifts, fuel and balances are removed and the app returns to setup. " +
@@ -1994,9 +2011,9 @@ fun SettingsScreen(
                         confirmClear = false
                         onMessage("Could not clear the data")
                     }
-                }) { Text("Clear everything") }
+                }) { Text(stringResource(R.string.ui_settingsscreen_clear_everything)) }
             },
-            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) } },
         )
     }
 
@@ -2095,7 +2112,7 @@ fun SettingsScreen(
                         editingNightDay = null
                         pendingShiftEndMinute = null
                     },
-                ) { Text("Cancel") }
+                ) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) }
             },
         )
     }
@@ -2107,15 +2124,15 @@ fun SettingsScreen(
         )
         AlertDialog(
             onDismissRequest = { pickingCutoffTime = false },
-            title = { Text("Budget day changes") },
+            title = { Text(stringResource(R.string.ui_settingsscreen_budget_day_changes)) },
             text = { TimePicker(state = picker) },
             confirmButton = {
                 TextButton(onClick = {
                     pendingCutoffMinute = picker.hour * 60 + picker.minute
                     pickingCutoffTime = false
-                }) { Text("Preview change") }
+                }) { Text(stringResource(R.string.ui_settingsscreen_preview_change)) }
             },
-            dismissButton = { TextButton(onClick = { pickingCutoffTime = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { pickingCutoffTime = false }) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) } },
         )
     }
 
@@ -2135,7 +2152,7 @@ fun SettingsScreen(
                 confirmingShiftEndChange = false
                 pendingShiftEndMinute = null
             },
-            title = { Text("A shift is running") },
+            title = { Text(stringResource(R.string.ui_settingsscreen_a_shift_is_running)) },
             text = {
                 Text(
                     "This shift is set to end ${settingsDateTime(currentDeadline)}. The selected " +
@@ -2150,7 +2167,7 @@ fun SettingsScreen(
                         confirmingShiftEndChange = false
                         pendingShiftEndMinute = null
                         onMessage("End time saved for future shifts")
-                    }) { Text("Future shifts only") }
+                    }) { Text(stringResource(R.string.ui_settingsscreen_future_shifts_only)) }
                     TextButton(onClick = {
                         val deadline = proposedDeadline
                         if (deadline == null || deadline <= System.currentTimeMillis()) {
@@ -2164,14 +2181,14 @@ fun SettingsScreen(
                             shiftWindowError = "Could not apply that end time. Check storage and try again."
                             confirmingShiftEndChange = false
                         }
-                    }) { Text("Apply to current shift") }
+                    }) { Text(stringResource(R.string.ui_settingsscreen_apply_to_current_shift)) }
                 }
             },
             dismissButton = {
                 TextButton(onClick = {
                     confirmingShiftEndChange = false
                     pendingShiftEndMinute = null
-                }) { Text("Cancel") }
+                }) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) }
             },
         )
     }
@@ -2187,7 +2204,7 @@ fun SettingsScreen(
         }
         AlertDialog(
             onDismissRequest = { confirmingPassedShiftEnd = false },
-            title = { Text("That time has passed") },
+            title = { Text(stringResource(R.string.ui_settingsscreen_that_time_has_passed)) },
             text = {
                 Text(
                     "The selected end ${proposedDeadline?.let(::settingsDateTime) ?: ""} is already " +
@@ -2202,18 +2219,18 @@ fun SettingsScreen(
                     confirmingPassedShiftEnd = false
                     pendingShiftEndMinute = null
                     onMessage("Shift closed now · finish logging the night")
-                }) { Text("Close shift now") }
+                }) { Text(stringResource(R.string.ui_settingsscreen_close_shift_now)) }
             },
             dismissButton = {
                 Column(horizontalAlignment = Alignment.End) {
                     TextButton(onClick = {
                         confirmingPassedShiftEnd = false
                         pickingShiftEnd = true
-                    }) { Text("Edit time") }
+                    }) { Text(stringResource(R.string.ui_settingsscreen_edit_time)) }
                     TextButton(onClick = {
                         confirmingPassedShiftEnd = false
                         pendingShiftEndMinute = null
-                    }) { Text("Cancel") }
+                    }) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) }
                 }
             },
         )
@@ -2232,13 +2249,13 @@ fun SettingsScreen(
         val sourceName = copyShiftFrom.getDisplayName(TextStyle.FULL, locale)
         AlertDialog(
             onDismissRequest = { copyingShiftTimes = false },
-            title = { Text("Copy shift times") },
+            title = { Text(stringResource(R.string.ui_settingsscreen_copy_shift_times)) },
             text = {
                 Column(
                     modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text("Copy hours from")
+                    Text(stringResource(R.string.ui_settingsscreen_copy_hours_from))
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -2293,7 +2310,7 @@ fun SettingsScreen(
                 ) { Text("Copy to ${copyShiftTo.size} ${if (copyShiftTo.size == 1) "night" else "nights"}") }
             },
             dismissButton = {
-                TextButton(onClick = { copyingShiftTimes = false }) { Text("Cancel") }
+                TextButton(onClick = { copyingShiftTimes = false }) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) }
             },
         )
     }
@@ -2426,8 +2443,8 @@ private fun ShiftWindowChangePreviewDialog(
                 )
             }
         },
-        confirmButton = { Button(onClick = onConfirm) { Text("Save shift times") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Keep current times") } },
+        confirmButton = { Button(onClick = onConfirm) { Text(stringResource(R.string.ui_settingsscreen_save_shift_times)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_settingsscreen_keep_current_times)) } },
     )
 }
 
@@ -2460,7 +2477,7 @@ private fun CutoffChangePreviewDialog(
     val afterNight = after.week.firstOrNull { it.date == afterDate }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Review budget cutoff") },
+        title = { Text(stringResource(R.string.ui_settingsscreen_review_budget_cutoff)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -2489,8 +2506,8 @@ private fun CutoffChangePreviewDialog(
                 )
             }
         },
-        confirmButton = { Button(onClick = onConfirm) { Text("Apply cutoff") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Keep current cutoff") } },
+        confirmButton = { Button(onClick = onConfirm) { Text(stringResource(R.string.ui_settingsscreen_apply_cutoff)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_settingsscreen_keep_current_cutoff)) } },
     )
 }
 

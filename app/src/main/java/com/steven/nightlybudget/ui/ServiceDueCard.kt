@@ -29,6 +29,8 @@ import com.steven.nightlybudget.domain.Fuel
 import com.steven.nightlybudget.domain.ServiceDue
 import com.steven.nightlybudget.domain.ServiceDueReading
 import java.time.LocalDate
+import androidx.compose.ui.res.stringResource
+import com.steven.nightlybudget.R
 
 /**
  * When the next service is due, measured from the odometer readings the driver already logs.
@@ -194,7 +196,7 @@ private fun ServiceEditDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Service tracking") },
+        title = { Text(stringResource(R.string.ui_serviceduecard_service_tracking)) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -211,8 +213,8 @@ private fun ServiceEditDialog(
                     onValueChange = { input ->
                         intervalText = input.filter { it.isDigit() }.take(6)
                     },
-                    label = { Text("Miles between services") },
-                    suffix = { Text("mi") },
+                    label = { Text(stringResource(R.string.ui_serviceduecard_miles_between_services)) },
+                    suffix = { Text(stringResource(R.string.ui_dialogs_mi)) },
                     singleLine = true,
                     isError = intervalInvalid,
                     supportingText = {
@@ -229,8 +231,8 @@ private fun ServiceEditDialog(
                 BudgetField(
                     value = odometerText,
                     onValueChange = { input -> odometerText = sanitizeOdometerInput(input) },
-                    label = { Text("Odometer at last service") },
-                    suffix = { Text("mi") },
+                    label = { Text(stringResource(R.string.ui_serviceduecard_odometer_at_last_service)) },
+                    suffix = { Text(stringResource(R.string.ui_dialogs_mi)) },
                     singleLine = true,
                     isError = odometerInvalid || odometerTooLarge || needsOdometer,
                     supportingText = {
@@ -259,7 +261,7 @@ private fun ServiceEditDialog(
                         onClick = { onSave(0, reading.lastServiceMiles, reading.lastServiceDate) },
                         modifier = Modifier.heightIn(min = 44.dp),
                     ) {
-                        Text("Turn tracking off")
+                        Text(stringResource(R.string.ui_serviceduecard_turn_tracking_off))
                     }
                 }
             }
@@ -271,9 +273,9 @@ private fun ServiceEditDialog(
                     onSave(interval ?: 0, odometerMiles ?: 0, date)
                 },
             ) {
-                Text("Save")
+                Text(stringResource(R.string.ui_dialogs_save))
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) } },
     )
 }

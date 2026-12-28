@@ -35,7 +35,7 @@
         <ImageView
             android:layout_width="38dp"
             android:layout_height="38dp"
-            android:contentDescription=""
+            android:importantForAccessibility="no"
             android:scaleType="fitCenter"
             android:src="@drawable/widget_ring" />
     </LinearLayout>
@@ -102,7 +102,7 @@
                     android:layout_height="wrap_content"
                     android:text="@string/widget_gas_label"
                     android:textColor="@color/widget_muted"
-                    android:textSize="9sp"
+                    android:textSize="11sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -145,7 +145,7 @@
                     android:layout_height="wrap_content"
                     android:text="@string/widget_bills_label"
                     android:textColor="@color/widget_muted"
-                    android:textSize="9sp"
+                    android:textSize="11sp"
                     android:textStyle="bold" />
 
                 <TextView

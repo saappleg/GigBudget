@@ -34,6 +34,8 @@ import com.steven.nightlybudget.domain.WhatChanged
 import java.time.LocalDate
 import java.time.LocalDateTime
 import kotlin.math.abs
+import androidx.compose.ui.res.stringResource
+import com.steven.nightlybudget.R
 
 private data class NightMove(val date: LocalDate, val beforeCents: Long, val afterCents: Long)
 
@@ -106,8 +108,8 @@ fun SkipNightDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onConfirm) { Text("Skip night") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Keep it") } },
+        confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(R.string.ui_explanations_skip_night)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_explanations_keep_it)) } },
     )
 }
 

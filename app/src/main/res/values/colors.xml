@@ -1,10 +1,5 @@
 <resources>
     <color name="window_background">#FFF5F7F1</color>
-    <color name="ic_launcher_background">#FF0A0A14</color>
-    <color name="widget_surface">#FFF5F7F1</color>
-    <color name="widget_on_surface">#FF11151A</color>
-    <color name="widget_on_surface_variant">#FF41493E</color>
-    <color name="widget_primary">#FF3F6B2D</color>
 
     <!-- Deep Space and Neon Lime tokens shared by launcher and home-screen widget surfaces. -->
     <color name="widget_accent">#FFA1F373</color>

@@ -72,6 +72,8 @@ import java.time.LocalDateTime
 import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 import java.util.Locale
+import androidx.compose.ui.res.stringResource
+import com.steven.nightlybudget.R
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -475,10 +477,10 @@ private fun SkipNightPreviewDialog(
             }
         },
         confirmButton = {
-            Button(onClick = onConfirm) { Text("Skip and recalculate") }
+            Button(onClick = onConfirm) { Text(stringResource(R.string.ui_planscreen_skip_and_recalculate)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Keep this night") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_planscreen_keep_this_night)) }
         },
     )
 }
@@ -576,10 +578,10 @@ private fun DayRow(
             }
             Spacer(Modifier.weight(1f))
             when {
-                plan.isOff -> TextButton(onClick = onNotOff) { Text("Not off") }
-                plan.isSkipped -> TextButton(onClick = onRestore) { Text("Restore") }
-                plan.isNight -> TextButton(onClick = onSkip) { Text("Skip") }
-                else -> TextButton(onClick = onDrive) { Text("Drive") }
+                plan.isOff -> TextButton(onClick = onNotOff) { Text(stringResource(R.string.ui_planscreen_not_off)) }
+                plan.isSkipped -> TextButton(onClick = onRestore) { Text(stringResource(R.string.ui_ideacards_restore)) }
+                plan.isNight -> TextButton(onClick = onSkip) { Text(stringResource(R.string.ui_planscreen_skip)) }
+                else -> TextButton(onClick = onDrive) { Text(stringResource(R.string.ui_planscreen_drive)) }
             }
         }
         if (expanded) {
@@ -916,21 +918,21 @@ private fun QuestCard(
                         if (quest.ridesDone > 0) {
                             TextButton(onClick = {
                                 actions.updateQuest(quest.copy(ridesDone = quest.ridesDone - 1))
-                            }) { Text("−1") }
+                            }) { Text(stringResource(R.string.ui_planscreen_1)) }
                         }
                         TextButton(onClick = {
                             actions.updateQuest(quest.copy(ridesDone = quest.ridesDone + 1))
-                        }) { Text("+1") }
+                        }) { Text(stringResource(R.string.ui_planscreen_1_2)) }
                     }
                     TextButton(onClick = {
                         actions.deleteQuest(quest.id)
                         onUndo("Deleted ${quest.title}", { actions.addQuest(quest) })
-                    }) { Text("Remove") }
+                    }) { Text(stringResource(R.string.ui_dialogs_remove)) }
                 }
             }
             Spacer(Modifier.height(6.dp))
             OutlinedButton(onClick = { adding = true }, modifier = Modifier.fillMaxWidth()) {
-                Text("Add quest")
+                Text(stringResource(R.string.ui_planscreen_add_quest))
             }
         }
     }
@@ -967,20 +969,20 @@ private fun QuestDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add quest") },
+        title = { Text(stringResource(R.string.ui_planscreen_add_quest)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 BudgetField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("Quest name") },
+                    label = { Text(stringResource(R.string.ui_planscreen_quest_name)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 BudgetField(
                     value = ridesText,
                     onValueChange = { ridesText = it.filter { char -> char.isDigit() } },
-                    label = { Text("Rides needed") },
+                    label = { Text(stringResource(R.string.ui_planscreen_rides_needed)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth(),
@@ -1022,9 +1024,9 @@ private fun QuestDialog(
                         ),
                     )
                 },
-            ) { Text("Add") }
+            ) { Text(stringResource(R.string.ui_ideacards_add)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) } },
     )
 }
 
@@ -1222,7 +1224,7 @@ private fun GoalsCard(
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = { adding = true }) { Text("Add") }
+                TextButton(onClick = { adding = true }) { Text(stringResource(R.string.ui_ideacards_add)) }
             }
             Text(
                 "What you are building toward, read from the nights since you started. Nothing is " +
@@ -1248,15 +1250,15 @@ private fun GoalsCard(
                     )
                     if (progress.done) {
                         TextButton(onClick = { actions.closeGoal(progress.goal.id, true) }) {
-                            Text("Mark used")
+                            Text(stringResource(R.string.ui_planscreen_mark_used))
                         }
                     }
-                    TextButton(onClick = { editing = progress.goal }) { Text("Edit") }
+                    TextButton(onClick = { editing = progress.goal }) { Text(stringResource(R.string.ui_balancesscreen_edit)) }
                     TextButton(onClick = {
                         actions.deleteGoal(progress.goal.id)
                         onUndo("Deleted ${progress.goal.name}") { actions.addGoal(progress.goal) }
                     }) {
-                        Text("Remove")
+                        Text(stringResource(R.string.ui_dialogs_remove))
                     }
                 }
                 GaugeBar(
@@ -1347,7 +1349,7 @@ private fun GoalsCard(
                             modifier = Modifier.weight(1f),
                         )
                         TextButton(onClick = { actions.closeGoal(progress.goal.id, false) }) {
-                            Text("Reopen")
+                            Text(stringResource(R.string.ui_planscreen_reopen))
                         }
                     }
                 }

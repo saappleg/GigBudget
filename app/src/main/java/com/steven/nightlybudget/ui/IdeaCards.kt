@@ -62,6 +62,8 @@ import com.steven.nightlybudget.domain.Tax
 import java.time.LocalDate
 import java.time.LocalTime
 import java.util.UUID
+import androidx.compose.ui.res.stringResource
+import com.steven.nightlybudget.R
 
 /**
  * The tax envelope. It is the driver's own percentage of what has landed since the last estimated
@@ -214,15 +216,15 @@ fun NightsOffCard(state: AppState, today: LocalDate, actions: AppActions) {
                     !range && fromKey in state.skipped -> OutlinedButton(
                         onClick = { actions.setSkipped(from, false) },
                         modifier = Modifier.weight(1f),
-                    ) { Text("Restore") }
+                    ) { Text(stringResource(R.string.ui_ideacards_restore)) }
                     !range && fromKey in state.timeOff -> OutlinedButton(
                         onClick = { actions.setTimeOff(from, from, false) },
                         modifier = Modifier.weight(1f),
-                    ) { Text("Drive it") }
+                    ) { Text(stringResource(R.string.ui_ideacards_drive_it)) }
                     days.isNotEmpty() -> OutlinedButton(
                         onClick = { actions.setTimeOff(days.first(), days.last(), false) },
                         modifier = Modifier.weight(1f),
-                    ) { Text("Clear") }
+                    ) { Text(stringResource(R.string.ui_components_clear)) }
                 }
             }
             if (days.isNotEmpty()) {
@@ -323,7 +325,7 @@ fun CarLedgerCard(state: AppState, today: LocalDate, actions: AppActions) {
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = { adding = true }) { Text("Add cost") }
+                TextButton(onClick = { adding = true }) { Text(stringResource(R.string.ui_dialogs_add_cost)) }
             }
             Text(
                 "Repairs, tyres, insurance, the renewal that is never on time. Kept as rows so the " +
@@ -399,7 +401,7 @@ fun CarLedgerCard(state: AppState, today: LocalDate, actions: AppActions) {
                         )
                     }
                     Text(Money.format(cost.cents), style = MaterialTheme.typography.bodyMedium)
-                    TextButton(onClick = { actions.deleteCarCost(cost.id) }) { Text("Remove") }
+                    TextButton(onClick = { actions.deleteCarCost(cost.id) }) { Text(stringResource(R.string.ui_dialogs_remove)) }
                 }
             }
         }
@@ -433,14 +435,14 @@ private fun CarCostDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add a car cost") },
+        title = { Text(stringResource(R.string.ui_ideacards_add_a_car_cost)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 BudgetField(
                     value = label,
                     onValueChange = { label = it },
-                    label = { Text("What for") },
-                    placeholder = { Text("Front brakes") },
+                    label = { Text(stringResource(R.string.ui_dialogs_what_for)) },
+                    placeholder = { Text(stringResource(R.string.ui_ideacards_front_brakes)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -475,9 +477,9 @@ private fun CarCostDialog(
                         ),
                     )
                 },
-            ) { Text("Add") }
+            ) { Text(stringResource(R.string.ui_ideacards_add)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) } },
     )
 }
 
@@ -514,7 +516,7 @@ fun PayoutCard(state: AppState, today: LocalDate, actions: AppActions) {
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = { adding = true }) { Text("Add payout") }
+                TextButton(onClick = { adding = true }) { Text(stringResource(R.string.ui_ideacards_add_payout)) }
             }
             Text(
                 "One row per transfer that actually reached an account. Read against the nights, it " +
@@ -578,7 +580,7 @@ fun PayoutCard(state: AppState, today: LocalDate, actions: AppActions) {
                             modifier = Modifier.weight(1f),
                         )
                         Text(Money.format(payout.cents), style = MaterialTheme.typography.bodyMedium)
-                        TextButton(onClick = { actions.deletePayout(payout.id) }) { Text("Remove") }
+                        TextButton(onClick = { actions.deletePayout(payout.id) }) { Text(stringResource(R.string.ui_dialogs_remove)) }
                     }
                 }
             }
@@ -616,7 +618,7 @@ private fun PayoutDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Payout landed") },
+        title = { Text(stringResource(R.string.ui_ideacards_payout_landed)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -650,9 +652,9 @@ private fun PayoutDialog(
                         ),
                     )
                 },
-            ) { Text("Add") }
+            ) { Text(stringResource(R.string.ui_ideacards_add)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) } },
     )
 }
 

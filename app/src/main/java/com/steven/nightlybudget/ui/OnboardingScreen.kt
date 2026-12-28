@@ -51,6 +51,8 @@ import com.steven.nightlybudget.ui.theme.LocalHeroColors
 import java.time.DayOfWeek as Weekday
 import java.time.format.TextStyle as DateTextStyle
 import java.util.Locale
+import androidx.compose.ui.res.stringResource
+import com.steven.nightlybudget.R
 
 private const val STEPS = 3
 
@@ -190,7 +192,7 @@ fun OnboardingScreen(
                     }
                 }
                 if (step > 0) {
-                    TextButton(onClick = { step -= 1 }) { Text("Back") }
+                    TextButton(onClick = { step -= 1 }) { Text(stringResource(R.string.ui_onboardingscreen_back)) }
                 }
                 Spacer(Modifier.size(4.dp))
                 Button(
@@ -218,7 +220,7 @@ fun OnboardingScreen(
                 showingRestore = false
                 restoreError = null
             },
-            title = { Text("Restore a backup") },
+            title = { Text(stringResource(R.string.ui_onboardingscreen_restore_a_backup)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
@@ -244,7 +246,7 @@ fun OnboardingScreen(
                                 } else {
                                     restoreError = "That copy could not be restored. Nothing was changed."
                                 }
-                            }) { Text("Restore") }
+                            }) { Text(stringResource(R.string.ui_ideacards_restore)) }
                         }
                     }
                     restoreError?.let { message ->
@@ -260,7 +262,7 @@ fun OnboardingScreen(
                 TextButton(onClick = {
                     showingRestore = false
                     restoreError = null
-                }) { Text("Close") }
+                }) { Text(stringResource(R.string.ui_dialogs_close)) }
             },
         )
     }
@@ -309,7 +311,7 @@ private fun WelcomeStep(
     )
     Spacer(Modifier.height(8.dp))
     TextButton(onClick = onWalkthrough) {
-        Text("See the setup walkthrough")
+        Text(stringResource(R.string.ui_onboardingscreen_see_the_setup_walkthrough))
     }
     if (restoreCount > 0) {
         TextButton(onClick = onRestore) {

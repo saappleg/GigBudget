@@ -78,6 +78,8 @@ import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import androidx.compose.ui.res.stringResource
+import com.steven.nightlybudget.R
 
 /**
  * The coach: an on-device model that projects the rest of the pay week from logged nights and
@@ -381,7 +383,7 @@ fun CoachScreen(
     sharedText?.let { text ->
         AlertDialog(
             onDismissRequest = { sharedText = null },
-            title = { Text("What was shared?") },
+            title = { Text(stringResource(R.string.ui_coachscreen_what_was_shared)) },
             text = {
                 Text(
                     "An offer card and an earnings summary arrive the same way. Say which this is, " +
@@ -393,13 +395,13 @@ fun CoachScreen(
                 TextButton(onClick = {
                     fileOffer(text)
                     sharedText = null
-                }) { Text("Offer card") }
+                }) { Text(stringResource(R.string.ui_coachscreen_offer_card)) }
             },
             dismissButton = {
                 TextButton(onClick = {
                     earningsText = text
                     sharedText = null
-                }) { Text("Earnings") }
+                }) { Text(stringResource(R.string.ui_coachscreen_earnings)) }
             },
         )
     }
@@ -702,10 +704,10 @@ private fun OfferStatsPanel(stats: OfferStats, onLog: () -> Unit, onScan: () -> 
                 StatTile("Distance", "${Coach.tenthsToMiles(stats.milesTenths)} mi", Modifier.weight(1f))
             }
             Spacer(Modifier.height(12.dp))
-            Button(onClick = onLog, modifier = Modifier.fillMaxWidth()) { Text("Log an offer") }
+            Button(onClick = onLog, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.ui_coachscreen_log_an_offer)) }
             Spacer(Modifier.height(8.dp))
             OutlinedButton(onClick = onScan, modifier = Modifier.fillMaxWidth()) {
-                Text("Scan an offer screenshot")
+                Text(stringResource(R.string.ui_coachscreen_scan_an_offer_screenshot))
             }
         }
     }
@@ -725,10 +727,10 @@ private fun EmptyOffers(onLog: () -> Unit, onScan: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(12.dp))
-            Button(onClick = onLog, modifier = Modifier.fillMaxWidth()) { Text("Log an offer") }
+            Button(onClick = onLog, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.ui_coachscreen_log_an_offer)) }
             Spacer(Modifier.height(8.dp))
             OutlinedButton(onClick = onScan, modifier = Modifier.fillMaxWidth()) {
-                Text("Scan an offer screenshot")
+                Text(stringResource(R.string.ui_coachscreen_scan_an_offer_screenshot))
             }
         }
     }
@@ -849,7 +851,7 @@ private fun OfferCheckCard(
                 BudgetField(
                     value = payout,
                     onValueChange = onPayout,
-                    label = { Text("Payout") },
+                    label = { Text(stringResource(R.string.ui_coachscreen_payout)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.weight(1f),
@@ -857,7 +859,7 @@ private fun OfferCheckCard(
                 BudgetField(
                     value = miles,
                     onValueChange = onMiles,
-                    label = { Text("Miles") },
+                    label = { Text(stringResource(R.string.ui_coachscreen_miles)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.weight(1f),
@@ -868,7 +870,7 @@ private fun OfferCheckCard(
                 BudgetField(
                     value = minutes,
                     onValueChange = onMinutes,
-                    label = { Text("Total minutes") },
+                    label = { Text(stringResource(R.string.ui_coachscreen_total_minutes)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.weight(1f),
@@ -876,7 +878,7 @@ private fun OfferCheckCard(
                 BudgetField(
                     value = pickup,
                     onValueChange = onPickup,
-                    label = { Text("Pickup min") },
+                    label = { Text(stringResource(R.string.ui_coachscreen_pickup_min)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.weight(1f),
@@ -918,7 +920,7 @@ private fun OfferCheckCard(
             if (canLog) {
                 Spacer(Modifier.height(10.dp))
                 OutlinedButton(onClick = onLog, modifier = Modifier.fillMaxWidth()) {
-                    Text("Log this offer")
+                    Text(stringResource(R.string.ui_coachscreen_log_this_offer))
                 }
             }
         }

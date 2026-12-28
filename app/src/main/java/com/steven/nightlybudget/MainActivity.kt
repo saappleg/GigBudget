@@ -216,9 +216,15 @@ class MainActivity : ComponentActivity() {
                     onDispose { owner.lifecycle.removeObserver(observer) }
                 }
 
-                // The app switcher's thumbnail is the easiest place to leak a budget, so it is
-                // blanked while the lock is on. Screenshots and screen recording still work.
+                // The app switcher's thumbnail and screenshots are the easiest places to leak a
+                // budget, so the window is blocked from capture while the lock is on. Turning the
+                // lock off clears the flag, so screenshots work again.
                 DisposableEffect(state.settings.securityLockEnabled) {
+                    if (state.settings.securityLockEnabled) {
+                        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    } else {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    }
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         this@MainActivity.setRecentsScreenshotEnabled(
                             !state.settings.securityLockEnabled,

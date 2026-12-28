@@ -610,6 +610,9 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
 /** Whether one platform's earnings are spendable at once or held for its weekly payout. */
 enum class PayoutTiming { INSTANT, WEEKLY }
 
+/** The most an instant cash-out fee may be set to, in cents: a guard against a typo. */
+const val MAX_INSTANT_PAYOUT_FEE_CENTS = 5_000L
+
 data class Settings(
     val gasAllowanceCents: Long = 3000L,
     val foodAllowanceCents: Long = 3000L,
@@ -684,6 +687,11 @@ data class Settings(
     val pendingEnabled: Boolean = false,
     /** Per-platform payout timing. Empty entries inherit [pendingEnabled] for old saved budgets. */
     val payoutTimings: Map<Account, PayoutTiming> = emptyMap(),
+    /**
+     * What one instant cash-out costs on each app, in cents, as the driver enters it. 0 means no
+     * fee is set. It only pre-fills the fee in Move money; logging a night never charges it.
+     */
+    val instantPayoutFeeCents: Map<Account, Long> = emptyMap(),
     /** Driver-entered Uber Backup Balance / Lyft Balance Protection limits, in cents. */
     val backupBalanceLimits: Map<Account, Long> = emptyMap(),
     /**
@@ -944,6 +952,10 @@ data class AppState(
     fun payoutTiming(account: Account): PayoutTiming =
         settings.payoutTimings[account]
             ?: if (settings.pendingEnabled) PayoutTiming.WEEKLY else PayoutTiming.INSTANT
+
+    /** The saved fee for one instant cash-out on [account], or 0 when none is set. */
+    fun instantPayoutFee(account: Account): Long =
+        if (account.gig) settings.instantPayoutFeeCents[account]?.coerceAtLeast(0L) ?: 0L else 0L
 
     /** Platform money that has been earned but not paid out, across weekly platforms only. */
     fun pendingTotal(): Long =

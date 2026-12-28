@@ -34,6 +34,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.ui.res.stringResource
+import com.steven.nightlybudget.R
 
 /**
  * The second opinion's answer and request state. Held above the tab content so switching tabs does
@@ -104,7 +106,7 @@ fun GeminiCoachCard(
                 OutlinedButton(
                     onClick = { editingKey = true },
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text("Add Gemini key") }
+                ) { Text(stringResource(R.string.ui_geminicoach_add_gemini_key)) }
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
@@ -138,7 +140,7 @@ fun GeminiCoachCard(
                         enabled = !asking,
                         modifier = Modifier.weight(1f),
                     ) { Text(if (asking) "Thinking…" else "Ask about tonight") }
-                    TextButton(onClick = { editingKey = true }) { Text("Key") }
+                    TextButton(onClick = { editingKey = true }) { Text(stringResource(R.string.ui_geminicoach_key)) }
                 }
             }
 
@@ -174,7 +176,7 @@ fun GeminiCoachCard(
                         horizontal = 0.dp,
                         vertical = 4.dp,
                     ),
-                ) { Text("Clear") }
+                ) { Text(stringResource(R.string.ui_components_clear)) }
             }
             error?.let { message ->
                 Spacer(Modifier.height(10.dp))
@@ -219,7 +221,7 @@ private fun GeminiKeyDialog(
     val draft = rememberTextFieldState()
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Gemini API key") },
+        title = { Text(stringResource(R.string.ui_geminicoach_gemini_api_key)) },
         text = {
             Column {
                 Text(
@@ -232,18 +234,18 @@ private fun GeminiKeyDialog(
                 Spacer(Modifier.height(12.dp))
                 SecureBudgetField(
                     state = draft,
-                    label = { Text("API key") },
+                    label = { Text(stringResource(R.string.ui_geminicoach_api_key)) },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (current != null) {
                     Spacer(Modifier.height(8.dp))
-                    TextButton(onClick = onClear) { Text("Remove the saved key") }
+                    TextButton(onClick = onClear) { Text(stringResource(R.string.ui_geminicoach_remove_the_saved_key)) }
                 }
             }
         },
         confirmButton = {
-            TextButton(enabled = draft.text.isNotBlank(), onClick = { onSave(draft.text.toString()) }) { Text("Save") }
+            TextButton(enabled = draft.text.isNotBlank(), onClick = { onSave(draft.text.toString()) }) { Text(stringResource(R.string.ui_dialogs_save)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) } },
     )
 }

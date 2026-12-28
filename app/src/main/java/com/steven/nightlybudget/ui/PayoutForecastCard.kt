@@ -19,6 +19,8 @@ import com.steven.nightlybudget.domain.Dates
 import com.steven.nightlybudget.domain.Money
 import com.steven.nightlybudget.domain.PayoutForecastReading
 import com.steven.nightlybudget.domain.PlatformForecast
+import androidx.compose.ui.res.stringResource
+import com.steven.nightlybudget.R
 
 /**
  * The next weekly payout, per app.
@@ -47,7 +49,8 @@ fun PayoutForecastCard(
             val weekly = forecast.weeklyLines
             if (weekly.isEmpty()) {
                 Text(
-                    "No weekly payout apps are switched on.",
+                    "No weekly payout apps are switched on. Set an app to Weekly in Settings " +
+                        "→ Payout timing by app to see its next deposit here.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -75,8 +78,8 @@ fun PayoutForecastCard(
             } else if (weekly.isNotEmpty()) {
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "No pending weekly payout recorded yet. Money shows here once a weekly app " +
-                        "holds earnings that have not landed.",
+                    "No pending weekly payout yet. Log a shift on a weekly app and its next " +
+                        "deposit shows here.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -94,7 +97,7 @@ fun PayoutForecastCard(
                 OutlinedButton(
                     onClick = onImport,
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text("Import payouts from text or screenshot") }
+                ) { Text(stringResource(R.string.ui_payoutforecastcard_import_payouts_from_text_or)) }
             }
         }
     }
@@ -144,7 +147,9 @@ private fun ForecastLine(line: PlatformForecast) {
 }
 
 private fun historyLine(line: PlatformForecast): String {
-    val typical = line.typicalCents ?: return "No landed payouts logged in the last four weeks"
+    val typical = line.typicalCents
+        ?: return "Not enough history yet: no landed payout logged in the last four weeks. " +
+            "Log each payout when it lands to see the usual amount here."
     val range = if (line.lowCents != null && line.highCents != null && line.lowCents != line.highCents) {
         " (${Money.format(line.lowCents)}–${Money.format(line.highCents)})"
     } else {

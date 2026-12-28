@@ -37,6 +37,8 @@ import java.time.LocalTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import androidx.compose.ui.res.stringResource
+import com.steven.nightlybudget.R
 
 /**
  * The earnings import: paste the text, or arrive here with the text already read from a screenshot.
@@ -89,7 +91,7 @@ fun ImportEarningsDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Import earnings") },
+        title = { Text(stringResource(R.string.ui_importearnings_import_earnings)) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -121,7 +123,7 @@ fun ImportEarningsDialog(
                 BudgetField(
                     value = text,
                     onValueChange = { text = it },
-                    label = { Text("Paste earnings text") },
+                    label = { Text(stringResource(R.string.ui_importearnings_paste_earnings_text)) },
                     minLines = 4,
                     maxLines = 8,
                     modifier = Modifier.fillMaxWidth(),
@@ -202,6 +204,6 @@ fun ImportEarningsDialog(
                 onClick = { onImport(plan) },
             ) { Text(if (plan.isEmpty) "Import" else "Import ${plan.nights}") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) } },
     )
 }

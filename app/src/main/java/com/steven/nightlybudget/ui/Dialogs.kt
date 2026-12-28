@@ -62,6 +62,8 @@ import java.time.LocalTime
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.roundToInt
+import androidx.compose.ui.res.stringResource
+import com.steven.nightlybudget.R
 
 /** 320 minutes as "5.33", 300 as "5", and a night with no hours recorded as blank. */
 private fun hoursDraft(minutes: Int): String {
@@ -104,7 +106,7 @@ fun ConfirmDialog(
                 Text(confirmLabel, color = MaterialTheme.colorScheme.error)
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) } },
     )
 }
 
@@ -122,7 +124,7 @@ fun DraftMoneyField(
         onValueChange = onValueChange,
         label = { Text(label) },
         prefix = { Text("$") },
-        placeholder = { Text("0.00") },
+        placeholder = { Text(stringResource(R.string.ui_balancesscreen_0_00)) },
         singleLine = true,
         isError = invalid,
         // A figure, not a sentence: the same type the ledger uses, so $60.00 and $600.00 line up
@@ -131,7 +133,7 @@ fun DraftMoneyField(
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         supportingText = when {
             invalid -> {
-                { Text("Use a number like 12.50") }
+                { Text(stringResource(R.string.ui_components_use_a_number_like_12)) }
             }
             supporting != null -> {
                 { Text(supporting) }
@@ -482,7 +484,7 @@ fun ShiftDialog(
                             BudgetField(
                                 value = adjustmentText,
                                 onValueChange = { adjustmentText = it },
-                                label = { Text("Adjustment (+/-)") },
+                                label = { Text(stringResource(R.string.ui_dialogs_adjustment)) },
                                 singleLine = true,
                                 isError = adjustment == null || adjustmentTooBig,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -501,7 +503,7 @@ fun ShiftDialog(
                         BudgetField(
                             value = adjustmentNote,
                             onValueChange = { adjustmentNote = it },
-                            label = { Text("What the adjustment was for") },
+                            label = { Text(stringResource(R.string.ui_dialogs_what_the_adjustment_was_for)) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -542,7 +544,7 @@ fun ShiftDialog(
                                     onClick = {
                                         costs = costs.filterIndexed { position, _ -> position != index }
                                     },
-                                ) { Text("Remove") }
+                                ) { Text(stringResource(R.string.ui_dialogs_remove)) }
                             }
                         }
                         Row(
@@ -552,7 +554,7 @@ fun ShiftDialog(
                             BudgetField(
                                 value = costLabel,
                                 onValueChange = { costLabel = it },
-                                label = { Text("What for") },
+                                label = { Text(stringResource(R.string.ui_dialogs_what_for)) },
                                 singleLine = true,
                                 modifier = Modifier.weight(1f),
                             )
@@ -572,7 +574,7 @@ fun ShiftDialog(
                                 costLabel = ""
                                 costText = ""
                             },
-                        ) { Text("Add cost") }
+                        ) { Text(stringResource(R.string.ui_dialogs_add_cost)) }
                         if (costs.isNotEmpty()) {
                             Text(
                                 "${Money.format(other)} of other costs on this night.",
@@ -641,7 +643,7 @@ fun ShiftDialog(
                     BudgetField(
                         value = milesText,
                         onValueChange = { milesText = it },
-                        label = { Text("Miles driven") },
+                        label = { Text(stringResource(R.string.ui_closeoutdialog_miles_driven)) },
                         singleLine = true,
                         enabled = derived?.measured != true,
                         isError = milesText.isNotBlank() && miles == null,
@@ -663,7 +665,7 @@ fun ShiftDialog(
                         onValueChange = { text ->
                             odometerText = text.filter { it.isDigit() || it == '.' }
                         },
-                        label = { Text("Odometer now") },
+                        label = { Text(stringResource(R.string.ui_closeoutdialog_odometer_now)) },
                         singleLine = true,
                         isError = derived?.problem != null,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -720,7 +722,7 @@ fun ShiftDialog(
                     BudgetField(
                         value = hoursText,
                         onValueChange = { hoursText = it },
-                        label = { Text("Hours on the clock") },
+                        label = { Text(stringResource(R.string.ui_dialogs_hours_on_the_clock)) },
                         singleLine = true,
                         enabled = !splitCloseOut,
                         isError = hoursText.isNotBlank() && hours == null,
@@ -793,9 +795,9 @@ fun ShiftDialog(
                         )
                     onSubmit(preserveShiftCashRides(updatedShift, amounts))
                 },
-            ) { Text("Save") }
+            ) { Text(stringResource(R.string.ui_dialogs_save)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) } },
     )
 
     if (startPicker) {
@@ -805,7 +807,7 @@ fun ShiftDialog(
         )
         AlertDialog(
             onDismissRequest = { startPicker = false },
-            title = { Text("Shift started") },
+            title = { Text(stringResource(R.string.ui_dialogs_shift_started)) },
             text = {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     TimePicker(state = picker)
@@ -824,9 +826,9 @@ fun ShiftDialog(
                         start = LocalTime.of(picker.hour, picker.minute)
                         startPicker = false
                     },
-                ) { Text("Set time") }
+                ) { Text(stringResource(R.string.ui_dialogs_set_time)) }
             },
-            dismissButton = { TextButton(onClick = { startPicker = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { startPicker = false }) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) } },
         )
     }
 }
@@ -887,7 +889,7 @@ fun FillUpDialog(
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Log a fill-up") },
+        title = { Text(stringResource(R.string.ui_dialogs_log_a_fill_up)) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -917,8 +919,8 @@ fun FillUpDialog(
                     BudgetField(
                         value = odometerText,
                         onValueChange = { odometerText = it },
-                        label = { Text("Odometer") },
-                        suffix = { Text("mi") },
+                        label = { Text(stringResource(R.string.ui_dialogs_odometer)) },
+                        suffix = { Text(stringResource(R.string.ui_dialogs_mi)) },
                         singleLine = true,
                         isError = odometerText.isNotBlank() && odometer == null,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -927,8 +929,8 @@ fun FillUpDialog(
                     BudgetField(
                         value = gallonsText,
                         onValueChange = { gallonsText = it },
-                        label = { Text("Gallons") },
-                        suffix = { Text("gal") },
+                        label = { Text(stringResource(R.string.ui_dialogs_gallons)) },
+                        suffix = { Text(stringResource(R.string.ui_dialogs_gal)) },
                         singleLine = true,
                         isError = gallonsText.isNotBlank() && gallons == null,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -995,9 +997,9 @@ fun FillUpDialog(
                         ),
                     )
                 },
-            ) { Text("Save") }
+            ) { Text(stringResource(R.string.ui_dialogs_save)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) } },
     )
 }
 
@@ -1036,7 +1038,7 @@ fun DueRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (date != null) TextButton(onClick = { onSet(null, null) }) { Text("Clear") }
+            if (date != null) TextButton(onClick = { onSet(null, null) }) { Text(stringResource(R.string.ui_components_clear)) }
         }
         if (supporting != null) {
             Text(
@@ -1065,10 +1067,10 @@ fun DueRow(
                             step = DueStep.TIME
                         }
                     },
-                ) { Text("Next") }
+                ) { Text(stringResource(R.string.ui_dialogs_next)) }
             },
             dismissButton = {
-                TextButton(onClick = { step = DueStep.CLOSED }) { Text("Cancel") }
+                TextButton(onClick = { step = DueStep.CLOSED }) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) }
             },
         ) {
             DatePicker(state = picker)
@@ -1124,10 +1126,10 @@ fun DueTimeDialog(
         },
         confirmButton = {
             TextButton(onClick = { onSet(LocalTime.of(picker.hour, picker.minute)) }) {
-                Text("Set time")
+                Text(stringResource(R.string.ui_dialogs_set_time))
             }
         },
-        dismissButton = { TextButton(onClick = { onSet(null) }) { Text("Any time") } },
+        dismissButton = { TextButton(onClick = { onSet(null) }) { Text(stringResource(R.string.ui_dialogs_any_time)) } },
     )
 }
 
@@ -1193,7 +1195,7 @@ fun ItemDialog(
                 BudgetField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Name") },
+                    label = { Text(stringResource(R.string.ui_dialogs_name)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -1240,7 +1242,7 @@ fun ItemDialog(
                         Stops.COUNT -> BudgetField(
                             value = countText,
                             onValueChange = { text -> countText = text.filter(Char::isDigit).take(3) },
-                            label = { Text("Payments in total") },
+                            label = { Text(stringResource(R.string.ui_dialogs_payments_in_total)) },
                             singleLine = true,
                             isError = repeatCount == null || repeatCount <= paidSoFar,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -1286,7 +1288,7 @@ fun ItemDialog(
                         FilterChip(
                             selected = payingAccount == null,
                             onClick = { payingAccount = null },
-                            label = { Text("Any account") },
+                            label = { Text(stringResource(R.string.ui_dialogs_any_account)) },
                         )
                         accounts.forEach { account ->
                             FilterChip(
@@ -1406,9 +1408,9 @@ fun ItemDialog(
                         ),
                     )
                 },
-            ) { Text("Save") }
+            ) { Text(stringResource(R.string.ui_dialogs_save)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) } },
     )
 }
 
@@ -1486,11 +1488,11 @@ fun ReserveDialog(
         },
         confirmButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = onDismiss) { Text("Cancel") }
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) }
                 TextButton(enabled = canRelease, onClick = { onRelease(amount ?: 0L) }) {
-                    Text("Release")
+                    Text(stringResource(R.string.ui_dialogs_release))
                 }
-                TextButton(enabled = canHold, onClick = { onHold(amount ?: 0L) }) { Text("Hold") }
+                TextButton(enabled = canHold, onClick = { onHold(amount ?: 0L) }) { Text(stringResource(R.string.ui_dialogs_hold)) }
             }
         },
     )
@@ -1651,12 +1653,12 @@ fun PaymentDialog(
                     OutlinedButton(
                         onClick = { fillFromBalances() },
                         modifier = Modifier.weight(1f),
-                    ) { Text("Fill from balances") }
+                    ) { Text(stringResource(R.string.ui_dialogs_fill_from_balances)) }
                     if (suggestion.hasSuggestion) {
                         OutlinedButton(
                             onClick = { fill(suggestion.allocations) },
                             modifier = Modifier.weight(1f),
-                        ) { Text("Use suggestion") }
+                        ) { Text(stringResource(R.string.ui_dialogs_use_suggestion)) }
                     }
                 }
             }
@@ -1679,7 +1681,7 @@ fun PaymentDialog(
                 )
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) } },
     )
 }
 
@@ -1811,7 +1813,7 @@ fun OfferDialog(
                     BudgetField(
                         value = milesText,
                         onValueChange = { milesText = it },
-                        label = { Text("Miles") },
+                        label = { Text(stringResource(R.string.ui_coachscreen_miles)) },
                         singleLine = true,
                         isError = milesText.isNotBlank() && miles == null,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -1822,7 +1824,7 @@ fun OfferDialog(
                     BudgetField(
                         value = minutesText,
                         onValueChange = { minutesText = it },
-                        label = { Text("Total minutes") },
+                        label = { Text(stringResource(R.string.ui_coachscreen_total_minutes)) },
                         singleLine = true,
                         isError = minutesText.isNotBlank() && minutes == null,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -1831,7 +1833,7 @@ fun OfferDialog(
                     BudgetField(
                         value = pickupText,
                         onValueChange = { pickupText = it },
-                        label = { Text("Pickup min") },
+                        label = { Text(stringResource(R.string.ui_coachscreen_pickup_min)) },
                         singleLine = true,
                         isError = pickupTooLong,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -1849,7 +1851,7 @@ fun OfferDialog(
                     BudgetField(
                         value = returnMilesText,
                         onValueChange = { returnMilesText = it },
-                        label = { Text("Miles home") },
+                        label = { Text(stringResource(R.string.ui_dialogs_miles_home)) },
                         singleLine = true,
                         isError = returnMilesText.isNotBlank() && returnMiles == null,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -1858,7 +1860,7 @@ fun OfferDialog(
                     BudgetField(
                         value = returnMinutesText,
                         onValueChange = { returnMinutesText = it },
-                        label = { Text("Min home") },
+                        label = { Text(stringResource(R.string.ui_dialogs_min_home)) },
                         singleLine = true,
                         isError = returnMinutes !in 0..600,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -1882,12 +1884,12 @@ fun OfferDialog(
                         FilterChip(
                             selected = accepted,
                             onClick = { accepted = true },
-                            label = { Text("Accepted") },
+                            label = { Text(stringResource(R.string.ui_dialogs_accepted)) },
                         )
                         FilterChip(
                             selected = !accepted,
                             onClick = { accepted = false },
-                            label = { Text("Declined") },
+                            label = { Text(stringResource(R.string.ui_dialogs_declined)) },
                         )
                     }
                 }
@@ -1944,9 +1946,9 @@ fun OfferDialog(
                         ),
                     )
                 },
-            ) { Text("Save") }
+            ) { Text(stringResource(R.string.ui_dialogs_save)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) } },
     )
 }
 
@@ -2063,7 +2065,7 @@ fun BlockDialog(
                     BudgetField(
                         value = estimateText,
                         onValueChange = { estimateText = it.filter { char -> char.isDigit() } },
-                        label = { Text("Est. time (min)") },
+                        label = { Text(stringResource(R.string.ui_dialogs_est_time_min)) },
                         singleLine = true,
                         isError = estimateText.isNotBlank() && estimate == null,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -2072,7 +2074,7 @@ fun BlockDialog(
                     BudgetField(
                         value = actualText,
                         onValueChange = { actualText = it.filter { char -> char.isDigit() } },
-                        label = { Text("Actual time (min)") },
+                        label = { Text(stringResource(R.string.ui_dialogs_actual_time_min)) },
                         singleLine = true,
                         isError = actualText.isNotBlank() && actual == null,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -2140,8 +2142,8 @@ fun BlockDialog(
         },
         dismissButton = {
             Row {
-                if (onDelete != null) TextButton(onClick = onDelete) { Text("Delete") }
-                TextButton(onClick = onDismiss) { Text("Cancel") }
+                if (onDelete != null) TextButton(onClick = onDelete) { Text(stringResource(R.string.ui_dialogs_delete)) }
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) }
             }
         },
     )
@@ -2173,7 +2175,7 @@ fun TipDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add a tip") },
+        title = { Text(stringResource(R.string.ui_dialogs_add_a_tip)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
@@ -2233,9 +2235,9 @@ fun TipDialog(
                     lastAdded = "${platform.label} +${Money.format(amount)} tip"
                     amountText = ""
                 },
-            ) { Text("Add tip") }
+            ) { Text(stringResource(R.string.ui_dialogs_add_tip)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_dialogs_done)) } },
     )
 }
 
@@ -2264,7 +2266,7 @@ fun FoodDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Log food") },
+        title = { Text(stringResource(R.string.ui_dialogs_log_food)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
@@ -2310,9 +2312,9 @@ fun FoodDialog(
                     onSubmit(amount, account)
                     onDismiss()
                 },
-            ) { Text("Log it") }
+            ) { Text(stringResource(R.string.ui_dialogs_log_it)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) } },
     )
 }
 
@@ -2340,7 +2342,7 @@ fun SpendDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Log a spend") },
+        title = { Text(stringResource(R.string.ui_balancesscreen_log_a_spend)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
@@ -2353,7 +2355,7 @@ fun SpendDialog(
                 BudgetField(
                     value = what,
                     onValueChange = { what = it.take(40) },
-                    label = { Text("What for") },
+                    label = { Text(stringResource(R.string.ui_dialogs_what_for)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -2399,9 +2401,9 @@ fun SpendDialog(
                     onSubmit(what.trim(), amount, account)
                     onDismiss()
                 },
-            ) { Text("Log it") }
+            ) { Text(stringResource(R.string.ui_dialogs_log_it)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) } },
     )
 }
 
@@ -2432,7 +2434,7 @@ fun ExpenseDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add an expense") },
+        title = { Text(stringResource(R.string.ui_dialogs_add_an_expense)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
@@ -2444,7 +2446,7 @@ fun ExpenseDialog(
                 BudgetField(
                     value = what,
                     onValueChange = { what = it.take(60) },
-                    label = { Text("What for") },
+                    label = { Text(stringResource(R.string.ui_dialogs_what_for)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -2462,7 +2464,7 @@ fun ExpenseDialog(
                     FilterChip(
                         selected = account == null,
                         onClick = { paidFrom = null },
-                        label = { Text("Not yet") },
+                        label = { Text(stringResource(R.string.ui_dialogs_not_yet)) },
                     )
                     state.visibleAccounts().forEach { candidate ->
                         FilterChip(
@@ -2500,9 +2502,9 @@ fun ExpenseDialog(
                     onSubmit(what.trim(), amount, due, account)
                     onDismiss()
                 },
-            ) { Text("Add it") }
+            ) { Text(stringResource(R.string.ui_dialogs_add_it)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) } },
     )
 }
 
@@ -2530,7 +2532,7 @@ fun StartShiftDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Start shift") },
+        title = { Text(stringResource(R.string.ui_dialogs_start_shift)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
@@ -2544,10 +2546,10 @@ fun StartShiftDialog(
                 )
                 if (customMinutes == null) {
                     TextButton(onClick = { customMinutes = plannedMinutes.coerceIn(60, 720) }) {
-                        Text("Use a different duration")
+                        Text(stringResource(R.string.ui_dialogs_use_a_different_duration))
                     }
                 } else {
-                    TextButton(onClick = { customMinutes = null }) { Text("Use scheduled end") }
+                    TextButton(onClick = { customMinutes = null }) { Text(stringResource(R.string.ui_dialogs_use_scheduled_end)) }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         choices.forEach { option ->
                             FilterChip(
@@ -2561,9 +2563,9 @@ fun StartShiftDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onStart(customMinutes) }) { Text("Start the clock") }
+            TextButton(onClick = { onStart(customMinutes) }) { Text(stringResource(R.string.ui_dialogs_start_the_clock)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) } },
     )
 }
 
@@ -2594,7 +2596,7 @@ fun CashRideDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Cash ride") },
+        title = { Text(stringResource(R.string.ui_dialogs_cash_ride)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
@@ -2652,9 +2654,9 @@ fun CashRideDialog(
                     onSubmit(handed, fare ?: 0L, uber ?: 0L)
                     onDismiss()
                 },
-            ) { Text("Log it") }
+            ) { Text(stringResource(R.string.ui_dialogs_log_it)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) } },
     )
 }
 
@@ -2801,13 +2803,13 @@ fun NightReceiptDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onEdit) { Text("Edit") } },
+        confirmButton = { TextButton(onClick = onEdit) { Text(stringResource(R.string.ui_balancesscreen_edit)) } },
         dismissButton = {
             Row {
                 TextButton(onClick = onDelete) {
                     Text("Delete", color = MaterialTheme.colorScheme.error)
                 }
-                TextButton(onClick = onDismiss) { Text("Close") }
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_dialogs_close)) }
             }
         },
     )
@@ -2892,7 +2894,7 @@ fun VehicleDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("What the car costs") },
+        title = { Text(stringResource(R.string.ui_dialogs_what_the_car_costs)) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -2921,7 +2923,7 @@ fun VehicleDialog(
                         BudgetField(
                             value = efficiencyText,
                             onValueChange = { efficiencyText = it },
-                            label = { Text("Miles / kWh") },
+                            label = { Text(stringResource(R.string.ui_dialogs_miles_kwh)) },
                             singleLine = true,
                             isError = efficiencyText.isNotBlank() && efficiency <= 0,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -2956,8 +2958,8 @@ fun VehicleDialog(
                     BudgetField(
                         value = yearlyMilesText,
                         onValueChange = { yearlyMilesText = it },
-                        label = { Text("Miles a year") },
-                        suffix = { Text("mi") },
+                        label = { Text(stringResource(R.string.ui_dialogs_miles_a_year)) },
+                        suffix = { Text(stringResource(R.string.ui_dialogs_mi)) },
                         singleLine = true,
                         isError = yearlyMilesText.isNotBlank() && yearlyMiles == null,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -2986,8 +2988,8 @@ fun VehicleDialog(
                     BudgetField(
                         value = allowanceText,
                         onValueChange = { allowanceText = it },
-                        label = { Text("Included / week") },
-                        suffix = { Text("mi") },
+                        label = { Text(stringResource(R.string.ui_dialogs_included_week)) },
+                        suffix = { Text(stringResource(R.string.ui_dialogs_mi)) },
                         singleLine = true,
                         isError = allowanceText.isNotBlank() && allowance == null,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -3028,9 +3030,9 @@ fun VehicleDialog(
                         ),
                     )
                 },
-            ) { Text("Save") }
+            ) { Text(stringResource(R.string.ui_dialogs_save)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) } },
     )
 }
 
@@ -3075,8 +3077,8 @@ fun GoalDialog(
                 BudgetField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("What for") },
-                    placeholder = { Text("Transmission, deposit, a week off") },
+                    label = { Text(stringResource(R.string.ui_dialogs_what_for)) },
+                    placeholder = { Text(stringResource(R.string.ui_dialogs_transmission_deposit_a_week_off)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -3129,8 +3131,8 @@ fun GoalDialog(
                         ),
                     )
                 },
-            ) { Text("Save") }
+            ) { Text(stringResource(R.string.ui_dialogs_save)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) } },
     )
 }

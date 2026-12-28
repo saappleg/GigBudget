@@ -41,6 +41,8 @@ import com.steven.nightlybudget.domain.PriceDrift
 import com.steven.nightlybudget.domain.Repeat
 import com.steven.nightlybudget.domain.TargetResult
 import java.util.UUID
+import androidx.compose.ui.res.stringResource
+import com.steven.nightlybudget.R
 
 @Composable
 fun ItemsScreen(
@@ -91,7 +93,7 @@ fun ItemsScreen(
             ) {
                 Icon(Icons.Filled.Add, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text("Add bill or goal")
+                Text(stringResource(R.string.ui_itemsscreen_add_bill_or_goal))
             }
             Spacer(Modifier.height(8.dp))
             // Not everything is a bill with a date, a repeat and an envelope. This is the one-line
@@ -101,7 +103,7 @@ fun ItemsScreen(
                 onClick = { addingExpense = true },
                 interactionSource = expensePress,
                 modifier = Modifier.fillMaxWidth().pressScale(expensePress),
-            ) { Text("Add an expense · no date or repeat") }
+            ) { Text(stringResource(R.string.ui_itemsscreen_add_an_expense_no_date)) }
         }
 
         item(key = "summary") {
@@ -629,7 +631,7 @@ private fun ItemCard(
             ) {
                 // Skipping a part-paid bill would strand the money already handed over.
                 if (Repeat.isRepeat(item) && !item.partPaid) {
-                    TextButton(onClick = onSkip) { Text("Skip next") }
+                    TextButton(onClick = onSkip) { Text(stringResource(R.string.ui_itemsscreen_skip_next)) }
                 }
                 TextButton(onClick = onPause) {
                     Text(if (item.paused) "Resume" else "Pause")

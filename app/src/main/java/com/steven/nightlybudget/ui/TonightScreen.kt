@@ -97,6 +97,8 @@ import java.time.LocalTime
 import java.util.UUID
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.ui.res.stringResource
+import com.steven.nightlybudget.R
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -313,7 +315,7 @@ fun TonightScreen(
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(onClick = onRecover, modifier = Modifier.weight(1f)) {
-                                Text("Open the copy")
+                                Text(stringResource(R.string.ui_tonightscreen_open_the_copy))
                             }
                             OutlinedButton(onClick = onDiscardRecovery, modifier = Modifier.weight(1f)) {
                                 Text("Discard", maxLines = 1)
@@ -391,7 +393,7 @@ fun TonightScreen(
                             color = MaterialTheme.colorScheme.onTertiaryContainer,
                             modifier = Modifier.weight(1f),
                         )
-                        TextButton(onClick = onRefreshNight) { Text("Repair") }
+                        TextButton(onClick = onRefreshNight) { Text(stringResource(R.string.ui_tonightscreen_repair)) }
                     }
                 }
             }
@@ -422,7 +424,7 @@ fun TonightScreen(
                     enabled = next != null && state.activeShiftStartedAt == null,
                     interactionSource = skipPress,
                     modifier = Modifier.fillMaxWidth().pressScale(skipPress),
-                ) { Text("Skip night") }
+                ) { Text(stringResource(R.string.ui_explanations_skip_night)) }
                 Text(
                     "Use the + button (Quick log) for food, spends, cash rides or a shift without " +
                         "starting the timer. Gas is logged on Money.",
@@ -434,7 +436,7 @@ fun TonightScreen(
                     onClick = onOpenMount,
                     interactionSource = mountPress,
                     modifier = Modifier.fillMaxWidth().pressScale(mountPress),
-                ) { Text("Mount mode · big numbers, screen stays on") }
+                ) { Text(stringResource(R.string.ui_tonightscreen_mount_mode_big_numbers_screen)) }
                 val scanPress = remember { MutableInteractionSource() }
                 OutlinedButton(
                     onClick = {
@@ -459,7 +461,7 @@ fun TonightScreen(
                     onClick = { importingEarnings = true },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("Import earnings from Uber or Lyft")
+                    Text(stringResource(R.string.ui_tonightscreen_import_earnings_from_uber_or))
                 }
                 if (skipsToUndo.isNotEmpty()) {
                     TextButton(
@@ -630,7 +632,7 @@ fun TonightScreen(
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                             modifier = Modifier.weight(1f),
                         )
-                        TextButton(onClick = { actions.setSkipped(today, false) }) { Text("Undo") }
+                        TextButton(onClick = { actions.setSkipped(today, false) }) { Text(stringResource(R.string.ui_balancesscreen_undo)) }
                     }
                 }
             }
@@ -751,7 +753,7 @@ fun TonightScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    TextButton(onClick = { loggingShift = true }) { Text("Log your first shift") }
+                    TextButton(onClick = { loggingShift = true }) { Text(stringResource(R.string.ui_tonightscreen_log_your_first_shift)) }
                 }
             }
         }
@@ -791,24 +793,24 @@ fun TonightScreen(
             )
             if (state.activeShiftStartedAt == null) {
                 DropdownMenuItem(
-                    text = { Text("Log shift") },
+                    text = { Text(stringResource(R.string.ui_tonightscreen_log_shift)) },
                     onClick = { quickActionsOpen = false; loggingShift = true },
                 )
             }
             DropdownMenuItem(
-                text = { Text("Log food") },
+                text = { Text(stringResource(R.string.ui_dialogs_log_food)) },
                 onClick = { quickActionsOpen = false; loggingFood = true },
             )
             DropdownMenuItem(
-                text = { Text("Log a spend") },
+                text = { Text(stringResource(R.string.ui_balancesscreen_log_a_spend)) },
                 onClick = { quickActionsOpen = false; loggingSpend = true },
             )
             DropdownMenuItem(
-                text = { Text("Log cash ride") },
+                text = { Text(stringResource(R.string.ui_tonightscreen_log_cash_ride)) },
                 onClick = { quickActionsOpen = false; loggingCashRide = true },
             )
             DropdownMenuItem(
-                text = { Text("Add a tip") },
+                text = { Text(stringResource(R.string.ui_dialogs_add_a_tip)) },
                 onClick = { quickActionsOpen = false; tipping = true },
             )
         }
@@ -1271,7 +1273,7 @@ private fun BalanceNudgeCard(
             )
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onCheck, modifier = Modifier.weight(1f)) { Text("Check now") }
+                OutlinedButton(onClick = onCheck, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.ui_tonightscreen_check_now)) }
                 if (nudge.pendingCents > 0L) {
                     Button(onClick = onManagePayouts, modifier = Modifier.weight(1f)) {
                         Text("Review payouts", maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1296,8 +1298,8 @@ private fun MissedNightCard(date: LocalDate, onLog: () -> Unit, onSkip: () -> Un
             )
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onLog, modifier = Modifier.weight(1f)) { Text("Log it") }
-                OutlinedButton(onClick = onSkip, modifier = Modifier.weight(1f)) { Text("Didn't drive") }
+                Button(onClick = onLog, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.ui_dialogs_log_it)) }
+                OutlinedButton(onClick = onSkip, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.ui_tonightscreen_didn_t_drive)) }
             }
         }
     }
@@ -1514,7 +1516,7 @@ private fun UpcomingCard(
 
             if (setAsideEnabled && item.remainingCents > 0L) {
                 TextButton(onClick = onReserve, modifier = Modifier.fillMaxWidth()) {
-                    Text("Reserve money toward this")
+                    Text(stringResource(R.string.ui_tonightscreen_reserve_money_toward_this))
                 }
             }
         }
@@ -1648,14 +1650,14 @@ private fun ShiftTimer(
                         color = MaterialTheme.colorScheme.error,
                     )
                     OutlinedButton(onClick = onEndShift, modifier = Modifier.fillMaxWidth()) {
-                        Text("Finish previous shift")
+                        Text(stringResource(R.string.ui_mountedscreen_finish_previous_shift))
                     }
                 } else {
                     Button(
                         onClick = { choosing = true },
                         enabled = state.settings.shiftMinutesFor(scheduledNight) in 60..720,
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text("Start shift") }
+                    ) { Text(stringResource(R.string.ui_dialogs_start_shift)) }
                 }
                 if (choosing) {
                     val scheduledEndAtMillis = ShiftSchedule.nextEndAtMillis(
@@ -1752,7 +1754,7 @@ private fun ShiftTimer(
                             onEndShift()
                         },
                         modifier = Modifier.weight(1f),
-                    ) { Text("End shift") }
+                    ) { Text(stringResource(R.string.ui_mountedscreen_end_shift)) }
                 }
             }
         }

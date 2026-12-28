@@ -203,4 +203,27 @@ class AccountDialogsTest {
         compose.onNodeWithText("Record repayment").performClick()
         assertEquals(Triple(null, 5_000L, true), outcome)
     }
+
+    @Test
+    fun advanceDialog_depositsToPlatformAndRecordsTheAdvance() {
+        val state = AppState(
+            balances = mapOf(Account.UBER to 2_000L),
+            settings = Settings(backupBalanceLimits = mapOf(Account.UBER to 10_000L)),
+        )
+        var outcome: Pair<Account?, Long>? = null
+        compose.setContent {
+            NightlyBudgetTheme {
+                BackupAdvanceDialog(
+                    state = state,
+                    platform = Account.UBER,
+                    onDismiss = {},
+                    onSubmit = { depositedTo, cents -> outcome = depositedTo to cents },
+                )
+            }
+        }
+        compose.onNodeWithText("No, add the cash and record the debt").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("50")
+        compose.onNodeWithText("Record advance").performClick()
+        assertEquals(Account.UBER to 5_000L, outcome)
+    }
 }

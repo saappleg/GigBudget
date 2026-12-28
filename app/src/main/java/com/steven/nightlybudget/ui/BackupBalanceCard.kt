@@ -239,17 +239,19 @@ private fun BackupLimitSelector(
 }
 
 @Composable
-private fun BackupAdvanceDialog(
+fun BackupAdvanceDialog(
     state: AppState,
     platform: Account,
     onDismiss: () -> Unit,
     onSubmit: (Account?, Long) -> Unit,
 ) {
     var amountText by rememberSaveable(platform) { mutableStateOf("") }
-    var depositedTo by rememberSaveable(platform) { mutableStateOf(platform) }
+    // Saved as an id: an Account holds fields Android's saved state cannot store.
+    var depositedToId by rememberSaveable(platform) { mutableStateOf(platform.id) }
     var alreadyReflected by rememberSaveable(platform) { mutableStateOf<Boolean?>(null) }
     val amount = Money.parseToCents(amountText)
     val choices = (state.visibleAccounts() + platform).distinct()
+    val depositedTo = choices.firstOrNull { it.id == depositedToId } ?: platform
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Record ${platform.label} advance") },
@@ -278,7 +280,7 @@ private fun BackupAdvanceDialog(
                     }
                 }
                 if (alreadyReflected == false) {
-                    AccountChoice("Deposit to", depositedTo, choices) { depositedTo = it }
+                    AccountChoice("Deposit to", depositedTo, choices) { depositedToId = it.id }
                 } else if (alreadyReflected == true) {
                     Text(stringResource(R.string.ui_backupbalancecard_choose_this_if_plaid_or))
                 }
@@ -315,13 +317,15 @@ fun BackupRepaymentDialog(
     val owed = state.backupBalanceOwed(platform)
     val pending = state.pendingBalance(platform)
     var amountText by rememberSaveable(platform) { mutableStateOf("") }
-    var paidFrom by rememberSaveable(platform) { mutableStateOf(platform) }
+    // Saved as an id: an Account holds fields Android's saved state cannot store.
+    var paidFromId by rememberSaveable(platform) { mutableStateOf(platform.id) }
     var alreadyReflected by rememberSaveable(platform) { mutableStateOf(false) }
     // The provider normally keeps a repayment from the weekly payout. When one is waiting, that is
     // the default: it clears the pending amount and lets Payout history count the shortfall.
     var withheld by rememberSaveable(platform) { mutableStateOf(pending > 0L) }
     val amount = Money.parseToCents(amountText)
     val choices = (state.visibleAccounts() + platform).distinct()
+    val paidFrom = choices.firstOrNull { it.id == paidFromId } ?: platform
     val maximum = when {
         withheld -> minOf(owed, pending)
         alreadyReflected -> owed
@@ -362,7 +366,7 @@ fun BackupRepaymentDialog(
                     if (alreadyReflected) {
                         Text(stringResource(R.string.ui_backupbalancecard_only_the_debt_will_decrease))
                     } else {
-                        AccountChoice("Paid from", paidFrom, choices) { paidFrom = it }
+                        AccountChoice("Paid from", paidFrom, choices) { paidFromId = it.id }
                     }
                 }
                 DraftMoneyField(

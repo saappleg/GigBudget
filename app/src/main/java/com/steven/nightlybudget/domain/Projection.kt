@@ -86,7 +86,7 @@ object Projection {
     ): CashProjection {
         // Only weekly-platform earnings arrive later. Instant platforms are already spendable and
         // must not be projected a second time.
-        val waiting = Account.GIGS.associateWith { platform ->
+        val waiting = state.gigAccounts().associateWith { platform ->
             if (state.payoutTiming(platform) == PayoutTiming.WEEKLY) {
                 state.pendingBalance(platform)
             } else {
@@ -112,7 +112,7 @@ object Projection {
         // left in the pool: guessing an account would put a red number on the wrong row.
         val named = state.items.filter { it.payingAccount != null }.associateBy { it.id }
         val anyNamed = named.isNotEmpty()
-        val accounts = Account.entries.mapNotNull accountLoop@{ account ->
+        val accounts = state.allAccounts().mapNotNull accountLoop@{ account ->
             val own = horizon.rows.filter { row -> named[row.itemId]?.payingAccount == account }
             val waitingHere = waiting[account] ?: 0L
             // An account is worth showing if it pays a named bill, or if it holds money while some

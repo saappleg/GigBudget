@@ -46,10 +46,10 @@ data class PayoutReading(
 object PayoutCheck {
     const val DEFAULT_WEEKS = 4
 
-    /** Every gig app can send a payout; cash and the bank are where the money ends up. */
-    val platforms = Account.GIGS
-
     fun read(state: AppState, today: LocalDate, weeks: Int = DEFAULT_WEEKS): PayoutReading {
+        // Every gig app in the budget can send a payout, the built-ins and the driver's own alike;
+        // cash and the bank are where the money ends up.
+        val platforms = state.gigAccounts()
         val span = weeks.coerceIn(1, 26)
         val currentStart = Dates.payWeekStart(today, state.settings.payoutDay)
         val start = currentStart.minusWeeks(span - 1L)

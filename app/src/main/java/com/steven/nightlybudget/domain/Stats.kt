@@ -214,8 +214,10 @@ object Stats {
         val rows = worked.filter { own(it) > 0L }
         // Only a night this platform had to itself can lend its hours to this platform's rate.
         val solo = rows.filter { shift ->
-            Account.GIGS.filter { it != platform }
-                .sumOf { shift.earningsFor(it) + shift.tipsFor(it) } == 0L
+            shift.gigAccountsOn.none { other ->
+                other != platform &&
+                    (shift.earningsFor(other) > 0L || shift.tipsFor(other) > 0L)
+            }
         }
         val mine = offers.filter { it.platform == platform }
         return PlatformStat(

@@ -1,6 +1,7 @@
 package com.steven.nightlybudget.ui
 
 import com.steven.nightlybudget.domain.Account
+import com.steven.nightlybudget.domain.AccountKind
 import com.steven.nightlybudget.domain.BudgetItem
 import com.steven.nightlybudget.domain.CarCost
 import com.steven.nightlybudget.domain.FillUp
@@ -115,6 +116,12 @@ interface AppActions {
 
     /** Show or hide one gig app in every picker; logged nights and balances are kept. */
     fun setPlatformEnabled(platform: Account, enabled: Boolean)
+
+    /** Adds a bank, cash or gig account of the driver's own. False when the name is blank or taken. */
+    fun addAccount(label: String, kind: AccountKind): Boolean
+
+    /** Removes an added account once it is empty and pays no open bill. */
+    fun removeAccount(account: Account): Boolean
 
     /** The payout arrived: pending platform money becomes spendable. */
     fun markPayoutLanded()
@@ -338,6 +345,8 @@ object NoopActions : AppActions {
     override fun setPayoutTiming(platform: Account, timing: PayoutTiming) = Unit
     override fun setInstantPayoutFee(platform: Account, cents: Long) = Unit
     override fun setPlatformEnabled(platform: Account, enabled: Boolean) = Unit
+    override fun addAccount(label: String, kind: AccountKind): Boolean = false
+    override fun removeAccount(account: Account): Boolean = false
     override fun markPayoutLanded() = Unit
     override fun markPayoutLanded(platform: Account, cents: Long) = Unit
     override fun setPaused(itemId: String, paused: Boolean) = Unit

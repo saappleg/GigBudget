@@ -128,9 +128,7 @@ data class TonightNumber(
             if (platformBalances.isEmpty()) {
                 return "Uber ${Money.format(uberCents)} · Lyft ${Money.format(lyftCents)}"
             }
-            val ordered = Account.GIGS.mapNotNull { platform ->
-                platformBalances[platform]?.let { platform to it }
-            }
+            val ordered = platformBalances.entries.map { (platform, cents) -> platform to cents }
             // An app with nothing in it is left out; when they are all empty the first app still
             // gets its zero printed, so the line never becomes blank.
             val shown = ordered.filter { it.second != 0L }.ifEmpty { ordered.take(1) }

@@ -79,6 +79,17 @@ class SettingsSearchTest {
     }
 
     @Test
+    fun accountManagerHasItsOwnSearchEntry() {
+        val result = SettingsSearch.find("add account").first()
+        assertEquals("Add or remove accounts", result.title)
+        assertEquals("gigs", result.sectionKey)
+        assertEquals("Accounts & apps", result.sectionTitle)
+        assertEquals("gigs", SettingsSearch.find("second bank").first().sectionKey)
+        // Plaid still belongs to Privacy & security, not to the accounts panel.
+        assertEquals("security", SettingsSearch.find("plaid").first().sectionKey)
+    }
+
+    @Test
     fun resultsKeepTheScreenOrder() {
         val results = SettingsSearch.find("export")
         val keys = results.map { it.sectionKey }

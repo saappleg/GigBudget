@@ -355,6 +355,13 @@ private fun sourceColor(source: EarningsSource): Int = when (source.account) {
     Account.CASH -> HERO_ACCENT
     Account.BANK -> 0xFF9AA3ADL.toInt()
     null -> HERO_ACCENT_SOFT
+    // An added account keeps one colour for its slice across redraws.
+    else -> when ((source.account.id.hashCode() and 0x7fffffff) % 4) {
+        0 -> 0xFFFF5A3DL.toInt()
+        1 -> 0xFF2AA9E0L.toInt()
+        2 -> 0xFFFF9900L.toInt()
+        else -> 0xFF9AA3ADL.toInt()
+    }
 }
 
 private fun withAlpha(color: Int, alpha: Int): Int =

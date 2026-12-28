@@ -755,7 +755,7 @@ private fun NightRow(shift: Shift, floorCents: Long, onOpen: () -> Unit) {
             Text(
                 text = buildString {
                     append(
-                        Account.GIGS
+                        shift.gigAccountsOn
                             .mapNotNull { platform ->
                                 shift.earningsFor(platform).takeIf { it > 0L }
                                     ?.let { "${platform.label} ${Money.format(it)}" }

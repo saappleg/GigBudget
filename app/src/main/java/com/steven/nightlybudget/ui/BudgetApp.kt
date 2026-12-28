@@ -128,7 +128,9 @@ fun BudgetApp(
     // content so changing tabs does not silently discard numbers the driver has not saved yet.
     // Only accounts the driver actually edited are held here: untouched ones keep following the
     // saved balance, so logging a spend or a transfer elsewhere no longer wipes typed numbers.
-    val balanceAccounts = remember(state.settings.enabledPlatforms) { state.visibleAccounts() }
+    val balanceAccounts = remember(state.settings.enabledPlatforms, state.settings.customAccounts) {
+        state.visibleAccounts()
+    }
     var editedBalances by remember(balanceAccounts) { mutableStateOf<Map<Account, String>>(emptyMap()) }
     val balanceDrafts = remember(editedBalances, state.balances, balanceAccounts) {
         balanceAccounts.associateWith { account ->

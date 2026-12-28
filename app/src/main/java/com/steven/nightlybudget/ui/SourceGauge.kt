@@ -50,6 +50,11 @@ fun sourceGaugeSegments(sources: List<EarningsSource>): List<SourceGaugeSegment>
             Account.FLEX -> palette.tertiary
             Account.CASH -> palette.primary
             Account.BANK, null -> palette.onSurfaceVariant
+            // An added account gets one of the theme's accent roles, always the same one for the
+            // same account so its slice keeps its colour from night to night.
+            else -> listOf(palette.tertiary, palette.error, palette.secondary, palette.primary)[
+                (source.account.id.hashCode() and 0x7fffffff) % 4
+            ]
         }
         SourceGaugeSegment(source.label, source.cents, color)
     }

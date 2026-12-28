@@ -5,6 +5,7 @@ import android.util.AtomicFile
 import java.io.FileOutputStream
 import com.steven.nightlybudget.domain.MoneyActivity
 import com.steven.nightlybudget.domain.Account
+import com.steven.nightlybudget.domain.AccountKind
 import com.steven.nightlybudget.domain.BackupBalancePrograms
 import com.steven.nightlybudget.domain.AppState
 import com.steven.nightlybudget.domain.BudgetItem
@@ -323,6 +324,35 @@ object BudgetStore {
         return if (file.exists()) file.length() else -1L
     }
 
+    /**
+     * Added and removed account rows from the settings JSON. Rows with an id this app did not
+     * generate, a blank label or an unknown kind are dropped rather than trusted.
+     */
+    private fun readStoredAccounts(settingsJson: JSONObject): Pair<List<Account>, List<Account>> {
+        fun read(array: JSONArray?, limit: Int): List<Account> {
+            if (array == null) return emptyList()
+            val out = mutableListOf<Account>()
+            for (index in 0 until array.length()) {
+                val row = array.optJSONObject(index) ?: continue
+                val id = row.optString("id", "")
+                if (!Account.isCustomId(id) || Account.builtIn(id) != null) continue
+                val label = Account.cleanLabel(row.optString("label", "")) ?: continue
+                val kind = runCatching { AccountKind.valueOf(row.optString("kind", "")) }.getOrNull() ?: continue
+                if (out.any { it.id == id }) continue
+                out += Account(id = id, label = label, kind = kind)
+            }
+            return out.take(limit)
+        }
+        val active = read(settingsJson.optJSONArray("customAccounts"), Account.MAX_CUSTOM_ACCOUNTS)
+        val retired = read(settingsJson.optJSONArray("retiredAccounts"), Account.MAX_CUSTOM_ACCOUNTS + 20)
+            .filter { old -> active.none { it.id == old.id } }
+        return active to retired
+    }
+
+    /** The gig apps a pending split must walk: the built-ins, then any gig app the driver added. */
+    private fun gigAccountsOf(settings: Settings): List<Account> =
+        Account.GIGS + settings.customAccounts.filter { it.gig }
+
     /** Imports must be actual budget exports, never an arbitrary JSON document or a newer schema. */
     fun decodeBackup(json: JSONObject): AppState {
         require(!json.has("schema") || (json.opt("schema") is Number && json.getInt("schema") in 0..SCHEMA)) {
@@ -330,10 +360,12 @@ object BudgetStore {
         }
         val balances = json.optJSONObject("balances") ?: error("Missing account balances")
         val settingsJson = json.optJSONObject("settings") ?: error("Missing settings")
+        val (importedCustom, importedRetired) = readStoredAccounts(settingsJson)
+        val storedAccounts = Account.BUILT_INS + importedCustom + importedRetired
         settingsJson.optJSONArray("enabledPlatforms")?.let { array ->
             for (index in 0 until array.length()) {
                 require(array.optString(index, "").let { name ->
-                    Account.entries.any { it.name == name && it.gig }
+                    storedAccounts.any { it.name == name && it.gig }
                 }) { "Invalid gig app" }
             }
         }
@@ -343,7 +375,7 @@ object BudgetStore {
             value.toDouble() >= 0.0 && value.toDouble() == value.toLong().toDouble()
         // A backup written before an app existed simply has no key for it; that is a zero, not a
         // malformed file. A key that is present still has to be a valid amount.
-        require(Account.entries.all { account ->
+        require(storedAccounts.all { account ->
             !balances.has(account.name) || validCents(balances.opt(account.name))
         }) { "Invalid account balances" }
         for (index in 0 until items.length()) {
@@ -361,7 +393,7 @@ object BudgetStore {
                     val keys = map.keys()
                     while (keys.hasNext()) {
                         val name = keys.next()
-                        require(Account.entries.any { it.name == name && it.gig }) {
+                        require(storedAccounts.any { it.name == name && it.gig }) {
                             "Invalid gig app balance"
                         }
                         require(validCents(map.opt(name))) { "Invalid gig app amount" }
@@ -372,7 +404,7 @@ object BudgetStore {
                 val keys = map.keys()
                 while (keys.hasNext()) {
                     val name = keys.next()
-                    require(Account.entries.any { it.name == name && it.gig }) {
+                    require(storedAccounts.any { it.name == name && it.gig }) {
                         "Invalid pending platform"
                     }
                     require(validCents(map.opt(name))) { "Invalid pending earnings" }
@@ -395,7 +427,7 @@ object BudgetStore {
                     val cost = costs.optJSONObject(index2) ?: error("Invalid night cost")
                     require(validCents(cost.opt("cents"))) { "Invalid night cost" }
                     val paid = cost.optString("account", "")
-                    require(paid.isEmpty() || Account.entries.any { it.name == paid }) {
+                    require(paid.isEmpty() || storedAccounts.any { it.name == paid }) {
                         "Invalid night cost account"
                     }
                 }
@@ -420,9 +452,7 @@ object BudgetStore {
                 require(com.steven.nightlybudget.domain.Dates.parse(block.optString("date")) != null) {
                     "Invalid block date"
                 }
-                val platform = runCatching {
-                    Account.valueOf(block.optString("platform", ""))
-                }.getOrNull()
+                val platform = storedAccounts.firstOrNull { it.name == block.optString("platform", "") }
                 require(platform == Account.SPARK || platform == Account.FLEX) {
                     "Invalid block app"
                 }
@@ -457,7 +487,7 @@ object BudgetStore {
         val markers = shifts.map { it.pendingEarnings?.toMutableMap() ?: mutableMapOf() }
         val unmarked = shifts.indices.filter { shifts[it].pendingEarnings == null }
             .sortedByDescending { shifts[it].date }
-        Account.GIGS.forEach { platform ->
+        gigAccountsOf(settings).forEach { platform ->
             val timing = settings.payoutTimings[platform]
                 ?: if (settings.pendingEnabled) PayoutTiming.WEEKLY else PayoutTiming.INSTANT
             if (timing != PayoutTiming.WEEKLY) return@forEach
@@ -495,10 +525,10 @@ object BudgetStore {
             }
         })
         put("balances", JSONObject().apply {
-            Account.entries.forEach { put(it.name, state.balance(it)) }
+            state.allAccounts().forEach { put(it.name, state.balance(it)) }
         })
         put("pending", JSONObject().apply {
-            Account.entries.forEach { put(it.name, state.pendingBalance(it)) }
+            state.allAccounts().forEach { put(it.name, state.pendingBalance(it)) }
         })
         put("backupBalanceOwed", JSONObject().apply {
             listOf(Account.UBER, Account.LYFT).forEach { account ->
@@ -573,6 +603,24 @@ object BudgetStore {
             put("lastServiceDate", state.settings.lastServiceDate)
             put("logNudgeEnabled", state.settings.logNudgeEnabled)
             put("enabledPlatforms", JSONArray(state.settings.enabledPlatforms.map { it.name }))
+            put("customAccounts", JSONArray().apply {
+                state.settings.customAccounts.forEach { account ->
+                    put(JSONObject().apply {
+                        put("id", account.id)
+                        put("label", account.label)
+                        put("kind", account.kind.name)
+                    })
+                }
+            })
+            put("retiredAccounts", JSONArray().apply {
+                state.settings.retiredAccounts.forEach { account ->
+                    put(JSONObject().apply {
+                        put("id", account.id)
+                        put("label", account.label)
+                        put("kind", account.kind.name)
+                    })
+                }
+            })
             put("themeMode", state.settings.themeMode.name)
             put("tier", state.settings.tier.name)
             put("unlockedFeatures", JSONArray(state.settings.unlockedFeatures.map { it.name }))
@@ -814,17 +862,24 @@ object BudgetStore {
     }
 
     fun decode(json: JSONObject): AppState {
+        val settingsJson = json.optJSONObject("settings") ?: JSONObject()
+        // Added accounts are read first: every saved balance, night and history row is keyed by an
+        // account name, so those names can only be resolved once the driver's own accounts exist.
+        val (customAccounts, retiredAccounts) = readStoredAccounts(settingsJson)
+        val accounts = Account.BUILT_INS + customAccounts
+        val knownAccounts = accounts + retiredAccounts
+        fun accountOf(name: String): Account? = knownAccounts.firstOrNull { it.name == name }
+
         val balancesJson = json.optJSONObject("balances") ?: JSONObject()
-        val balances = Account.entries.associateWith { balancesJson.optLong(it.name, 0L) }
+        val balances = accounts.associateWith { balancesJson.optLong(it.name, 0L) }
         val pendingJson = json.optJSONObject("pending") ?: JSONObject()
-        val pending = Account.entries.associateWith { pendingJson.optLong(it.name, 0L).coerceAtLeast(0L) }
+        val pending = accounts.associateWith { pendingJson.optLong(it.name, 0L).coerceAtLeast(0L) }
             .filterValues { it > 0L }
         val backupOwedJson = json.optJSONObject("backupBalanceOwed") ?: JSONObject()
         val backupBalanceOwed = listOf(Account.UBER, Account.LYFT).associateWith {
             backupOwedJson.optLong(it.name, 0L).coerceIn(0L, BackupBalancePrograms.maximumLimit(it))
         }.filterValues { it > 0L }
 
-        val settingsJson = json.optJSONObject("settings") ?: JSONObject()
         val shiftWindowsJson = settingsJson.optJSONObject("nightShiftWindows") ?: JSONObject()
         val nightShiftWindows = DayOfWeek.entries.mapNotNull { day ->
             val row = shiftWindowsJson.optJSONObject(day.name) ?: return@mapNotNull null
@@ -875,7 +930,7 @@ object BudgetStore {
             setAsideEnabled = settingsJson.optBoolean("setAsideEnabled", false),
             pendingEnabled = settingsJson.optBoolean("pendingEnabled", false),
             payoutTimings = settingsJson.optJSONObject("payoutTimings")?.let { timings ->
-                Account.GIGS.mapNotNull { account ->
+                accounts.filter { it.gig }.mapNotNull { account ->
                     val timing = runCatching {
                         PayoutTiming.valueOf(timings.optString(account.name))
                     }.getOrNull() ?: return@mapNotNull null
@@ -883,7 +938,7 @@ object BudgetStore {
                 }.toMap()
             }.orEmpty(),
             instantPayoutFeeCents = settingsJson.optJSONObject("instantPayoutFeeCents")?.let { fees ->
-                Account.GIGS.mapNotNull { account ->
+                accounts.filter { it.gig }.mapNotNull { account ->
                     val cents = fees.optLong(account.name, 0L).coerceIn(0L, MAX_INSTANT_PAYOUT_FEE_CENTS)
                     if (cents > 0L) account to cents else null
                 }.toMap()
@@ -913,9 +968,11 @@ object BudgetStore {
             // is how those budgets read when they were written.
             enabledPlatforms = settingsJson.optJSONArray("enabledPlatforms")?.let { array ->
                 (0 until array.length()).mapNotNull { index ->
-                    runCatching { Account.valueOf(array.optString(index, "")) }.getOrNull()
-                }.filter { it.gig }.toSet()
+                    Account.builtIn(array.optString(index, ""))?.takeIf { it.gig }
+                }.toSet()
             } ?: Account.GIGS.toSet(),
+            customAccounts = customAccounts,
+            retiredAccounts = retiredAccounts,
             // A file saved before these existed follows the phone and is on the free tier, which is
             // how every budget read when it was written.
             themeMode = runCatching {
@@ -961,7 +1018,7 @@ object BudgetStore {
                 countNow = o.optBoolean("countNow", false),
                 payingAccount = o.optString("payingAccount", "")
                     .takeIf { it.isNotBlank() && it != "null" }
-                    ?.let { name -> runCatching { Account.valueOf(name) }.getOrNull() },
+                    ?.let { name -> accountOf(name) },
             )
         }
 
@@ -972,9 +1029,7 @@ object BudgetStore {
                 FareEntry(
                     id = fare.optString("id", "fare-$shiftIndex-$i"),
                     atMinute = fare.optInt("atMinute", -1).coerceIn(-1, 1_439),
-                    platform = runCatching {
-                        Account.valueOf(fare.optString("platform", Account.UBER.name))
-                    }.getOrDefault(Account.UBER),
+                    platform = accountOf(fare.optString("platform", Account.UBER.name)) ?: Account.UBER,
                     cents = fare.optLong("cents", 0L).coerceAtLeast(0L),
                     tipCents = fare.optLong("tipCents", 0L).coerceAtLeast(0L),
                     tipInCash = fare.optBoolean("tipInCash", false),
@@ -992,17 +1047,23 @@ object BudgetStore {
                 NightCost(
                     label = cost.optString("label", "Other").ifBlank { "Other" },
                     cents = cents,
-                    account = Account.entries.firstOrNull { it.name == paid },
+                    account = accountOf(paid),
                 )
             }
         }
 
-        /** One night's earnings or tips for the apps beyond Uber and Lyft. */
+        /** One night's earnings or tips for the apps beyond Uber and Lyft, added apps included. */
         fun gigMapOf(o: JSONObject, key: String): Map<Account, Long> {
             val map = o.optJSONObject(key) ?: return emptyMap()
-            return Account.GIGS
-                .associateWith { map.optLong(it.name, 0L).coerceAtLeast(0L) }
-                .filterValues { it > 0L }
+            val out = linkedMapOf<Account, Long>()
+            val names = map.keys()
+            while (names.hasNext()) {
+                val name = names.next()
+                val account = knownAccounts.firstOrNull { it.name == name && it.gig } ?: continue
+                val cents = map.optLong(name, 0L).coerceAtLeast(0L)
+                if (cents > 0L) out[account] = cents
+            }
+            return out
         }
 
         fun ridesOf(o: JSONObject): List<CashRide> {
@@ -1040,12 +1101,9 @@ object BudgetStore {
                 gasCents = o.optLong("gasCents", 0L).coerceAtLeast(0L),
                 foodCents = o.optLong("foodCents", 0L).coerceAtLeast(0L),
                 otherCents = o.optLong("otherCents", 0L).coerceAtLeast(0L),
-                gasAccount = runCatching { Account.valueOf(o.optString("gasAccount", Account.LYFT.name)) }
-                    .getOrDefault(Account.LYFT),
-                foodAccount = runCatching { Account.valueOf(o.optString("foodAccount", Account.BANK.name)) }
-                    .getOrDefault(Account.BANK),
-                otherAccount = runCatching { Account.valueOf(o.optString("otherAccount", Account.BANK.name)) }
-                    .getOrDefault(Account.BANK),
+                gasAccount = accountOf(o.optString("gasAccount", Account.LYFT.name)) ?: Account.LYFT,
+                foodAccount = accountOf(o.optString("foodAccount", Account.BANK.name)) ?: Account.BANK,
+                otherAccount = accountOf(o.optString("otherAccount", Account.BANK.name)) ?: Account.BANK,
                 note = o.optString("note", ""),
                 milesTenths = o.optInt("milesTenths", 0).coerceAtLeast(0),
                 minutes = o.optInt("minutes", 0).coerceIn(0, 1_440),
@@ -1055,10 +1113,7 @@ object BudgetStore {
                 foodItems = costsOf(o, "foodItems"),
                 cashRides = ridesOf(o),
                 odometerTenths = o.optInt("odometerTenths", 0).coerceAtLeast(0),
-                pendingEarnings = o.optJSONObject("pendingEarnings")?.let { map ->
-                    Account.GIGS.associateWith { map.optLong(it.name, 0L).coerceAtLeast(0L) }
-                        .filterValues { it > 0L }
-                },
+                pendingEarnings = o.optJSONObject("pendingEarnings")?.let { gigMapOf(o, "pendingEarnings") },
             )
         }.filter { it.date.isNotBlank() }
         val shifts = normalizePendingMarkers(parsedShifts, pending, settings)
@@ -1069,8 +1124,7 @@ object BudgetStore {
             Offer(
                 id = o.optString("id", "offer-$index"),
                 date = o.optString("date", ""),
-                platform = runCatching { Account.valueOf(o.optString("platform", Account.UBER.name)) }
-                    .getOrDefault(Account.UBER),
+                platform = accountOf(o.optString("platform", Account.UBER.name)) ?: Account.UBER,
                 payoutCents = o.optLong("payoutCents", 0L).coerceAtLeast(0L),
                 milesTenths = o.optInt("milesTenths", 0).coerceAtLeast(0),
                 minutes = o.optInt("minutes", 0).coerceAtLeast(0),
@@ -1088,9 +1142,7 @@ object BudgetStore {
             GigBlock(
                 id = o.optString("id", "block-$index"),
                 date = o.optString("date", ""),
-                platform = runCatching {
-                    Account.valueOf(o.optString("platform", Account.SPARK.name))
-                }.getOrDefault(Account.SPARK),
+                platform = accountOf(o.optString("platform", Account.SPARK.name)) ?: Account.SPARK,
                 originalOfferCents = o.optLong("originalOfferCents", 0L).coerceAtLeast(0L),
                 payoutCents = o.optLong("payoutCents", 0L).coerceAtLeast(0L),
                 estimatedMinutes = o.optInt("estimatedMinutes", 0).coerceIn(0, 1_440),
@@ -1111,8 +1163,7 @@ object BudgetStore {
                     else o.optInt("gallonsHundredths", 0) * 10
                     ).coerceAtLeast(0),
                 costCents = o.optLong("costCents", 0L).coerceAtLeast(0L),
-                account = runCatching { Account.valueOf(o.optString("account", Account.BANK.name)) }
-                    .getOrDefault(Account.BANK),
+                account = accountOf(o.optString("account", Account.BANK.name)) ?: Account.BANK,
                 fullTank = o.optBoolean("fullTank", false),
             )
         }.filter { it.date.isNotBlank() && it.gallonsThousandths > 0 }
@@ -1121,8 +1172,15 @@ object BudgetStore {
         val activity = (0 until activityJson.length()).mapNotNull { index ->
             val event = activityJson.optJSONObject(index) ?: return@mapNotNull null
             val deltas = event.optJSONObject("changes") ?: return@mapNotNull null
-            val changes = Account.entries.associateWith { deltas.optLong(it.name, 0L) }
-                .filterValues { it != 0L }
+            val changes = buildMap {
+                val names = deltas.keys()
+                while (names.hasNext()) {
+                    val name = names.next()
+                    val account = accountOf(name) ?: continue
+                    val cents = deltas.optLong(name, 0L)
+                    if (cents != 0L) put(account, cents)
+                }
+            }
             // A trim of a bill's envelope moves no account, so it is kept on the bill id alone.
             val itemId = event.optString("itemId", "").takeIf { it.isNotBlank() && it != "null" }
             val recordWithoutBalanceChanges = event.optBoolean("recordWithoutBalanceChanges", false)
@@ -1145,8 +1203,7 @@ object BudgetStore {
             Quest(
                 id = o.optString("id", "quest-$index"),
                 title = o.optString("title", "Quest"),
-                platform = runCatching { Account.valueOf(o.optString("platform", Account.UBER.name)) }
-                    .getOrDefault(Account.UBER),
+                platform = accountOf(o.optString("platform", Account.UBER.name)) ?: Account.UBER,
                 ridesTarget = target,
                 ridesDone = o.optInt("ridesDone", 0).coerceIn(0, target),
                 bonusCents = o.optLong("bonusCents", 0L).coerceAtLeast(0L),
@@ -1174,9 +1231,7 @@ object BudgetStore {
         val payoutsJson = json.optJSONArray("payouts") ?: JSONArray()
         val payouts = (0 until payoutsJson.length()).mapNotNull { index ->
             val o = payoutsJson.optJSONObject(index) ?: return@mapNotNull null
-            val platform = runCatching {
-                Account.valueOf(o.optString("platform", Account.UBER.name))
-            }.getOrDefault(Account.UBER)
+            val platform = accountOf(o.optString("platform", Account.UBER.name)) ?: Account.UBER
             if (!platform.gig) return@mapNotNull null
             val payout = Payout(
                 id = o.optString("id", "payout-$index"),

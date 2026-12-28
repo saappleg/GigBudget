@@ -102,6 +102,7 @@ fun BalancesScreen(
     }
     val drafts = balanceDrafts
     var loggingFillUp by remember { mutableStateOf(false) }
+    var addingAccount by remember { mutableStateOf(false) }
     var transferring by remember { mutableStateOf(false) }
     var loggingSpend by remember { mutableStateOf(false) }
     var editingVehicle by remember { mutableStateOf(false) }
@@ -264,7 +265,14 @@ fun BalancesScreen(
         item(key = "account-balances") {
             PanelCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                    Text("Account balances", style = MaterialTheme.typography.titleSmall)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Account balances",
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = { addingAccount = true }) { Text("Add account") }
+                    }
                     Text(
                         "Pending payouts and backup advances are listed separately below; they are not added to this total.",
                         style = MaterialTheme.typography.bodySmall,
@@ -336,6 +344,20 @@ fun BalancesScreen(
                             modifier = Modifier.weight(1f),
                             supporting = supportingFor(Account.BANK),
                         )
+                    }
+                    state.moneyAccounts().drop(2).chunked(2).forEach { pair ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            pair.forEach { account ->
+                                DraftMoneyField(
+                                    label = account.label,
+                                    value = drafts[account].orEmpty(),
+                                    onValueChange = { onBalanceDraftsChange(drafts + (account to it)) },
+                                    modifier = Modifier.weight(1f),
+                                    supporting = supportingFor(account),
+                                )
+                            }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        }
                     }
                     state.platforms().chunked(2).forEach { pair ->
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -425,7 +447,7 @@ fun BalancesScreen(
             )
         }
 
-        if (Account.GIGS.any {
+        if (state.gigAccounts().any {
                 state.payoutTiming(it) == PayoutTiming.WEEKLY && state.pendingBalance(it) > 0L
             }
         ) {
@@ -769,6 +791,7 @@ fun BalancesScreen(
     if (importingPayout) {
         PayoutImportDialog(
             fallbackPlatform = state.platforms().firstOrNull() ?: Account.UBER,
+            platforms = state.platforms().ifEmpty { state.gigAccounts() },
             onDismiss = { importingPayout = false },
             onAdd = { payouts ->
                 payouts.forEach { actions.addPayout(it) }
@@ -780,6 +803,18 @@ fun BalancesScreen(
                         else -> "${payouts.size} payouts added"
                     },
                 )
+            },
+        )
+    }
+
+    if (addingAccount) {
+        AddAccountDialog(
+            existingLabels = (state.allAccounts() + state.settings.retiredAccounts).map { it.label },
+            onDismiss = { addingAccount = false },
+            onAdd = { label, kind ->
+                actions.addAccount(label, kind).also { added ->
+                    if (added) onMessage("$label added")
+                }
             },
         )
     }
@@ -1160,7 +1195,7 @@ private fun PendingCard(
     onMessage: (String) -> Unit,
     initiallyExpanded: Boolean = false,
 ) {
-    val waiting = Account.GIGS.filter {
+    val waiting = state.gigAccounts().filter {
         state.payoutTiming(it) == PayoutTiming.WEEKLY && state.pendingBalance(it) > 0L
     }
     val waitingCents = waiting.sumOf { state.pendingBalance(it) }

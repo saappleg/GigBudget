@@ -77,6 +77,7 @@ fun PlaidBankBalancesCard(
     var editingConnection by remember { mutableStateOf(false) }
     var disconnecting by remember { mutableStateOf<String?>(null) }
     var reviewedBalances by remember { mutableStateOf<PlaidMoneySyncReview?>(null) }
+    var addingAccount by remember { mutableStateOf(false) }
 
     val linkLauncher = rememberLauncherForActivityResult(OpenPlaidLink()) { result ->
         when (result) {
@@ -96,9 +97,16 @@ fun PlaidBankBalancesCard(
             .map { item.itemId to it }
     }
     val assignedAccounts = eligibleAccounts.filter { it.second.assignedBudgetAccount != null }
+    val activeAccounts = state.visibleAccounts()
+    val activeIds = activeAccounts.mapTo(mutableSetOf()) { it.id }
+    // An assignment that points at an added account since removed from Money cannot sync; it is
+    // named below so the driver picks a new balance instead of seeing stale cash vanish or stay.
+    val staleAssignments = assignedAccounts.filter { (_, account) ->
+        account.assignedBudgetAccount?.let { it.id !in activeIds } == true
+    }
     val assignedBalanceMissing = assignedAccounts.any { it.second.availableCents == null }
     val balancesToApply = linked.moneySyncPreview().orEmpty()
-    val review = linked.moneySyncReview(state::balance)
+    val review = linked.moneySyncReview(activeAccounts, state::balance)
 
     val sectionSummary = when {
         linked.errorMessage != null -> "Bank sync needs attention · expand to review"
@@ -178,12 +186,13 @@ fun PlaidBankBalancesCard(
                             PlaidAccountRow(
                                 itemId = item.itemId,
                                 account = account,
-                                budgetAccounts = state.visibleAccounts(),
+                                budgetAccounts = activeAccounts,
                                 assignmentsEnabled = !linked.isLoading && !linked.isLocked,
                                 onAssignmentChange = { accountId, target ->
                                     controller.setAccountAssignment(item.itemId, accountId, target)
                                         ?.let(onMessage)
                                 },
+                                onAddAccount = { addingAccount = true },
                             )
                         }
                         Text(
@@ -207,6 +216,15 @@ fun PlaidBankBalancesCard(
                             "investment and non-USD accounts remain visible in Plaid.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (staleAssignments.isNotEmpty()) {
+                    Text(
+                        "${staleAssignments.size} assigned Plaid account${if (staleAssignments.size == 1) "" else "s"} " +
+                            "still points to a Money account you removed. Choose a new Money balance for it " +
+                            "before syncing.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
                     )
                 }
                 if (assignedAccounts.isEmpty() && eligibleAccounts.isNotEmpty()) {
@@ -287,13 +305,25 @@ fun PlaidBankBalancesCard(
                     onClick = { reviewedBalances = review },
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text(stringResource(R.string.ui_plaidbankbalancescard_review_balance_changes)) }
-            } else if (balancesToApply.isNotEmpty()) {
+            } else if (balancesToApply.isNotEmpty() && staleAssignments.isEmpty()) {
                 Text(
                     "Your assigned Money balances are up to date.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
         }
+    }
+
+    if (addingAccount) {
+        AddAccountDialog(
+            existingLabels = (state.allAccounts() + state.settings.retiredAccounts).map { it.label },
+            onDismiss = { addingAccount = false },
+            onAdd = { label, kind ->
+                actions.addAccount(label, kind).also { added ->
+                    if (added) onMessage("$label added. Pick it as the Money balance for the Plaid account.")
+                }
+            },
+        )
     }
 
     if (editingConnection) {
@@ -374,7 +404,7 @@ fun PlaidBankBalancesCard(
             confirmButton = {
                 TextButton(onClick = {
                     reviewedBalances = null
-                    if (controller.state.value.moneySyncReview(state::balance) != reviewed) {
+                    if (controller.state.value.moneySyncReview(state.visibleAccounts(), state::balance) != reviewed) {
                         onMessage("Balances changed. Review the new amounts before syncing.")
                     } else if (actions.setBalances(reviewed.replacements)) {
                         onMessage("Assigned Plaid balances synced to Money.")
@@ -397,6 +427,7 @@ private fun PlaidAccountRow(
     budgetAccounts: List<Account>,
     assignmentsEnabled: Boolean,
     onAssignmentChange: (String, Account?) -> Unit,
+    onAddAccount: () -> Unit,
 ) {
     var expanded by remember(itemId, account.accountId) { mutableStateOf(false) }
     val eligible = account.type.equals("depository", ignoreCase = true) &&
@@ -439,6 +470,14 @@ private fun PlaidAccountRow(
                                 },
                             )
                         }
+                        HorizontalDivider()
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.ui_accountmanager_add_money_account)) },
+                            onClick = {
+                                expanded = false
+                                onAddAccount()
+                            },
+                        )
                     }
                 }
             }

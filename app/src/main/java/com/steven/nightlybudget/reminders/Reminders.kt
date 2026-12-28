@@ -598,8 +598,9 @@ class ReminderReceiver : BroadcastReceiver() {
      * missing, so the app's own shift dialog opens instead.
      */
     private fun quickLog(context: Context, intent: Intent) {
+        val repository = BudgetRepository.get(context)
         val platform = intent.getStringExtra(EXTRA_PLATFORM)
-            ?.let { name -> runCatching { Account.valueOf(name) }.getOrNull() }
+            ?.let { name -> repository.state.value.gigAccounts().firstOrNull { it.name == name } }
             ?: return
         val typed = RemoteInput.getResultsFromIntent(intent)
             ?.getCharSequence(EXTRA_REPLY)
@@ -616,7 +617,6 @@ class ReminderReceiver : BroadcastReceiver() {
             }
             return
         }
-        val repository = BudgetRepository.get(context)
         repository.quickLog(platform, entry.fareCents, entry.tipCents)
         val today = Dates.key(Dates.nightDateAt(repository.state.value.settings))
         val tonight = repository.state.value.shifts.filter { it.date == today }

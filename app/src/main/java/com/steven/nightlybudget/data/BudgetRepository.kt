@@ -11,6 +11,7 @@ import com.steven.nightlybudget.domain.Quest
 import com.steven.nightlybudget.reminders.LiveTonight
 import java.util.UUID
 import com.steven.nightlybudget.domain.Account
+import com.steven.nightlybudget.domain.AccountKind
 import com.steven.nightlybudget.domain.BackupBalancePrograms
 import com.steven.nightlybudget.domain.AppState
 import com.steven.nightlybudget.domain.Blank
@@ -156,7 +157,8 @@ class BudgetRepository internal constructor(private val context: Context) {
         val transformed = NightRollover.record(previous, transform(previous), at, nowMillis)
         var next = SetAside.fit(transformed)
         if (next == previous) return
-        val changes = Account.entries.associateWith { next.balance(it) - previous.balance(it) }
+        val changes = (previous.allAccounts() + next.allAccounts()).distinct()
+            .associateWith { next.balance(it) - previous.balance(it) }
             .filterValues { it != 0L }
         // The fit above can take money out of a bill's envelope without an account moving at all.
         // That used to be silent: the bill simply stopped being funded. Every trim now gets its own
@@ -809,7 +811,7 @@ class BudgetRepository internal constructor(private val context: Context) {
         val before = _state.value
         update("Reconciled to real balances") { state ->
             state.copy(
-                balances = Account.entries.associateWith { actual[it] ?: state.balance(it) },
+                balances = state.allAccounts().associateWith { actual[it] ?: state.balance(it) },
                 settings = state.settings.copy(lastReconciledMillis = System.currentTimeMillis()),
             )
         }
@@ -941,14 +943,14 @@ class BudgetRepository internal constructor(private val context: Context) {
                 shift.copy(pendingEarnings = emptyMap())
             } else {
                 shift.copy(
-                    pendingEarnings = Account.GIGS.mapNotNull { platform ->
+                    pendingEarnings = state.gigAccounts().mapNotNull { platform ->
                         val cents = (shift.earningsFor(platform) + shift.tipsFor(platform)).coerceAtLeast(0L)
                         if (cents > 0L) platform to cents else null
                     }.toMap(),
                 )
             }
         }
-        val pending = if (!enabled) emptyMap() else Account.GIGS.mapNotNull { platform ->
+        val pending = if (!enabled) emptyMap() else state.gigAccounts().mapNotNull { platform ->
             val cents = shifts.sumOf { it.pendingEarnings?.get(platform) ?: 0L }
             if (cents > 0L) platform to cents else null
         }.toMap()
@@ -1057,7 +1059,7 @@ class BudgetRepository internal constructor(private val context: Context) {
      * the document; this only decides which apps the driver is offered from now on.
      */
     fun setPlatformEnabled(platform: Account, enabled: Boolean) = update(recordActivity = false) { state ->
-        if (!platform.gig) return@update state
+        if (!platform.gig || !platform.builtIn) return@update state
         val platforms = if (enabled) {
             state.settings.enabledPlatforms + platform
         } else {
@@ -1067,13 +1069,69 @@ class BudgetRepository internal constructor(private val context: Context) {
     }
 
     /**
+     * Adds a bank, cash or gig account of the driver's own. Returns false when the name is blank,
+     * already taken or the limit of added accounts is reached; nothing changes in that case.
+     */
+    fun addAccount(label: String, kind: AccountKind): Boolean {
+        val clean = Account.cleanLabel(label) ?: return false
+        var added = false
+        update(recordActivity = false) { state ->
+            added = false
+            val active = state.settings.customAccounts
+            if (active.size >= Account.MAX_CUSTOM_ACCOUNTS) return@update state
+            val taken = (active + state.settings.retiredAccounts + Account.BUILT_INS)
+                .any { it.label.equals(clean, ignoreCase = true) }
+            if (taken) return@update state
+            val account = Account(
+                id = Account.nextCustomId(active + state.settings.retiredAccounts),
+                label = clean,
+                kind = kind,
+            )
+            added = true
+            state.copy(
+                balances = state.balances + (account to 0L),
+                settings = state.settings.copy(customAccounts = active + account),
+            )
+        }
+        return added
+    }
+
+    /**
+     * Removes an added account once it holds nothing and pays no open bill. Its rows in saved nights,
+     * payouts and history stay readable under the same label through the retired list; built-in
+     * accounts are switched off instead of removed.
+     */
+    fun removeAccount(account: Account): Boolean {
+        if (_state.value.accountRemovalBlocker(account) != null) return false
+        var removed = false
+        update(recordActivity = false) { state ->
+            removed = false
+            if (state.accountRemovalBlocker(account) != null) return@update state
+            removed = true
+            state.copy(
+                balances = state.balances - account,
+                settings = state.settings.copy(
+                    customAccounts = state.settings.customAccounts.filterNot { it.id == account.id },
+                    retiredAccounts = (state.settings.retiredAccounts.filterNot { it.id == account.id } + account)
+                        .take(Account.MAX_CUSTOM_ACCOUNTS + 20),
+                    payoutTimings = state.settings.payoutTimings - account,
+                    instantPayoutFeeCents = state.settings.instantPayoutFeeCents - account,
+                    backupBalanceLimits = state.settings.backupBalanceLimits - account,
+                    enabledPlatforms = state.settings.enabledPlatforms - account,
+                ),
+            )
+        }
+        return removed
+    }
+
+    /**
      * The payout arrived. Platform money that was waiting stops being pending, which is the only
      * thing that releases it back into the unassigned balance.
      */
     fun markPayoutLanded() {
         val before = _state.value
         update("Payout landed") { state ->
-            val landed = Account.GIGS.mapNotNull { platform ->
+            val landed = state.gigAccounts().mapNotNull { platform ->
                 state.pendingBalance(platform).takeIf {
                     it > 0L && state.payoutTiming(platform) == PayoutTiming.WEEKLY
                 }?.let { platform to it }
@@ -1798,7 +1856,7 @@ class BudgetRepository internal constructor(private val context: Context) {
         incoming: Shift,
     ): Shift {
         if (previous == null && incoming.pendingEarnings != null) return incoming
-        val pending = Account.GIGS.mapNotNull { platform ->
+        val pending = state.gigAccounts().mapNotNull { platform ->
             val currentTotal = (incoming.earningsFor(platform) + incoming.tipsFor(platform)).coerceAtLeast(0L)
             val previousTotal = previous?.let {
                 (it.earningsFor(platform) + it.tipsFor(platform)).coerceAtLeast(0L)
@@ -1861,7 +1919,7 @@ class BudgetRepository internal constructor(private val context: Context) {
             if (cents <= 0L) return
             out[account] = ((out[account] ?: 0L) + sign * cents).coerceAtLeast(0L)
         }
-        Account.GIGS.forEach { platform ->
+        state.gigAccounts().forEach { platform ->
             val cents = if (shift.pendingEarnings != null) {
                 shift.pendingEarnings[platform] ?: 0L
             } else if (state.payoutTiming(platform) == PayoutTiming.WEEKLY) {
@@ -1879,7 +1937,7 @@ class BudgetRepository internal constructor(private val context: Context) {
         fun bump(account: Account, cents: Long) {
             out[account] = (out[account] ?: 0L) + sign * cents
         }
-        Account.GIGS.forEach { platform ->
+        shift.gigAccountsOn.forEach { platform ->
             bump(platform, shift.earningsFor(platform) + shift.tipsFor(platform))
         }
         // Cash tips land in a pocket, not in a platform balance, and an adjustment is a correction

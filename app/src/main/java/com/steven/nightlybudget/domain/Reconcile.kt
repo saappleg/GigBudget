@@ -17,7 +17,7 @@ data class BalanceDrift(
  */
 object Reconcile {
     fun drift(state: AppState, actual: Map<Account, Long>): List<BalanceDrift> =
-        Account.entries.map { account ->
+        state.allAccounts().map { account ->
             BalanceDrift(
                 account = account,
                 storedCents = state.balance(account),

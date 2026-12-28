@@ -18,7 +18,7 @@ object CsvExport {
             row(
                 record = "shift",
                 date = shift.date,
-                label = Account.GIGS
+                label = shift.gigAccountsOn
                     .filter { shift.earningsFor(it) > 0L }
                     .joinToString("/") { "${it.label} ${shift.earningsFor(it)}" }
                     .ifBlank { "${shift.uberCents}/${shift.lyftCents}" },
@@ -36,7 +36,7 @@ object CsvExport {
                 row(
                     record = "shift_tip",
                     date = shift.date,
-                    label = Account.GIGS
+                    label = shift.gigAccountsOn
                         .filter { shift.tipsFor(it) > 0L }
                         .joinToString("/") { "${it.label} tips ${shift.tipsFor(it)}" },
                     cents = shift.tipsCents,

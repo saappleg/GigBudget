@@ -25,7 +25,7 @@ object SettingsSearch {
         "alerts" to "Alerts & live display",
         "look" to "Appearance",
         "options" to "Plan & options",
-        "gigs" to "Gig apps",
+        "gigs" to "Accounts & apps",
         "bills" to "Bills",
         "car" to "The car",
         "security" to "Privacy & security",
@@ -77,6 +77,14 @@ object SettingsSearch {
             listOf(
                 "pro", "plan", "options", "billing", "subscription", "purchase", "upgrade",
                 "buy", "trial", "unlock",
+            ),
+        ),
+        Entry(
+            "Add or remove accounts",
+            "gigs",
+            listOf(
+                "account", "accounts", "add account", "remove account", "bank", "second bank",
+                "savings", "checking", "cash", "custom", "delete",
             ),
         ),
         Entry(

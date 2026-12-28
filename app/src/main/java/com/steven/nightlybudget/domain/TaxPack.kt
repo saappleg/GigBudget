@@ -95,7 +95,8 @@ object TaxPackBuilder {
             .sortedBy { it.date }
         val gross = rows.sumOf { it.earningsCents.coerceAtLeast(0L) }
         val tips = rows.sumOf { it.tipsCents.coerceAtLeast(0L) }
-        val platformGross = Account.GIGS.associateWith { account ->
+        val gigAccounts = (state.gigAccounts() + rows.flatMap { it.gigAccountsOn }).distinct()
+        val platformGross = gigAccounts.associateWith { account ->
             rows.sumOf { shift ->
                 (shift.earningsFor(account).coerceAtLeast(0L) + shift.tipsFor(account).coerceAtLeast(0L))
             }
@@ -176,7 +177,7 @@ object TaxPackBuilder {
             row("mileage_log", "", "Total miles", 0L, pack.milesTenths, pack.milesLabel)
         }
         pack.shifts.forEach { shift ->
-            val apps = Account.GIGS
+            val apps = shift.gigAccountsOn
                 .filter { shift.earningsFor(it) > 0L || shift.tipsFor(it) > 0L }
                 .joinToString("/") { "${it.label} ${shift.earningsFor(it) + shift.tipsFor(it)}" }
                 .ifBlank { "Cash" }

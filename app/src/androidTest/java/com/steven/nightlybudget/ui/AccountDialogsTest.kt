@@ -4,8 +4,10 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import com.steven.nightlybudget.domain.Account
@@ -69,7 +71,8 @@ class AccountDialogsTest {
         }
         compose.onNodeWithText("Instacart").assertDoesNotExist()
         compose.onNodeWithText("Gig app").performClick()
-        compose.onNodeWithText("Shipt").performClick()
+        compose.onNodeWithText("Shipt").performScrollTo().performClick()
+        compose.onNodeWithText("Shipt").assertExists()
         compose.onNodeWithText("Add").performClick()
         assertEquals("Shipt" to AccountKind.GIG, added)
     }
@@ -161,9 +164,10 @@ class AccountDialogsTest {
                 )
             }
         }
-        compose.onNodeWithText("Instacart").performClick()
-        compose.onNodeWithText("Bank").performClick()
-        compose.onNodeWithText("25%").performClick()
+        // Instacart starts as both a source choice and a destination; the source row comes first.
+        compose.onAllNodesWithText("Instacart")[0].performScrollTo().performClick()
+        compose.onNodeWithText("Bank").performScrollTo().performClick()
+        compose.onNodeWithText("25%").performScrollTo().performClick()
         compose.onNodeWithText("Save rule").performClick()
         assertEquals(Triple(instacart, Account.BANK, 25), saved)
     }

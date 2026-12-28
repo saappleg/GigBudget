@@ -3,7 +3,7 @@ package com.steven.nightlybudget.ui
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -23,7 +23,7 @@ import org.junit.Test
 class AccountDialogsTest {
 
     @get:Rule
-    val compose = createAndroidComposeRule<DialogTestActivity>()
+    val compose = createComposeRule()
 
     @Test
     fun addAccountDialog_rejectsDuplicateName_andReturnsTidiedNameAndKind() {

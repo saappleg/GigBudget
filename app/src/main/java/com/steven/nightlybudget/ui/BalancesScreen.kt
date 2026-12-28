@@ -148,7 +148,9 @@ fun BalancesScreen(
     fun supportingFor(account: Account): String? {
         val entered = drafts[account]?.toCentsOrZero() ?: return null
         val current = state.balance(account)
-        return if (entered == current) null else "saved ${Money.format(current)}"
+        val changed = if (entered == current) null else "saved ${Money.format(current)}"
+        return listOfNotNull(account.hint?.takeIf { !account.builtIn }, changed).joinToString(" · ")
+            .ifBlank { null }
     }
 
     LazyColumn(
@@ -808,8 +810,10 @@ fun BalancesScreen(
     }
 
     if (addingAccount) {
+        val labels = (state.allAccounts() + state.settings.retiredAccounts).map { it.label }
         AddAccountDialog(
-            existingLabels = (state.allAccounts() + state.settings.retiredAccounts).map { it.label },
+            existingLabels = labels,
+            suggestions = gigSuggestions(labels),
             onDismiss = { addingAccount = false },
             onAdd = { label, kind ->
                 actions.addAccount(label, kind).also { added ->
@@ -1105,7 +1109,7 @@ private fun TransferDialog(
                         FilterChip(
                             selected = to == account,
                             onClick = { to = account },
-                            label = { Text(account.label) },
+                            label = { Text(account.displayLabel) },
                         )
                     }
                 }

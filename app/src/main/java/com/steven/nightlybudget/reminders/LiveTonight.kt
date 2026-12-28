@@ -104,11 +104,13 @@ object LiveTonight {
 
         // The fixed app palette keeps the shade's icon and progress bar aligned with the hero.
         val colours = shadeColors(context)
-        // The two quick fares follow the apps this driver keeps switched on, so a card never offers
-        // Uber to someone who only drives for DoorDash. The Tip action opens on the first app too;
-        // the pad itself can switch to any other app that is on.
-        val quickPlatforms = state.platforms().take(2)
-        val tipPlatform = state.platforms().firstOrNull()
+        // The two quick fares follow the apps this driver keeps switched on, most recently used
+        // first, so a card never offers Uber to someone who only drives for DoorDash, and an added
+        // app the driver logs every night gets a button of its own. The Tip action opens on the
+        // first app too; the pad itself can switch to any other app that is on.
+        val recentPlatforms = state.platformsByRecentUse()
+        val quickPlatforms = recentPlatforms.take(2)
+        val tipPlatform = recentPlatforms.firstOrNull()
 
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             // The mask icon, not the coloured launcher drawing: a small icon loses its colours, so

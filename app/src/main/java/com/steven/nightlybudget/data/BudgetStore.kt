@@ -6,6 +6,7 @@ import java.io.FileOutputStream
 import com.steven.nightlybudget.domain.MoneyActivity
 import com.steven.nightlybudget.domain.Account
 import com.steven.nightlybudget.domain.AccountKind
+import com.steven.nightlybudget.domain.AutoTransfer
 import com.steven.nightlybudget.domain.BackupBalancePrograms
 import com.steven.nightlybudget.domain.AppState
 import com.steven.nightlybudget.domain.BudgetItem
@@ -339,7 +340,9 @@ object BudgetStore {
                 val label = Account.cleanLabel(row.optString("label", "")) ?: continue
                 val kind = runCatching { AccountKind.valueOf(row.optString("kind", "")) }.getOrNull() ?: continue
                 if (out.any { it.id == id }) continue
-                out += Account(id = id, label = label, kind = kind)
+                val institution = Account.cleanInstitution(row.optString("institution", ""))
+                val mask = Account.cleanMask(row.optString("mask", ""))
+                out += Account(id = id, label = label, kind = kind, institution = institution, mask = mask)
             }
             return out.take(limit)
         }
@@ -453,7 +456,7 @@ object BudgetStore {
                     "Invalid block date"
                 }
                 val platform = storedAccounts.firstOrNull { it.name == block.optString("platform", "") }
-                require(platform == Account.SPARK || platform == Account.FLEX) {
+                require(platform != null && GigBlock.supports(platform)) {
                     "Invalid block app"
                 }
                 require(validCents(block.opt("originalOfferCents") ?: 0L)) { "Invalid block offer" }
@@ -531,7 +534,7 @@ object BudgetStore {
             state.allAccounts().forEach { put(it.name, state.pendingBalance(it)) }
         })
         put("backupBalanceOwed", JSONObject().apply {
-            listOf(Account.UBER, Account.LYFT).forEach { account ->
+            state.gigAccounts().forEach { account ->
                 val cents = state.backupBalanceOwed(account)
                 if (cents > 0L) put(account.name, cents)
             }
@@ -582,7 +585,8 @@ object BudgetStore {
                 }
             })
             put("backupBalanceLimits", JSONObject().apply {
-                listOf(Account.UBER, Account.LYFT).forEach { account ->
+                state.gigAccounts().forEach { account ->
+                    if (!BackupBalancePrograms.supports(account)) return@forEach
                     val cents = state.settings.backupBalanceLimits[account] ?: 0L
                     if (cents > 0L) put(account.name, cents)
                 }
@@ -609,6 +613,8 @@ object BudgetStore {
                         put("id", account.id)
                         put("label", account.label)
                         put("kind", account.kind.name)
+                        account.institution?.let { put("institution", it) }
+                        account.mask?.let { put("mask", it) }
                     })
                 }
             })
@@ -618,9 +624,21 @@ object BudgetStore {
                         put("id", account.id)
                         put("label", account.label)
                         put("kind", account.kind.name)
+                        account.institution?.let { put("institution", it) }
+                        account.mask?.let { put("mask", it) }
                     })
                 }
             })
+            val autoRule = state.settings.autoTransfer?.takeIf {
+                it.valid && it.from in state.allAccounts() && it.to in state.allAccounts()
+            }
+            put("autoTransfer", autoRule?.let { rule ->
+                JSONObject().apply {
+                    put("from", rule.from.name)
+                    put("to", rule.to.name)
+                    put("percent", rule.percent)
+                }
+            } ?: JSONObject.NULL)
             put("themeMode", state.settings.themeMode.name)
             put("tier", state.settings.tier.name)
             put("unlockedFeatures", JSONArray(state.settings.unlockedFeatures.map { it.name }))
@@ -876,7 +894,7 @@ object BudgetStore {
         val pending = accounts.associateWith { pendingJson.optLong(it.name, 0L).coerceAtLeast(0L) }
             .filterValues { it > 0L }
         val backupOwedJson = json.optJSONObject("backupBalanceOwed") ?: JSONObject()
-        val backupBalanceOwed = listOf(Account.UBER, Account.LYFT).associateWith {
+        val backupBalanceOwed = accounts.filter { it.gig && BackupBalancePrograms.supports(it) }.associateWith {
             backupOwedJson.optLong(it.name, 0L).coerceIn(0L, BackupBalancePrograms.maximumLimit(it))
         }.filterValues { it > 0L }
 
@@ -944,7 +962,7 @@ object BudgetStore {
                 }.toMap()
             }.orEmpty(),
             backupBalanceLimits = settingsJson.optJSONObject("backupBalanceLimits")?.let { limits ->
-                listOf(Account.UBER, Account.LYFT).mapNotNull { account ->
+                accounts.filter { it.gig && BackupBalancePrograms.supports(it) }.mapNotNull { account ->
                     val cents = limits.optLong(account.name, 0L)
                     if (cents > 0L && BackupBalancePrograms.validLimit(account, cents)) account to cents else null
                 }.toMap()
@@ -968,11 +986,20 @@ object BudgetStore {
             // is how those budgets read when they were written.
             enabledPlatforms = settingsJson.optJSONArray("enabledPlatforms")?.let { array ->
                 (0 until array.length()).mapNotNull { index ->
-                    Account.builtIn(array.optString(index, ""))?.takeIf { it.gig }
+                    val name = array.optString(index, "")
+                    Account.builtIn(name)?.takeIf { it.gig }
+                        ?: customAccounts.firstOrNull { it.name == name && it.gig }
                 }.toSet()
             } ?: Account.GIGS.toSet(),
             customAccounts = customAccounts,
             retiredAccounts = retiredAccounts,
+            autoTransfer = settingsJson.optJSONObject("autoTransfer")?.let { rule ->
+                val from = accountOf(rule.optString("from", ""))?.takeIf { it in accounts && it.gig }
+                    ?: return@let null
+                val to = accountOf(rule.optString("to", ""))?.takeIf { it in accounts }
+                    ?: return@let null
+                AutoTransfer(from, to, rule.optInt("percent", 0)).takeIf { it.valid }
+            },
             // A file saved before these existed follows the phone and is on the free tier, which is
             // how every budget read when it was written.
             themeMode = runCatching {
@@ -1330,6 +1357,7 @@ object BudgetStore {
             backupBalanceOwed = backupBalanceOwed,
             items = items,
             shifts = shifts.sortedByDescending { it.date },
+            blocks = blocks,
             offers = offers.sortedByDescending { it.date },
             fillUps = fillUps.sortedByDescending { it.date },
             skipped = skipped,

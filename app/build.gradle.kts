@@ -21,8 +21,8 @@ android {
         // The on-device smoke suite: the only check that proves the real store, the real clock and a
         // real Compose tree work on the phone rather than only under Robolectric.
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 139
-        versionName = "11.70"
+        versionCode = 140
+        versionName = "11.71"
 
         ndk {
             // The bundled text recogniser ships native libraries; package only phone ABIs so the
@@ -117,6 +117,9 @@ dependencies {
     implementation("com.android.billingclient:billing-ktx:7.0.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
+    // createComposeRule launches an empty ComponentActivity; this manifest declares it (debug only).
+    debugImplementation(platform("androidx.compose:compose-bom:2026.12.00"))
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 
     androidTestImplementation(platform("androidx.compose:compose-bom:2026.12.00"))
     androidTestImplementation("androidx.test.ext:junit:1.3.0")

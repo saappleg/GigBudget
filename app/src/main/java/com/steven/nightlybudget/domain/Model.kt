@@ -24,9 +24,26 @@ data class Account(
     val kind: AccountKind = AccountKind.BANK,
     /** True for the seven built-in accounts: they can be switched off but not deleted. */
     val builtIn: Boolean = false,
+    /**
+     * Where an added bank account came from when it was created from a Plaid connection: the bank
+     * name and the last digits Plaid shows. A hint only; it never changes which account this is.
+     */
+    val institution: String? = null,
+    val mask: String? = null,
 ) {
     /** True when this account is an app that pays earnings. */
     val gig: Boolean get() = kind == AccountKind.GIG
+
+    /** The bank hint shown beside the label, such as "Chase ••1234", or null when there is none. */
+    val hint: String?
+        get() {
+            val bank = institution?.takeIf { it.isNotBlank() }
+            val last = mask?.takeIf { it.isNotBlank() }?.let { "••$it" }
+            return listOfNotNull(bank, last).joinToString(" ").ifBlank { null }
+        }
+
+    /** The label with its bank hint, for menus and lists where two accounts can look alike. */
+    val displayLabel: String get() = hint?.let { "$label · $it" } ?: label
 
     /** The stable key this account is saved under in the budget document. */
     val name: String get() = id
@@ -61,7 +78,15 @@ data class Account(
 
         const val MAX_LABEL_LENGTH = 32
         const val MAX_CUSTOM_ACCOUNTS = 20
+        const val MAX_INSTITUTION_LENGTH = 60
         private val CUSTOM_ID = Regex("CUSTOM_[1-9][0-9]{0,5}")
+
+        /** A bank name from Plaid tidied for storage, or null when nothing usable is left. */
+        fun cleanInstitution(raw: String?): String? = raw?.trim()
+            ?.replace(Regex("\\s+"), " ")?.take(MAX_INSTITUTION_LENGTH)?.ifBlank { null }
+
+        /** The last digits of a bank account from Plaid, tidied to at most four digits. */
+        fun cleanMask(raw: String?): String? = raw?.filter { it.isDigit() }?.take(4)?.ifBlank { null }
 
         /** The built-in account saved under [name], or null when [name] is not one of them. */
         fun builtIn(name: String): Account? = BUILT_INS.firstOrNull { it.name == name }
@@ -97,25 +122,48 @@ data class Account(
     }
 }
 
+/**
+ * A standing rule for payouts: each time a payout of [from] lands, move [percent] of it into [to].
+ * One rule at a time; null means every payout stays where it landed until the driver moves it.
+ */
+data class AutoTransfer(
+    val from: Account,
+    val to: Account,
+    val percent: Int,
+) {
+    val valid: Boolean get() = from.gig && to.id != from.id && percent in 1..100
+
+    /** How much of a landed payout of [cents] moves: rounded down to whole cents. */
+    fun shareCents(cents: Long): Long = if (!valid || cents <= 0L) 0L else cents * percent / 100L
+}
+
 /** Cash-advance limits the driver can manually mirror from each platform's own app. */
 object BackupBalancePrograms {
-    fun supports(account: Account): Boolean = account == Account.UBER || account == Account.LYFT
+    /** Uber and Lyft program limits, plus any gig app the driver added (a manual tracker only). */
+    fun supports(account: Account): Boolean =
+        account == Account.UBER || account == Account.LYFT || (account.gig && !account.builtIn)
 
-    fun commonLimits(account: Account): List<Long> = when (account) {
-        Account.UBER -> listOf(0L, 5_000L, 10_000L, 15_000L)
-        Account.LYFT -> listOf(0L, 5_000L, 10_000L, 15_000L, 20_000L)
+    /** Limits offered for an added gig app: $0 then $25 steps up to $200. */
+    private val ADDED_LIMITS = (0..8).map { it * 2_500L }
+
+    fun commonLimits(account: Account): List<Long> = when {
+        account == Account.UBER -> listOf(0L, 5_000L, 10_000L, 15_000L)
+        account == Account.LYFT -> listOf(0L, 5_000L, 10_000L, 15_000L, 20_000L)
+        supports(account) -> ADDED_LIMITS
         else -> listOf(0L)
     }
 
-    fun maximumLimit(account: Account): Long = when (account) {
-        Account.UBER -> 15_000L
-        Account.LYFT -> 20_000L
+    fun maximumLimit(account: Account): Long = when {
+        account == Account.UBER -> 15_000L
+        account == Account.LYFT -> 20_000L
+        supports(account) -> ADDED_LIMITS.last()
         else -> 0L
     }
 
-    fun validLimit(account: Account, cents: Long): Boolean = when (account) {
-        Account.UBER -> cents in commonLimits(account)
-        Account.LYFT -> cents == 0L || cents in 5_000L..maximumLimit(account)
+    fun validLimit(account: Account, cents: Long): Boolean = when {
+        account == Account.UBER -> cents in commonLimits(account)
+        account == Account.LYFT -> cents == 0L || cents in 5_000L..maximumLimit(account)
+        supports(account) -> cents in ADDED_LIMITS
         else -> false
     }
 }
@@ -647,7 +695,7 @@ data class GigBlock(
     val valid: Boolean
         get() = payoutCents > 0L && estimatedMinutes in 1..1_440 &&
             actualMinutes in 0..1_440 && originalOfferCents >= 0L &&
-            (platform == Account.SPARK || platform == Account.FLEX)
+            supports(platform)
 
     /** True once the real time is in, which is when the actual rate means anything. */
     val completed: Boolean get() = actualMinutes > 0
@@ -676,6 +724,12 @@ data class GigBlock(
     /** Minutes the block ran past the app's estimate; negative when it finished early. */
     val minutesOverEstimate: Int
         get() = if (!completed) 0 else actualMinutes - estimatedMinutes
+
+    companion object {
+        /** Apps whose delivery blocks can be logged: Walmart Spark, Amazon Flex, and added gig apps. */
+        fun supports(platform: Account): Boolean =
+            platform == Account.SPARK || platform == Account.FLEX || (platform.gig && !platform.builtIn)
+    }
 }
 
 /** Which palette the app paints with. SYSTEM follows the phone; the other two override it. */
@@ -841,6 +895,11 @@ data class Settings(
      * still name them keep their label; they never appear in a picker or count toward a total.
      */
     val retiredAccounts: List<Account> = emptyList(),
+    /**
+     * Optional standing rule: when a payout of [AutoTransfer.from] lands, move [AutoTransfer.percent]
+     * of it into [AutoTransfer.to] in the same step. Null leaves every payout where it landed.
+     */
+    val autoTransfer: AutoTransfer? = null,
     /** Light, dark, or whatever the phone is doing. */
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     /**
@@ -1015,6 +1074,11 @@ data class AppState(
     val nightTargets: Map<String, List<NightTargetShare>> = emptyMap(),
     /** A real timed shift ended; it can roll even before its earnings row is logged. */
     val completedNightTargets: Set<String> = emptySet(),
+    /**
+     * Goes up each time an added account is renamed. Account equality is id-only, so the rest of
+     * the state looks unchanged after a rename; this makes the state flow take the new name.
+     */
+    val accountNamesRevision: Long = 0L,
 ) {
     fun balance(account: Account): Long = balances[account] ?: 0L
 
@@ -1036,6 +1100,26 @@ data class AppState(
     fun platforms(): List<Account> =
         gigAccounts().filter { !it.builtIn || it in settings.enabledPlatforms }
 
+    /**
+     * The enabled apps with the one used most recently first, for the short lists that only have
+     * room for one or two apps (the live card buttons and the floating fare pad). Apps with no
+     * logged earnings yet keep their picker order after the used ones.
+     */
+    fun platformsByRecentUse(): List<Account> {
+        val active = platforms()
+        val used = shifts.sortedByDescending { it.date }
+            .flatMap { shift ->
+                // Fares are kept in the order they were logged, so the last fare on a night is the
+                // app used most recently; a saved night with no fare rows falls back to its totals.
+                val inNightOrder = shift.fares.asReversed().map { it.platform }
+                    .ifEmpty { shift.gigAccountsOn }
+                inNightOrder.filter { shift.earningsFor(it) + shift.tipsFor(it) > 0L }
+            }
+            .filter { it in active }
+            .distinct()
+        return (used + active).distinct()
+    }
+
     /** Cash and the bank plus any bank or cash accounts the driver added, in picker order. */
     fun moneyAccounts(): List<Account> =
         listOf(Account.CASH, Account.BANK) + settings.customAccounts.filter { !it.gig }
@@ -1048,7 +1132,7 @@ data class AppState(
      * switched off instead of removed, and an added account has to be empty and free of open bills
      * before it leaves the pickers; its history keeps its label through [Settings.retiredAccounts].
      */
-    fun accountRemovalBlocker(account: Account): String? {
+    fun accountRemovalBlocker(account: Account, ignoreBalance: Boolean = false): String? {
         if (account.builtIn) return if (account.gig) {
             "${account.label} is a built-in app. Switch it off to hide it; its history stays."
         } else {
@@ -1056,11 +1140,15 @@ data class AppState(
         }
         if (settings.customAccounts.none { it.id == account.id }) return "That account is not saved."
         val held = balance(account)
-        if (held != 0L) {
+        if (held != 0L && !ignoreBalance) {
             return "Set the ${account.label} balance to $0.00 first. It holds ${Money.format(held)}."
         }
         if (pendingBalance(account) > 0L) {
             return "${account.label} still has a pending payout. Record the payout first."
+        }
+        if (backupBalanceOwed(account) > 0L) {
+            return "${account.label} still owes ${Money.format(backupBalanceOwed(account))} in backup funds. " +
+                "Record the repayment first."
         }
         val bill = items.firstOrNull { !it.closed && it.payingAccount?.id == account.id }
         if (bill != null) {
@@ -1076,7 +1164,7 @@ data class AppState(
     fun backupBalanceAvailable(account: Account): Long =
         (backupBalanceLimit(account) - backupBalanceOwed(account)).coerceAtLeast(0L)
     fun totalBackupBalanceOwed(): Long =
-        listOf(Account.UBER, Account.LYFT).sumOf(::backupBalanceOwed)
+        gigAccounts().sumOf(::backupBalanceOwed)
     fun payoutTiming(account: Account): PayoutTiming =
         settings.payoutTimings[account]
             ?: if (settings.pendingEnabled) PayoutTiming.WEEKLY else PayoutTiming.INSTANT

@@ -131,6 +131,8 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
     /** What the chrome (app bar above, nav capsule below) covers, so the list can run under it. */
     chromePadding: PaddingValues = PaddingValues(),
+    /** Reports an account change with an Undo action instead of a plain message. */
+    onUndo: (String, () -> Unit) -> Unit = { text, _ -> onMessage(text) },
 ) {
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0] ?: Locale.ROOT
@@ -1024,11 +1026,23 @@ fun SettingsScreen(
 
         item(key = "gigs") {
             var addingAccount by remember { mutableStateOf(false) }
+            var renamingAccount by remember { mutableStateOf<Account?>(null) }
+            var closingAccount by remember { mutableStateOf<Account?>(null) }
+            var editingAutoTransfer by remember { mutableStateOf(false) }
             fun removeAccount(account: Account) {
                 val blocker = state.accountRemovalBlocker(account)
+                val held = state.balance(account)
+                if (blocker != null && held != 0L &&
+                    state.accountRemovalBlocker(account, ignoreBalance = true) == null
+                ) {
+                    closingAccount = account
+                    return
+                }
                 when {
                     blocker != null -> onMessage(blocker)
-                    actions.removeAccount(account) -> onMessage("${account.label} removed")
+                    actions.removeAccount(account) -> onUndo("${account.label} removed") {
+                        actions.undoMoneyMove("Removed ${account.label}")
+                    }
                     else -> onMessage("Could not remove ${account.label}.")
                 }
             }
@@ -1054,12 +1068,13 @@ fun SettingsScreen(
                             Column(Modifier.weight(1f)) {
                                 Text(account.label, style = MaterialTheme.typography.bodyLarge)
                                 Text(
-                                    accountKindNote(account),
+                                    accountDetailText(account),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                             if (!account.builtIn) {
+                                TextButton(onClick = { renamingAccount = account }) { Text("Rename") }
                                 TextButton(onClick = { removeAccount(account) }) { Text("Remove") }
                             }
                         }
@@ -1128,11 +1143,12 @@ fun SettingsScreen(
                             Column(Modifier.weight(1f)) {
                                 Text(account.label, style = MaterialTheme.typography.bodyLarge)
                                 Text(
-                                    accountKindNote(account),
+                                    accountDetailText(account),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
+                            TextButton(onClick = { renamingAccount = account }) { Text("Rename") }
                             TextButton(onClick = { removeAccount(account) }) { Text("Remove") }
                         }
                     }
@@ -1146,15 +1162,96 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.error,
                         )
                     }
+                    Spacer(Modifier.height(10.dp))
+                    HorizontalDivider()
+                    Spacer(Modifier.height(10.dp))
+                    Text("Auto-transfer payouts", style = MaterialTheme.typography.titleMedium)
+                    val autoRule = state.settings.autoTransfer?.takeIf {
+                        it.from in state.allAccounts() && it.to in state.allAccounts()
+                    }
+                    Text(
+                        if (autoRule != null) {
+                            "When ${autoRule.from.label} pays out, ${autoRule.percent}% moves to ${autoRule.to.label}."
+                        } else {
+                            "Off. Optionally move a share of each payout to another account in the same step when it lands."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedButton(
+                            onClick = { editingAutoTransfer = true },
+                            enabled = state.gigAccounts().isNotEmpty(),
+                        ) { Text(if (autoRule != null) "Edit rule" else "Set up auto-transfer") }
+                        if (autoRule != null) {
+                            TextButton(onClick = {
+                                actions.setAutoTransfer(null, null, 0)
+                                onUndo("Auto-transfer turned off") {
+                                    actions.setAutoTransfer(autoRule.from, autoRule.to, autoRule.percent)
+                                }
+                            }) { Text("Turn off") }
+                        }
+                    }
                 }
             }
+            val accountLabels = (state.allAccounts() + state.settings.retiredAccounts).map { it.label }
             if (addingAccount) {
                 AddAccountDialog(
-                    existingLabels = (state.allAccounts() + state.settings.retiredAccounts).map { it.label },
+                    existingLabels = accountLabels,
+                    suggestions = gigSuggestions(accountLabels),
                     onDismiss = { addingAccount = false },
                     onAdd = { label, kind ->
                         actions.addAccount(label, kind).also { added ->
                             if (added) onMessage("$label added")
+                        }
+                    },
+                )
+            }
+            renamingAccount?.let { account ->
+                RenameAccountDialog(
+                    account = account,
+                    existingLabels = accountLabels,
+                    onDismiss = { renamingAccount = null },
+                    onRename = { label ->
+                        actions.renameAccount(account, label).also { renamed ->
+                            if (renamed) onMessage("Renamed to $label")
+                        }
+                    },
+                )
+            }
+            closingAccount?.let { account ->
+                CloseAccountDialog(
+                    account = account,
+                    balanceCents = state.balance(account),
+                    destinations = state.allAccounts().filter { it.id != account.id },
+                    onDismiss = { closingAccount = null },
+                    onConfirm = { destination ->
+                        val held = state.balance(account)
+                        closingAccount = null
+                        if (actions.removeAccount(account, destination)) {
+                            onUndo("${account.label} removed · ${Money.format(held)} moved to ${destination.label}") {
+                                actions.undoMoneyMove(
+                                    "Removed ${account.label} · ${Money.format(held)} → ${destination.label}",
+                                )
+                            }
+                        } else {
+                            onMessage("Could not remove ${account.label}.")
+                        }
+                    },
+                )
+            }
+            if (editingAutoTransfer) {
+                AutoTransferDialog(
+                    accounts = state.allAccounts(),
+                    rule = state.settings.autoTransfer,
+                    onDismiss = { editingAutoTransfer = false },
+                    onSave = { from, to, percent ->
+                        actions.setAutoTransfer(from, to, percent).also { saved ->
+                            if (saved) onMessage("Auto-transfer saved · $percent% of ${from.label} → ${to.label}")
                         }
                     },
                 )

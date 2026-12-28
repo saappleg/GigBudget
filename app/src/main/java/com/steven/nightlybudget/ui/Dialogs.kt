@@ -1294,7 +1294,7 @@ fun ItemDialog(
                             FilterChip(
                                 selected = payingAccount == account,
                                 onClick = { payingAccount = account },
-                                label = { Text(account.label) },
+                                label = { Text(account.displayLabel) },
                             )
                         }
                     }
@@ -1588,7 +1588,7 @@ fun PaymentDialog(
                                     if (candidate == account) Money.plain(amountDue) else ""
                                 }
                             },
-                            label = { Text("From ${account.label}") },
+                            label = { Text("From ${account.displayLabel}") },
                         )
                     }
                 }
@@ -2022,7 +2022,7 @@ fun BlockDialog(
             ) {
                 if (platforms.isEmpty()) {
                     Text(
-                        "Spark and Amazon Flex are both switched off. Turn one on in Settings → Gig apps.",
+                        "No delivery app is switched on. Turn Spark, Flex or an added gig app on in Settings → Accounts & apps.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
@@ -2291,7 +2291,7 @@ fun FoodDialog(
                         FilterChip(
                             selected = account == candidate,
                             onClick = { account = candidate },
-                            label = { Text(candidate.label) },
+                            label = { Text(candidate.displayLabel) },
                         )
                     }
                 }

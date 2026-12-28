@@ -160,10 +160,17 @@ class BudgetViewModel(private val repository: BudgetRepository) : ViewModel(), A
     override fun setPlatformEnabled(platform: Account, enabled: Boolean) =
         repository.setPlatformEnabled(platform, enabled)
 
-    override fun addAccount(label: String, kind: AccountKind): Boolean =
-        repository.addAccount(label, kind)
+    override fun addAccount(label: String, kind: AccountKind, institution: String?, mask: String?): Boolean =
+        repository.addAccount(label, kind, institution, mask)
 
-    override fun removeAccount(account: Account): Boolean = repository.removeAccount(account)
+    override fun renameAccount(account: Account, label: String): Boolean =
+        repository.renameAccount(account, label)
+
+    override fun removeAccount(account: Account, moveTo: Account?): Boolean =
+        repository.removeAccount(account, moveTo)
+
+    override fun setAutoTransfer(from: Account?, to: Account?, percent: Int): Boolean =
+        repository.setAutoTransfer(from, to, percent)
 
     override fun markPayoutLanded() = repository.markPayoutLanded()
 

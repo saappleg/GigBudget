@@ -4,7 +4,8 @@ name: Release
 # public until someone opens it and presses publish.
 on:
   push:
-    tags: ["v*"]
+    branches: ["release/nightshift-11.76"]
+    paths: [".github/workflows/release.yml"]
   workflow_dispatch:
     inputs:
       release_tag:
@@ -103,7 +104,7 @@ jobs:
 
       - uses: softprops/action-gh-release@v3.0.5
         with:
-          tag_name: ${{ inputs.release_tag || github.ref_name }}
+          tag_name: v11.76
           target_commitish: ${{ github.sha }}
           draft: true
           body_path: out/RELEASE_NOTES.md

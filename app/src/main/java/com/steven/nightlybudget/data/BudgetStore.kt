@@ -16,6 +16,7 @@ import com.steven.nightlybudget.domain.CarCost
 import com.steven.nightlybudget.domain.CarCostKind
 import com.steven.nightlybudget.domain.CashRide
 import com.steven.nightlybudget.domain.Dates
+import com.steven.nightlybudget.domain.DomainText
 import com.steven.nightlybudget.domain.FareEntry
 import com.steven.nightlybudget.domain.FillUp
 import com.steven.nightlybudget.domain.GigBlock
@@ -43,7 +44,6 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 /**
  * Local-only persistence. The whole app state is a small JSON document written atomically
@@ -163,12 +163,12 @@ object BudgetStore {
     fun snapshotLabel(name: String): String = runCatching {
         if (name.startsWith("daily-")) {
             val date = LocalDate.parse(name.removePrefix("daily-").removeSuffix(".json"))
-            return@runCatching date.format(DateTimeFormatter.ofPattern("MMM d", Locale.US)) +
-                " · daily"
+            return@runCatching date.format(DomainText.formatter("MMM d")) +
+                DomainText.t(" · daily", " · diaria")
         }
         val parsed = LocalDateTime.parse(name.take(15), DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))
         val reason = name.removeSuffix(".json").split('-').drop(2).joinToString(" ")
-        DateTimeFormatter.ofPattern("MMM d, h:mm a", Locale.US).format(parsed) +
+        DomainText.formatter("MMM d, h:mm a").format(parsed) +
             if (reason.isBlank()) "" else " · $reason"
     }.getOrDefault(name)
 
@@ -618,6 +618,8 @@ object BudgetStore {
             put("logNudgeEnabled", state.settings.logNudgeEnabled)
             put("payoutReminderEnabled", state.settings.payoutReminderEnabled)
             put("taxReminderEnabled", state.settings.taxReminderEnabled)
+            put("billReminderEnabled", state.settings.billReminderEnabled)
+            put("weeklyRecapEnabled", state.settings.weeklyRecapEnabled)
             put("enabledPlatforms", JSONArray(state.settings.enabledPlatforms.map { it.name }))
             put("customAccounts", JSONArray().apply {
                 state.settings.customAccounts.forEach { account ->
@@ -1029,6 +1031,8 @@ object BudgetStore {
             logNudgeEnabled = settingsJson.optBoolean("logNudgeEnabled", false),
             payoutReminderEnabled = settingsJson.optBoolean("payoutReminderEnabled", false),
             taxReminderEnabled = settingsJson.optBoolean("taxReminderEnabled", false),
+            billReminderEnabled = settingsJson.optBoolean("billReminderEnabled", false),
+            weeklyRecapEnabled = settingsJson.optBoolean("weeklyRecapEnabled", false),
             // A file saved before this setting existed has no list, so every app stays on, which
             // is how those budgets read when they were written.
             enabledPlatforms = settingsJson.optJSONArray("enabledPlatforms")?.let { array ->

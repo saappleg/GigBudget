@@ -1579,7 +1579,7 @@
     <string name="ui_planscreen_plan_preferences">Plan preferences</string>
     <string name="ui_planscreen_plan_preferences_summary">%1$s · gas %2$s · food %3$s · week starts %4$s</string>
     <string name="ui_planscreen_planning_tools">Planning tools</string>
-    <string name="ui_planscreen_planning_tools_summary">What-if bill, night or hour, nights off, taxes and quests</string>
+    <string name="ui_planscreen_planning_tools_summary">Price check, What-if bill, night or hour, nights off, taxes and quests</string>
     <string name="ui_planscreen_preview_extra_hour_description">Preview an extra hour on each scheduled shift</string>
     <string name="ui_planscreen_quest_done">Done · %1$s bonus earned</string>
     <string name="ui_planscreen_quest_progress">%1$d/%2$d rides · %3$s per ride left · %4$s bonus</string>
@@ -2267,4 +2267,50 @@
     <string name="ui_historyscreen_platform_any">Both</string>
     <string name="ui_historyscreen_nights_label">%1$d night%2$s</string>
     <string name="ui_historyscreen_nights_label_platform">%1$d night%2$s · %3$s</string>
+    <!-- Bill due reminder -->
+    <string name="ui_settingsscreen_bill_due">Bill due</string>
+    <string name="ui_settingsscreen_bill_due_reminder">Bill due reminder</string>
+    <string name="ui_settingsscreen_bill_due_reminder_detail">One notification at 9:00, three days before a bill is due and only once per payment.</string>
+    <string name="ui_billreminderalarm_channel_name">Bill due reminder</string>
+    <string name="ui_billreminderalarm_channel_description">One reminder three days before a bill is due.</string>
+    <string name="ui_billreminderalarm_title_today">%1$s is due today</string>
+    <string name="ui_billreminderalarm_title_tomorrow">%1$s is due tomorrow</string>
+    <string name="ui_billreminderalarm_title_days">%1$s is due in %2$d days</string>
+    <string name="ui_billreminderalarm_body">%1$s is still owed. Open Plan to see the nights that carry it.</string>
+    <string name="ui_billreminderalarm_action">Open Plan</string>
+    <!-- Afford check and bill calendar -->
+    <string name="ui_planscreen_afford_title">Can I afford it?</string>
+    <string name="ui_planscreen_afford_intro">Type a price to see what it asks of this week. Nothing is saved.</string>
+    <string name="ui_planscreen_afford_amount">Price</string>
+    <string name="ui_planscreen_afford_minutes">At your logged rate</string>
+    <string name="ui_planscreen_afford_minutes_value">%1$s of driving · %2$s/hr</string>
+    <string name="ui_planscreen_afford_learning">Not enough history yet to price the hours.</string>
+    <string name="ui_planscreen_afford_nights">Over the nights ahead</string>
+    <string name="ui_planscreen_afford_nights_value">%1$d nights · about %2$s a night</string>
+    <string name="ui_planscreen_afford_nights_one">1 night · about %1$s</string>
+    <string name="ui_planscreen_afford_no_nights">No driving night is planned in the next seven days.</string>
+    <string name="ui_planscreen_afford_week">Target this week</string>
+    <string name="ui_planscreen_calendar_export">Add due dates to calendar</string>
+    <string name="ui_planscreen_calendar_share_title">Send bill calendar</string>
+    <string name="ui_planscreen_calendar_hint">Shares a calendar file for the next 12 months of bills.</string>
+    <!-- Weekly summary -->
+    <string name="ui_settingsscreen_weekly_summary">Weekly summary</string>
+    <string name="ui_settingsscreen_weekly_summary_detail">One notification at 10:00 on your payout day with the nights, earnings, hours and rate of the week that ended.</string>
+    <string name="ui_weeklyrecapalarm_channel_name">Weekly summary</string>
+    <string name="ui_weeklyrecapalarm_channel_description">One summary at 10:00 on your payout day with the pay week that just ended.</string>
+    <string name="ui_weeklyrecapalarm_title">Last week · %1$s</string>
+    <string name="ui_weeklyrecapalarm_one_night">1 night</string>
+    <string name="ui_weeklyrecapalarm_nights">%1$d nights</string>
+    <string name="ui_weeklyrecapalarm_hours">%1$s driving</string>
+    <string name="ui_weeklyrecapalarm_rate">%1$s/hr</string>
+    <string name="ui_weeklyrecapalarm_spent">%1$s spent</string>
+    <string name="ui_weeklyrecapalarm_empty_title">Last week · no nights logged</string>
+    <string name="ui_weeklyrecapalarm_empty_body">No shifts were logged from %1$s to %2$s.</string>
+    <string name="ui_weeklyrecapalarm_action">Open Gig Budget</string>
+    <!-- Odometer photo -->
+    <string name="ui_dialogs_odometer_photo_scan">Scan odometer photo</string>
+    <string name="ui_dialogs_odometer_photo_reading">Reading photo…</string>
+    <string name="ui_dialogs_odometer_photo_hint">Reads the mileage from a photo of the dashboard. Check the number before saving.</string>
+    <string name="ui_dialogs_odometer_photo_unreadable">Could not read that photo. Try again or type the mileage.</string>
+    <string name="ui_dialogs_odometer_photo_no_reading">No odometer reading found in that photo. Type it or try a closer picture.</string>
 </resources>

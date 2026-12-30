@@ -18,6 +18,14 @@ data class YearEndTaxSummary(
     val setAsideCents: Long get() = quarters.sumOf { it.setAsideCents }
     val hasData: Boolean get() = quarters.any { it.hasData }
 
+    /** Car costs split by kind across the year, biggest first. Fuel is not in this ledger. */
+    val carCostsByKind: List<CarKindTotal>
+        get() = quarters
+            .flatMap { it.carCostsByKind }
+            .groupBy({ it.kind }, { it.cents })
+            .map { (kind, cents) -> CarKindTotal(kind, cents.sum()) }
+            .sortedByDescending { it.cents }
+
     /** Gross pay plus tips per gig app across the whole year. */
     val platformGross: Map<Account, Long>
         get() = quarters
@@ -84,6 +92,9 @@ object YearEndTaxSummaryBuilder {
                 "Costos del auto   ${Money.format(summary.carCostsCents)}",
             ),
         )
+        summary.carCostsByKind.forEach { line ->
+            add("  ${line.kind.label.padEnd(16)}${Money.format(line.cents)}")
+        }
         if (summary.setAsideCents > 0L) {
             add(
                 DomainText.t(

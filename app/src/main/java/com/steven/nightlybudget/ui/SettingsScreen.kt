@@ -117,7 +117,7 @@ import kotlinx.coroutines.withContext
 import androidx.compose.ui.res.stringResource
 import com.steven.nightlybudget.R
 
-private enum class NotificationSetting { REMINDER, PACE, LIVE, NUDGE, PAYOUT, TAX }
+private enum class NotificationSetting { REMINDER, PACE, LIVE, NUDGE, PAYOUT, TAX, BILL, WEEKLY }
 
 /**
  * Everything that used to stretch Plan, Money and the walkthrough into long pages: shift timing,
@@ -270,6 +270,8 @@ fun SettingsScreen(
                 NotificationSetting.NUDGE -> actions.setLogNudgeEnabled(true)
                 NotificationSetting.PAYOUT -> actions.setPayoutReminderEnabled(true)
                 NotificationSetting.TAX -> actions.setTaxReminderEnabled(true)
+                NotificationSetting.BILL -> actions.setBillReminderEnabled(true)
+                NotificationSetting.WEEKLY -> actions.setWeeklyRecapEnabled(true)
                 null -> Unit
             }
         } else if (setting != null) {
@@ -291,6 +293,8 @@ fun SettingsScreen(
                 NotificationSetting.NUDGE -> actions.setLogNudgeEnabled(true)
                 NotificationSetting.PAYOUT -> actions.setPayoutReminderEnabled(true)
                 NotificationSetting.TAX -> actions.setTaxReminderEnabled(true)
+                NotificationSetting.BILL -> actions.setBillReminderEnabled(true)
+                NotificationSetting.WEEKLY -> actions.setWeeklyRecapEnabled(true)
             }
         } else {
             settingAfterPermission = setting
@@ -789,6 +793,8 @@ fun SettingsScreen(
         item(key = "alerts-header") {
             val payoutDayAlert = stringResource(R.string.ui_settingsscreen_payout_day)
             val taxDeadlineAlert = stringResource(R.string.ui_settingsscreen_tax_deadline)
+            val billDueAlert = stringResource(R.string.ui_settingsscreen_bill_due)
+            val weeklySummaryAlert = stringResource(R.string.ui_settingsscreen_weekly_summary)
             val shiftReminderAlert = stringResource(R.string.ui_settingsscreen_shift_reminder)
             val paceWarningAlert = stringResource(R.string.ui_settingsscreen_pace_warning)
             val liveNumberAlert = stringResource(R.string.ui_settingsscreen_live_number)
@@ -804,6 +810,8 @@ fun SettingsScreen(
                         liveNumberAlert.takeIf { state.settings.liveNotificationEnabled },
                         payoutDayAlert.takeIf { state.settings.payoutReminderEnabled },
                         taxDeadlineAlert.takeIf { state.settings.taxReminderEnabled },
+                        billDueAlert.takeIf { state.settings.billReminderEnabled },
+                        weeklySummaryAlert.takeIf { state.settings.weeklyRecapEnabled },
                     ).ifEmpty { listOf(allAlertsOff) }.joinToString(" · ")
                 },
                 open = openSection == "alerts",
@@ -1033,8 +1041,69 @@ fun SettingsScreen(
             }
         }
 
+        item(key = "bill-reminder") {
+            val reminderLabel = stringResource(R.string.ui_settingsscreen_bill_due_reminder)
+            PanelCard(Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(reminderLabel, style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            stringResource(R.string.ui_settingsscreen_bill_due_reminder_detail),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(
+                        checked = state.settings.billReminderEnabled,
+                        modifier = Modifier.semantics {
+                            contentDescription = reminderLabel
+                        },
+                        onCheckedChange = { enabled ->
+                            if (enabled) enableNotification(NotificationSetting.BILL)
+                            else actions.setBillReminderEnabled(false)
+                        },
+                    )
+                }
+            }
+        }
+
+        item(key = "weekly-recap") {
+            val reminderLabel = stringResource(R.string.ui_settingsscreen_weekly_summary)
+            PanelCard(Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(reminderLabel, style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            stringResource(R.string.ui_settingsscreen_weekly_summary_detail),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(
+                        checked = state.settings.weeklyRecapEnabled,
+                        modifier = Modifier.semantics {
+                            contentDescription = reminderLabel
+                        },
+                        onCheckedChange = { enabled ->
+                            if (enabled) enableNotification(NotificationSetting.WEEKLY)
+                            else actions.setWeeklyRecapEnabled(false)
+                        },
+                    )
+                }
+            }
+        }
+
         if (state.settings.remindersEnabled || state.settings.logNudgeEnabled ||
-            state.settings.payoutReminderEnabled || state.settings.taxReminderEnabled
+            state.settings.payoutReminderEnabled || state.settings.taxReminderEnabled ||
+            state.settings.billReminderEnabled || state.settings.weeklyRecapEnabled
         ) {
             item(key = "battery-hint") {
                 val openBatterySettingsMessage = stringResource(

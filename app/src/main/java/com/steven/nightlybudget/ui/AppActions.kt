@@ -212,6 +212,12 @@ interface AppActions {
     /** Reminder seven days before each estimated tax deadline. */
     fun setTaxReminderEnabled(enabled: Boolean)
 
+    /** Reminder three days before each open bill is due, naming what is still owed. */
+    fun setBillReminderEnabled(enabled: Boolean)
+
+    /** Weekly summary at 10:00 on the payout day with the finished pay week's totals. */
+    fun setWeeklyRecapEnabled(enabled: Boolean)
+
     /** One dated cost the car needed: a repair, tyres, the insurance renewal. */
     fun addCarCost(cost: CarCost)
     fun deleteCarCost(id: String)
@@ -413,6 +419,8 @@ object NoopActions : AppActions {
     override fun setLogNudgeEnabled(enabled: Boolean) = Unit
     override fun setPayoutReminderEnabled(enabled: Boolean) = Unit
     override fun setTaxReminderEnabled(enabled: Boolean) = Unit
+    override fun setBillReminderEnabled(enabled: Boolean) = Unit
+    override fun setWeeklyRecapEnabled(enabled: Boolean) = Unit
     override fun addCarCost(cost: CarCost) = Unit
     override fun deleteCarCost(id: String) = Unit
     override fun addPayout(payout: Payout) = Unit

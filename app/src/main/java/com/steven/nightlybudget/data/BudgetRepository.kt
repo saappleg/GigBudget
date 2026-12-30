@@ -1,7 +1,9 @@
 package com.steven.nightlybudget.data
 
 import android.content.Context
+import com.steven.nightlybudget.reminders.BillReminderAlarm
 import com.steven.nightlybudget.reminders.Reminders
+import com.steven.nightlybudget.reminders.WeeklyRecapAlarm
 import com.steven.nightlybudget.reminders.ShiftEndAlarm
 import com.steven.nightlybudget.reminders.TargetBoundaryAlarm
 import com.steven.nightlybudget.reminders.TonightTileService
@@ -248,6 +250,16 @@ class BudgetRepository internal constructor(private val context: Context) {
                 next.settings,
             )
         }
+        if (next.settings.billReminderEnabled != previous.settings.billReminderEnabled ||
+            next.items != previous.items) {
+            runCatching { BillReminderAlarm.sync(context, next) }
+                .onFailure { AppLog.record(context, "bill reminder alarm", it) }
+        }
+        if (next.settings.weeklyRecapEnabled != previous.settings.weeklyRecapEnabled ||
+            next.settings.payoutDay != previous.settings.payoutDay) {
+            runCatching { WeeklyRecapAlarm.sync(context, next.settings) }
+                .onFailure { AppLog.record(context, "weekly summary alarm", it) }
+        }
         val entitlementKey = { s: AppState ->
             listOf(s.settings.tier, s.settings.unlockedFeatures, s.settings.trialEndsAtMillis)
         }
@@ -401,6 +413,18 @@ class BudgetRepository internal constructor(private val context: Context) {
     fun setTaxReminderEnabled(enabled: Boolean) = update(recordActivity = false) { state ->
         if (state.settings.taxReminderEnabled == enabled) return@update state
         state.copy(settings = state.settings.copy(taxReminderEnabled = enabled))
+    }
+
+    /** Turns the bill-due reminder on or off. */
+    fun setBillReminderEnabled(enabled: Boolean) = update(recordActivity = false) { state ->
+        if (state.settings.billReminderEnabled == enabled) return@update state
+        state.copy(settings = state.settings.copy(billReminderEnabled = enabled))
+    }
+
+    /** Turns the weekly summary notification on or off. */
+    fun setWeeklyRecapEnabled(enabled: Boolean) = update(recordActivity = false) { state ->
+        if (state.settings.weeklyRecapEnabled == enabled) return@update state
+        state.copy(settings = state.settings.copy(weeklyRecapEnabled = enabled))
     }
 
     /** The driver's own cents per mile for the mileage deduction; 0 turns it off. */
@@ -1716,6 +1740,10 @@ class BudgetRepository internal constructor(private val context: Context) {
             fitted.settings.remindersEnabled,
             fitted.settings,
         )
+        runCatching { BillReminderAlarm.sync(context, fitted) }
+            .onFailure { AppLog.record(context, "bill reminder alarm", it) }
+        runCatching { WeeklyRecapAlarm.sync(context, fitted.settings) }
+            .onFailure { AppLog.record(context, "weekly summary alarm", it) }
         runCatching { BackupScheduler.sync(context) }
         Reminders.syncPace(context, fitted.settings.paceAlertEnabled, fitted.settings.paceAlertHour)
         Reminders.syncRollover(

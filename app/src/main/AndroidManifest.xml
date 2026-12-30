@@ -25,6 +25,17 @@
         android:enableOnBackInvokedCallback="true"
         android:theme="@style/Theme.NightlyBudget">
 
+        <!-- Shares the generated bill calendar .ics file through the phone's share sheet. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -98,6 +109,14 @@
 
         <receiver
             android:name=".reminders.TaxReminderReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".reminders.BillReminderReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".reminders.WeeklyRecapReceiver"
             android:exported="false" />
 
         <receiver

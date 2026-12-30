@@ -746,6 +746,8 @@ class ReminderBootReceiver : BroadcastReceiver() {
                 state.settings.remindersEnabled,
                 state.settings,
             )
+            BillReminderAlarm.sync(context, state)
+            WeeklyRecapAlarm.sync(context, state.settings)
         }.onFailure { AppLog.record(context, "restore after $action", it) }
         runCatching { LiveTonight.sync(context, state) }
             .onFailure { AppLog.record(context, "restore after $action", it) }

@@ -1,5 +1,8 @@
 package com.steven.nightlybudget.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -32,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,18 +56,22 @@ import com.steven.nightlybudget.domain.Goal
 import com.steven.nightlybudget.domain.Money
 import com.steven.nightlybudget.domain.NightCost
 import com.steven.nightlybudget.domain.Odometer
+import com.steven.nightlybudget.domain.OdometerScanner
 import com.steven.nightlybudget.domain.Offer
 import com.steven.nightlybudget.domain.PaySuggest
 import com.steven.nightlybudget.domain.Policy
 import com.steven.nightlybudget.domain.Recurrence
 import com.steven.nightlybudget.domain.Shift
 import com.steven.nightlybudget.domain.ShiftClock
+import com.steven.nightlybudget.data.ScreenshotTextReader
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalTime
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.roundToInt
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.steven.nightlybudget.R
 
@@ -943,6 +951,33 @@ fun FillUpDialog(
     }
     var account by remember { mutableStateOf(Account.BANK) }
     var fullTank by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var scanningOdometer by remember { mutableStateOf(false) }
+    var odometerPhotoMessage by remember { mutableStateOf<String?>(null) }
+    val odometerPhotoUnreadable = stringResource(R.string.ui_dialogs_odometer_photo_unreadable)
+    val odometerPhotoNoReading = stringResource(R.string.ui_dialogs_odometer_photo_no_reading)
+    val odometerPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            scanningOdometer = true
+            odometerPhotoMessage = null
+            val text = ScreenshotTextReader.read(context, uri)
+            scanningOdometer = false
+            if (text.isNullOrBlank()) {
+                odometerPhotoMessage = odometerPhotoUnreadable
+                return@launch
+            }
+            val tenths = OdometerScanner.tenths(text)
+            if (tenths == null) {
+                odometerPhotoMessage = odometerPhotoNoReading
+                return@launch
+            }
+            odometerText = Fuel.odometerText(tenths)
+        }
+    }
 
     val odometer = Fuel.parseOdometer(odometerText)
     val gallons = Fuel.parseGallons(gallonsText)
@@ -1028,6 +1063,34 @@ fun FillUpDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                OutlinedButton(
+                    onClick = {
+                        odometerPicker.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                        )
+                    },
+                    enabled = !scanningOdometer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        stringResource(
+                            if (scanningOdometer) R.string.ui_dialogs_odometer_photo_reading
+                            else R.string.ui_dialogs_odometer_photo_scan,
+                        ),
+                    )
+                }
+                Text(
+                    stringResource(R.string.ui_dialogs_odometer_photo_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                odometerPhotoMessage?.let { message ->
+                    Text(
+                        message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
                 DraftMoneyField(
                     stringResource(R.string.ui_dialogs_total_cost),
                     costText,

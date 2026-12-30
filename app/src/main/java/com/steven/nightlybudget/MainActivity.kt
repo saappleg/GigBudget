@@ -63,7 +63,9 @@ import com.steven.nightlybudget.data.BudgetRepository
 import com.steven.nightlybudget.data.BudgetStore
 import com.steven.nightlybudget.domain.Blank
 import com.steven.nightlybudget.domain.ThemeMode
+import com.steven.nightlybudget.reminders.BillReminderAlarm
 import com.steven.nightlybudget.reminders.LiveTonight
+import com.steven.nightlybudget.reminders.WeeklyRecapAlarm
 import com.steven.nightlybudget.reminders.Reminders
 import com.steven.nightlybudget.ui.BudgetApp
 import com.steven.nightlybudget.ui.BudgetViewModel
@@ -136,6 +138,8 @@ class MainActivity : ComponentActivity() {
             runCatching { BudgetStore.snapshotDaily(applicationContext, startup) }
         }.start()
         Reminders.sync(this, startup.settings.remindersEnabled, startup.settings)
+        runCatching { BillReminderAlarm.sync(this, startup) }
+        runCatching { WeeklyRecapAlarm.sync(this, startup.settings) }
         Reminders.syncPace(
             this,
             startup.settings.paceAlertEnabled,
@@ -154,7 +158,8 @@ class MainActivity : ComponentActivity() {
         requestNotificationPermissionIfNeeded(
             startup.settings.remindersEnabled || startup.settings.liveNotificationEnabled ||
                 startup.settings.paceAlertEnabled || startup.settings.logNudgeEnabled ||
-                startup.settings.payoutReminderEnabled || startup.settings.taxReminderEnabled,
+                startup.settings.payoutReminderEnabled || startup.settings.taxReminderEnabled ||
+                startup.settings.billReminderEnabled || startup.settings.weeklyRecapEnabled,
         )
 
         // "Share" from an offer screen opens the app with the picture; the coach reads it.

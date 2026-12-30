@@ -127,6 +127,8 @@ class BudgetStoreFieldsTest {
                 lastServiceMiles = 152_400,
                 lastServiceDate = "2026-11-20",
                 logNudgeEnabled = true,
+                billReminderEnabled = true,
+                weeklyRecapEnabled = true,
             ),
         )
 
@@ -137,6 +139,8 @@ class BudgetStoreFieldsTest {
         assertEquals(152_400, restored.settings.lastServiceMiles)
         assertEquals("2026-11-20", restored.settings.lastServiceDate)
         assertTrue(restored.settings.logNudgeEnabled)
+        assertTrue(restored.settings.billReminderEnabled)
+        assertTrue(restored.settings.weeklyRecapEnabled)
 
         // An older document keeps the nudge off and the tracker off, and a damaged paid-through date
         // is dropped instead of being trusted as a start date.
@@ -144,6 +148,8 @@ class BudgetStoreFieldsTest {
         assertEquals("", defaults.settings.taxPaidThrough)
         assertEquals(0, defaults.settings.serviceIntervalMiles)
         assertFalse(defaults.settings.logNudgeEnabled)
+        assertFalse(defaults.settings.billReminderEnabled)
+        assertFalse(defaults.settings.weeklyRecapEnabled)
         val damaged = BudgetStore.decode(
             BudgetStore.encode(AppState(settings = Settings(taxPaidThrough = "not-a-date"))),
         )

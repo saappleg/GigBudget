@@ -14,11 +14,13 @@ import androidx.core.app.NotificationManagerCompat
 import com.steven.nightlybudget.BuildConfig
 import com.steven.nightlybudget.domain.AppState
 import com.steven.nightlybudget.domain.DomainText
+import com.steven.nightlybudget.reminders.BillReminderAlarm
 import com.steven.nightlybudget.reminders.LiveTonight
 import com.steven.nightlybudget.reminders.Reminders
 import com.steven.nightlybudget.reminders.ShiftEndAlarm
 import com.steven.nightlybudget.reminders.TargetBoundaryAlarm
 import com.steven.nightlybudget.reminders.TonightTileService
+import com.steven.nightlybudget.reminders.WeeklyRecapAlarm
 import com.steven.nightlybudget.widget.BudgetWidgetReceiver
 import com.steven.nightlybudget.widget.WidgetUpdater
 
@@ -66,6 +68,8 @@ object SelfCheck {
             Reminders.sync(context, state.settings.remindersEnabled, state.settings)
             Reminders.syncPace(context, state.settings.paceAlertEnabled, state.settings.paceAlertHour)
             Reminders.syncRollover(context, state.settings.remindersEnabled, state.settings)
+            BillReminderAlarm.sync(context, state)
+            WeeklyRecapAlarm.sync(context, state.settings)
             ShiftEndAlarm.sync(context, state)
             TargetBoundaryAlarm.sync(context, state)
             TonightTileService.refresh(context)

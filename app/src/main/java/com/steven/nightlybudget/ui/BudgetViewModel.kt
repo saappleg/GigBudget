@@ -239,6 +239,12 @@ class BudgetViewModel(private val repository: BudgetRepository) : ViewModel(), A
     override fun setTaxReminderEnabled(enabled: Boolean) =
         repository.setTaxReminderEnabled(enabled)
 
+    override fun setBillReminderEnabled(enabled: Boolean) =
+        repository.setBillReminderEnabled(enabled)
+
+    override fun setWeeklyRecapEnabled(enabled: Boolean) =
+        repository.setWeeklyRecapEnabled(enabled)
+
     override fun addCarCost(cost: CarCost) = repository.addCarCost(cost)
 
     override fun deleteCarCost(id: String) = repository.deleteCarCost(id)

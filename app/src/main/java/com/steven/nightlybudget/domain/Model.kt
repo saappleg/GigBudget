@@ -973,6 +973,10 @@ data class Settings(
     val payoutReminderEnabled: Boolean = false,
     /** One reminder seven days before each estimated tax deadline while a tax rate is set. */
     val taxReminderEnabled: Boolean = false,
+    /** One reminder at 9:00, three days before an open bill is due and only once per payment. */
+    val billReminderEnabled: Boolean = false,
+    /** One summary at 10:00 on the payout day adding up the pay week that just ended. */
+    val weeklyRecapEnabled: Boolean = false,
     /**
      * The gig apps this driver actually works. Every app starts on, so a budget saved before
      * this setting existed keeps reading the same; cash and the bank are always shown because

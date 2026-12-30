@@ -27,7 +27,10 @@ class YearEndTaxSummaryTest {
             Shift("old", "2025-12-31", uberCents = 999_000L),
         ),
         fillUps = listOf(FillUp("f1", "2026-03-01", gallonsThousandths = 8_000, costCents = 4_000L)),
-        carCosts = listOf(CarCost("c1", "2026-11-02", "Tyres", 20_000L, CarCostKind.TYRES)),
+        carCosts = listOf(
+            CarCost("c1", "2026-11-02", "Tyres", 20_000L, CarCostKind.TYRES),
+            CarCost("c2", "2026-05-02", "Brakes", 30_000L, CarCostKind.REPAIR),
+        ),
     )
 
     @Test
@@ -42,7 +45,14 @@ class YearEndTaxSummaryTest {
         assertEquals(1_500, summary.milesTenths)
         assertEquals("150.0 mi", summary.milesLabel)
         assertEquals(4_000L, summary.gasCents)
-        assertEquals(20_000L, summary.carCostsCents)
+        assertEquals(50_000L, summary.carCostsCents)
+        assertEquals(
+            listOf(
+                CarKindTotal(CarCostKind.REPAIR, 30_000L),
+                CarKindTotal(CarCostKind.TYRES, 20_000L),
+            ),
+            summary.carCostsByKind,
+        )
         assertEquals(31_000L, summary.setAsideCents)
         assertEquals(105_000L, summary.platformGross[Account.UBER])
         assertEquals(50_000L, summary.platformGross[Account.LYFT])
@@ -57,6 +67,8 @@ class YearEndTaxSummaryTest {
         assertTrue(text.contains("Tax year 2026"))
         assertTrue(text.contains("Total earnings    $1,550.00"))
         assertTrue(text.contains("Business miles    150.0 mi"))
+        assertTrue(text.lines().any { it.trim().startsWith("Repair") && it.endsWith("$300.00") })
+        assertTrue(text.lines().any { it.trim().startsWith("Tyres") && it.endsWith("$200.00") })
         assertTrue(text.contains("Q1 2026"))
         assertTrue(text.contains("Q4 2026"))
         assertFalse(text.contains("2025"))

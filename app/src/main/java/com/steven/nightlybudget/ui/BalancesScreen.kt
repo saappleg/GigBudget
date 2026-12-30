@@ -49,6 +49,7 @@ import com.steven.nightlybudget.BuildConfig
 import com.steven.nightlybudget.domain.Account
 import com.steven.nightlybudget.domain.AppState
 import com.steven.nightlybudget.domain.Dates
+import com.steven.nightlybudget.domain.DomainText
 import com.steven.nightlybudget.domain.FillUp
 import com.steven.nightlybudget.data.ScreenshotTextReader
 import com.steven.nightlybudget.data.BackupFolder
@@ -75,7 +76,6 @@ import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
 import androidx.compose.ui.res.stringResource
@@ -1373,7 +1373,7 @@ private fun feeInput(cents: Long): String =
 private fun ActivityRow(event: MoneyActivity) {
     val stamp = remember(event.recordedAtMillis) {
         runCatching {
-            DateTimeFormatter.ofPattern("MMM d · h:mm a", Locale.US)
+            DomainText.formatter("MMM d · h:mm a")
                 .format(Instant.ofEpochMilli(event.recordedAtMillis).atZone(ZoneId.systemDefault()))
         }.getOrDefault("")
     }

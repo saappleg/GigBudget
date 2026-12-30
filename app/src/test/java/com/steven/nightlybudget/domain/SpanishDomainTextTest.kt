@@ -78,6 +78,20 @@ class SpanishDomainTextTest {
     }
 
     @Test
+    fun dateFormattersFollowSpanishForWeekLabelsAndRestorePoints() {
+        val day = LocalDate.of(2026, 11, 20)
+
+        assertEquals("nov 20", DomainText.formatter("MMM d").format(day))
+        assertTrue(
+            plain(DomainText.formatter("MMM d, h:mm a").format(day.atTime(15, 15)))
+                .startsWith("nov 20"),
+        )
+
+        DomainText.setLocale(Locale.US)
+        assertEquals("Nov 20", DomainText.formatter("MMM d").format(day))
+    }
+
+    @Test
     fun englishIsUnchangedForTheDefaultLocale() {
         DomainText.setLocale(Locale.US)
 

@@ -1,5 +1,7 @@
 package com.steven.nightlybudget.ui
 
+import android.content.ClipData
+import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
@@ -7,6 +9,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.runtime.remember
 import androidx.compose.ui.text.input.KeyboardType
+import com.steven.nightlybudget.domain.AffordCheck
+import com.steven.nightlybudget.domain.BillCalendar
 import com.steven.nightlybudget.domain.BudgetItem
 import com.steven.nightlybudget.domain.Coach
 import com.steven.nightlybudget.domain.Feasibility
@@ -71,9 +75,12 @@ import java.time.LocalTime
 import java.time.LocalDateTime
 import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
+import java.io.File
 import java.util.Locale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.core.content.FileProvider
 import com.steven.nightlybudget.R
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -89,6 +96,7 @@ fun PlanScreen(
     onUndo: (String, () -> Unit) -> Unit = { _, _ -> },
 ) {
     val locale = LocalConfiguration.current.locales[0] ?: Locale.ROOT
+    val context = LocalContext.current
     val today = target.today
     val weekPlan = remember(state, target) { Coach.weekPlan(state, target) }
     val horizon = remember(state, target.today) { Horizon.read(state, target.today) }
@@ -294,6 +302,43 @@ fun PlanScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                        Spacer(Modifier.height(10.dp))
+                        val calendarShareTitle = stringResource(
+                            R.string.ui_planscreen_calendar_share_title,
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                val ics = BillCalendar.ics(state, today)
+                                runCatching {
+                                    val dir = File(context.cacheDir, "share").apply { mkdirs() }
+                                    val file = File(dir, "gig-budget-bills.ics")
+                                    file.writeText(ics)
+                                    val uri = FileProvider.getUriForFile(
+                                        context,
+                                        "${context.packageName}.files",
+                                        file,
+                                    )
+                                    val send = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/calendar"
+                                        putExtra(Intent.EXTRA_SUBJECT, calendarShareTitle)
+                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                        clipData = ClipData.newRawUri("gig-budget-bills.ics", uri)
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(
+                                        Intent.createChooser(send, calendarShareTitle),
+                                    )
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        ) {
+                            Text(stringResource(R.string.ui_planscreen_calendar_export))
+                        }
+                        Text(
+                            stringResource(R.string.ui_planscreen_calendar_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }
@@ -323,6 +368,7 @@ fun PlanScreen(
                 initiallyExpanded = false,
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    AffordCheckCard(state = state, target = target)
                     WhatIfCard(state = state, target = target)
                     NightsOffCard(state = state, today = target.today, actions = actions)
                     TaxCard(state = state, today = target.today, actions = actions)
@@ -951,6 +997,94 @@ private fun WhatIfCard(state: AppState, target: TargetResult) {
             hourReading?.let { reading ->
                 Spacer(Modifier.height(6.dp))
                 WhatIfHourPreview(reading)
+            }
+        }
+    }
+}
+
+/**
+ * A quick price check: type what something costs and read what it asks of this week without
+ * touching the budget. Hours come only from the driver's own logged shifts; nothing is saved.
+ */
+@Composable
+private fun AffordCheckCard(state: AppState, target: TargetResult) {
+    var amountText by rememberSaveable { mutableStateOf("") }
+    val amountCents = Money.parseToCents(amountText)
+    val actualNow = remember {
+        java.time.LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MINUTES)
+    }
+    val evidence = remember(state, target.today) { WhatIfExtra.evidence(state, target.today) }
+    val reading = remember(state, target, amountCents, actualNow) {
+        amountCents?.takeIf { it > 0L }?.let { amount ->
+            AffordCheck.read(state, target, amount, actualNow.toLocalTime(), actualNow)
+        }
+    }
+    PanelCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Text(
+                stringResource(R.string.ui_planscreen_afford_title),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                stringResource(R.string.ui_planscreen_afford_intro),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(10.dp))
+            DraftMoneyField(
+                label = stringResource(R.string.ui_planscreen_afford_amount),
+                value = amountText,
+                onValueChange = { amountText = it },
+            )
+            if (reading != null) {
+                Spacer(Modifier.height(6.dp))
+                val minutes = reading.minutesAtLoggedRate
+                if (minutes != null) {
+                    KeyValueRow(
+                        stringResource(R.string.ui_planscreen_afford_minutes),
+                        stringResource(
+                            R.string.ui_planscreen_afford_minutes_value,
+                            Feasibility.duration(minutes),
+                            Money.format(evidence.ratePerHourCents),
+                        ),
+                    )
+                } else {
+                    Text(
+                        stringResource(R.string.ui_planscreen_afford_learning),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (reading.nightsAhead > 0) {
+                    KeyValueRow(
+                        stringResource(R.string.ui_planscreen_afford_nights),
+                        if (reading.nightsAhead == 1) {
+                            stringResource(
+                                R.string.ui_planscreen_afford_nights_one,
+                                Money.format(reading.perNightCents),
+                            )
+                        } else {
+                            stringResource(
+                                R.string.ui_planscreen_afford_nights_value,
+                                reading.nightsAhead,
+                                Money.format(reading.perNightCents),
+                            )
+                        },
+                    )
+                } else {
+                    Text(
+                        stringResource(R.string.ui_planscreen_afford_no_nights),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                KeyValueRow(
+                    stringResource(R.string.ui_planscreen_afford_week),
+                    "${Money.format(reading.weekTargetBeforeCents)} → " +
+                        "${Money.format(reading.weekTargetAfterCents)} " +
+                        "(${Money.signed(reading.weekTargetDeltaCents)})",
+                    valueColor = MaterialTheme.colorScheme.primary,
+                )
             }
         }
     }

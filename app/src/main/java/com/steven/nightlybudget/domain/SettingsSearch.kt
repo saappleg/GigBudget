@@ -112,6 +112,24 @@ object SettingsSearch {
             ),
         ),
         Entry(
+            "Bill due reminder",
+            "Recordatorio de factura por vencer",
+            "alerts",
+            listOf(
+                "bill", "bills", "due", "reminder", "notification", "before",
+                "factura", "facturas", "vencer", "recordatorio", "notificación", "antes",
+            ),
+        ),
+        Entry(
+            "Weekly summary",
+            "Resumen semanal",
+            "alerts",
+            listOf(
+                "weekly", "summary", "recap", "payout day", "notification", "last week",
+                "resumen", "semanal", "pago", "notificación", "semana pasada",
+            ),
+        ),
+        Entry(
             "Battery optimisation",
             "Optimización de batería",
             "alerts",

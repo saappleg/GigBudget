@@ -1579,7 +1579,7 @@
     <string name="ui_planscreen_plan_preferences">Preferencias del plan</string>
     <string name="ui_planscreen_plan_preferences_summary">%1$s · gasolina %2$s · comida %3$s · la semana empieza %4$s</string>
     <string name="ui_planscreen_planning_tools">Herramientas de planificación</string>
-    <string name="ui_planscreen_planning_tools_summary">Factura, noche u hora hipotética, noches libres, impuestos y misiones</string>
+    <string name="ui_planscreen_planning_tools_summary">Prueba de precio, factura, noche u hora hipotética, noches libres, impuestos y misiones</string>
     <string name="ui_planscreen_preview_extra_hour_description">Vista previa de una hora extra en cada turno programado</string>
     <string name="ui_planscreen_quest_done">Listo · %1$s de bono ganado</string>
     <string name="ui_planscreen_quest_progress">%1$d/%2$d viajes · %3$s por viaje restante · bono de %4$s</string>
@@ -2267,4 +2267,50 @@
     <string name="ui_historyscreen_platform_any">Ambas</string>
     <string name="ui_historyscreen_nights_label">%1$d noche%2$s</string>
     <string name="ui_historyscreen_nights_label_platform">%1$d noche%2$s · %3$s</string>
+    <!-- Bill due reminder -->
+    <string name="ui_settingsscreen_bill_due">Factura por vencer</string>
+    <string name="ui_settingsscreen_bill_due_reminder">Recordatorio de factura por vencer</string>
+    <string name="ui_settingsscreen_bill_due_reminder_detail">Una notificación a las 9:00, tres días antes de que venza una factura y solo una vez por pago.</string>
+    <string name="ui_billreminderalarm_channel_name">Recordatorio de factura por vencer</string>
+    <string name="ui_billreminderalarm_channel_description">Un recordatorio tres días antes de que venza una factura.</string>
+    <string name="ui_billreminderalarm_title_today">%1$s vence hoy</string>
+    <string name="ui_billreminderalarm_title_tomorrow">%1$s vence mañana</string>
+    <string name="ui_billreminderalarm_title_days">%1$s vence en %2$d días</string>
+    <string name="ui_billreminderalarm_body">Aún se deben %1$s. Abre Plan para ver las noches que lo cubren.</string>
+    <string name="ui_billreminderalarm_action">Abrir Plan</string>
+    <!-- Afford check and bill calendar -->
+    <string name="ui_planscreen_afford_title">¿Puedo pagarlo?</string>
+    <string name="ui_planscreen_afford_intro">Escribe un precio para ver qué pide a esta semana. No se guarda nada.</string>
+    <string name="ui_planscreen_afford_amount">Precio</string>
+    <string name="ui_planscreen_afford_minutes">A tu tarifa registrada</string>
+    <string name="ui_planscreen_afford_minutes_value">%1$s de manejo · %2$s/h</string>
+    <string name="ui_planscreen_afford_learning">Aún no hay suficiente historial para calcular las horas.</string>
+    <string name="ui_planscreen_afford_nights">Entre las noches próximas</string>
+    <string name="ui_planscreen_afford_nights_value">%1$d noches · unos %2$s por noche</string>
+    <string name="ui_planscreen_afford_nights_one">1 noche · unos %1$s</string>
+    <string name="ui_planscreen_afford_no_nights">No hay ninguna noche de manejo planeada en los próximos siete días.</string>
+    <string name="ui_planscreen_afford_week">Objetivo de esta semana</string>
+    <string name="ui_planscreen_calendar_export">Agregar vencimientos al calendario</string>
+    <string name="ui_planscreen_calendar_share_title">Enviar calendario de facturas</string>
+    <string name="ui_planscreen_calendar_hint">Comparte un archivo de calendario para los próximos 12 meses de facturas.</string>
+    <!-- Weekly summary -->
+    <string name="ui_settingsscreen_weekly_summary">Resumen semanal</string>
+    <string name="ui_settingsscreen_weekly_summary_detail">Una notificación a las 10:00 en tu día de pago con las noches, ganancias, horas y tarifa de la semana pasada.</string>
+    <string name="ui_weeklyrecapalarm_channel_name">Resumen semanal</string>
+    <string name="ui_weeklyrecapalarm_channel_description">Un resumen a las 10:00 en tu día de pago con la semana de pago que acaba de terminar.</string>
+    <string name="ui_weeklyrecapalarm_title">Semana pasada · %1$s</string>
+    <string name="ui_weeklyrecapalarm_one_night">1 noche</string>
+    <string name="ui_weeklyrecapalarm_nights">%1$d noches</string>
+    <string name="ui_weeklyrecapalarm_hours">%1$s de manejo</string>
+    <string name="ui_weeklyrecapalarm_rate">%1$s/h</string>
+    <string name="ui_weeklyrecapalarm_spent">%1$s gastados</string>
+    <string name="ui_weeklyrecapalarm_empty_title">Semana pasada · sin noches registradas</string>
+    <string name="ui_weeklyrecapalarm_empty_body">No se registraron turnos del %1$s al %2$s.</string>
+    <string name="ui_weeklyrecapalarm_action">Abrir Gig Budget</string>
+    <!-- Odometer photo -->
+    <string name="ui_dialogs_odometer_photo_scan">Escanear foto del odómetro</string>
+    <string name="ui_dialogs_odometer_photo_reading">Leyendo foto…</string>
+    <string name="ui_dialogs_odometer_photo_hint">Lee el kilometraje de una foto del tablero. Revisa el número antes de guardar.</string>
+    <string name="ui_dialogs_odometer_photo_unreadable">No se pudo leer esa foto. Inténtalo de nuevo o escribe el kilometraje.</string>
+    <string name="ui_dialogs_odometer_photo_no_reading">No se encontró una lectura del odómetro en esa foto. Escríbela o intenta con una foto más cercana.</string>
 </resources>

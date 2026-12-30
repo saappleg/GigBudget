@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
@@ -1401,6 +1402,7 @@ private fun SettleUpCard(
 
 @Composable
 private fun WeekBars(insights: Insights) {
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.US
     val primary = MaterialTheme.colorScheme.primary
     val faded = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
     val max = insights.weeks.maxOfOrNull { it.earnedCents }?.coerceAtLeast(1L) ?: 1L
@@ -1449,7 +1451,7 @@ private fun WeekBars(insights: Insights) {
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = week.start.month.getDisplayName(DateTextStyle.SHORT, Locale.US) + " " + week.start.dayOfMonth,
+                    text = week.start.month.getDisplayName(DateTextStyle.SHORT, locale) + " " + week.start.dayOfMonth,
                     style = MaterialTheme.typography.labelSmall,
                     color = if (week.start == current) {
                         MaterialTheme.colorScheme.primary

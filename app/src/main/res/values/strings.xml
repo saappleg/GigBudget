@@ -88,6 +88,11 @@
     <string name="ui_dialogs_next">Next</string>
     <string name="ui_dialogs_any_time">Any time</string>
     <string name="ui_dialogs_name">Name</string>
+    <string name="ui_dialogs_template_label">Start from a template</string>
+    <string name="ui_dialogs_template_car_insurance">Car insurance</string>
+    <string name="ui_dialogs_template_phone">Phone</string>
+    <string name="ui_dialogs_template_car_payment">Car payment</string>
+    <string name="ui_dialogs_template_rent">Rent</string>
     <string name="ui_dialogs_payments_in_total">Payments in total</string>
     <string name="ui_dialogs_any_account">Any account</string>
     <string name="ui_dialogs_release">Release</string>
@@ -1130,6 +1135,8 @@
     <string name="ui_taxpackcard_empty_quarter">Nothing is logged for %1$s. Log shifts, fill-ups or car costs, or pick another quarter.</string>
     <string name="ui_taxpackcard_save_csv">Save CSV</string>
     <string name="ui_taxpackcard_copy_csv">Copy CSV</string>
+    <string name="ui_taxpackcard_save_year_pdf">Save year PDF</string>
+    <string name="ui_taxpackcard_pdf_saved">Saved %1$s tax summary PDF.</string>
     <string name="ui_taxpackcard_clip_label">Tax pack %1$s</string>
     <string name="ui_taxpackcard_csv_copied">Tax pack CSV copied to the clipboard.</string>
     <string name="ui_taxpackcard_nights">Nights</string>

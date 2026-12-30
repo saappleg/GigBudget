@@ -88,6 +88,11 @@
     <string name="ui_dialogs_next">Siguiente</string>
     <string name="ui_dialogs_any_time">Cualquier hora</string>
     <string name="ui_dialogs_name">Nombre</string>
+    <string name="ui_dialogs_template_label">Empezar con una plantilla</string>
+    <string name="ui_dialogs_template_car_insurance">Seguro del auto</string>
+    <string name="ui_dialogs_template_phone">Teléfono</string>
+    <string name="ui_dialogs_template_car_payment">Pago del auto</string>
+    <string name="ui_dialogs_template_rent">Renta</string>
     <string name="ui_dialogs_payments_in_total">Pagos en total</string>
     <string name="ui_dialogs_any_account">Cualquier cuenta</string>
     <string name="ui_dialogs_release">Liberar</string>
@@ -1130,6 +1135,8 @@
     <string name="ui_taxpackcard_empty_quarter">No hay nada registrado para %1$s. Registra turnos, cargas o costos del auto, o elige otro trimestre.</string>
     <string name="ui_taxpackcard_save_csv">Guardar CSV</string>
     <string name="ui_taxpackcard_copy_csv">Copiar CSV</string>
+    <string name="ui_taxpackcard_save_year_pdf">Guardar PDF anual</string>
+    <string name="ui_taxpackcard_pdf_saved">PDF del resumen fiscal de %1$s guardado.</string>
     <string name="ui_taxpackcard_clip_label">Paquete fiscal %1$s</string>
     <string name="ui_taxpackcard_csv_copied">Paquete fiscal CSV copiado al portapapeles.</string>
     <string name="ui_taxpackcard_nights">Noches</string>

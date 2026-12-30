@@ -42,6 +42,7 @@ import com.steven.nightlybudget.domain.Tax1099Line
 import com.steven.nightlybudget.domain.TaxPack
 import com.steven.nightlybudget.domain.TaxPackBuilder
 import com.steven.nightlybudget.domain.TaxQuarter
+import com.steven.nightlybudget.domain.YearEndTaxSummaryBuilder
 import com.steven.nightlybudget.ui.icons.AppIcons as Icons
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -72,6 +73,7 @@ fun TaxPackCard(
     var quarterNumber by rememberSaveable { mutableStateOf(current.quarter) }
     val quarter = remember(year, quarterNumber) { TaxQuarter.of(year, quarterNumber) }
     val pack = remember(state, year, quarterNumber) { TaxPackBuilder.build(state, quarter) }
+    val yearSummary = remember(state, quarter.year) { YearEndTaxSummaryBuilder.build(state, quarter.year) }
 
     val context = LocalContext.current
     val clipboard = LocalClipboard.current
@@ -81,6 +83,7 @@ fun TaxPackCard(
     val saveFailed = stringResource(R.string.ui_taxpackcard_save_failed)
     val clipLabelTemplate = stringResource(R.string.ui_taxpackcard_clip_label)
     val csvCopied = stringResource(R.string.ui_taxpackcard_csv_copied)
+    val pdfSavedTemplate = stringResource(R.string.ui_taxpackcard_pdf_saved)
 
     val csvLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/csv"),
@@ -93,6 +96,22 @@ fun TaxPackCard(
         }.isSuccess
         status = if (ok) {
             String.format(Locale.getDefault(), csvSavedTemplate, quarter.label)
+        } else {
+            saveFailed
+        }
+    }
+
+    val pdfLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/pdf"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val ok = runCatching {
+            context.contentResolver.openOutputStream(uri)?.use {
+                it.write(TaxSummaryPdf.bytes(yearSummary))
+            } ?: error("no stream")
+        }.isSuccess
+        status = if (ok) {
+            String.format(Locale.getDefault(), pdfSavedTemplate, quarter.year.toString())
         } else {
             saveFailed
         }
@@ -197,6 +216,13 @@ fun TaxPackCard(
                         Text(stringResource(R.string.ui_taxpackcard_copy_csv), maxLines = 1)
                     }
                 }
+            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = { pdfLauncher.launch("gig-budget-tax-year-${quarter.year}.pdf") },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(stringResource(R.string.ui_taxpackcard_save_year_pdf))
             }
             status?.let { message ->
                 Spacer(Modifier.height(6.dp))

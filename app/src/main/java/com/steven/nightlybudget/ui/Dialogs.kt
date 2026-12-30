@@ -1273,6 +1273,13 @@ fun ItemDialog(
     var countText by remember { mutableStateOf((initial?.repeatCount ?: 12).toString()) }
     var repeatUntil by remember { mutableStateOf(initial?.repeatUntil?.let { Dates.parse(it) }) }
     val paidSoFar = initial?.repeatPaid ?: 0
+    val templateLabel = stringResource(R.string.ui_dialogs_template_label)
+    val templates = listOf(
+        stringResource(R.string.ui_dialogs_template_car_insurance) to Recurrence.MONTHLY,
+        stringResource(R.string.ui_dialogs_template_phone) to Recurrence.MONTHLY,
+        stringResource(R.string.ui_dialogs_template_car_payment) to Recurrence.MONTHLY,
+        stringResource(R.string.ui_dialogs_template_rent) to Recurrence.MONTHLY,
+    )
 
     val amount = amountText.toCentsOrZero()
     val repeatCount = countText.toIntOrNull()
@@ -1305,6 +1312,27 @@ fun ItemDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                if (initial == null) {
+                    Column {
+                        Text(
+                            templateLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            templates.forEach { (label, repeat) ->
+                                FilterChip(
+                                    selected = name == label,
+                                    onClick = {
+                                        name = label
+                                        recurrence = repeat
+                                    },
+                                    label = { Text(label) },
+                                )
+                            }
+                        }
+                    }
+                }
                 DraftMoneyField(
                     stringResource(R.string.ui_payoutimportdialog_amount),
                     amountText,

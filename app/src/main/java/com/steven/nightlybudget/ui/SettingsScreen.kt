@@ -2243,6 +2243,7 @@ fun SettingsScreen(
                 val folderWriteFailedMessage = stringResource(
                     R.string.ui_settingsscreen_could_not_write_folder,
                 )
+                NightshiftSettings()
                 BackupHealthCard(
                     status = backupStatus,
                     lastWrittenLabel = remember(refresh, folderPassphrase) {

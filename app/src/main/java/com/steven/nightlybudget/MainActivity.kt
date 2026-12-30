@@ -251,6 +251,7 @@ class MainActivity : ComponentActivity() {
                 if (state.settings.securityLockEnabled && !unlocked) {
                     LockScreen(onUnlocked = { unlocked = true })
                 } else {
+                    com.steven.nightlybudget.ui.NightshiftLoop()
                     BudgetApp(
                         state = state,
                         actions = viewModel,

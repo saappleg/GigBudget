@@ -54,6 +54,8 @@ import com.steven.nightlybudget.domain.Hours
 import com.steven.nightlybudget.domain.Coach
 import com.steven.nightlybudget.domain.Idle
 import com.steven.nightlybudget.domain.Insights
+import com.steven.nightlybudget.domain.Kept
+import com.steven.nightlybudget.domain.KeptReading
 import com.steven.nightlybudget.domain.Mileage
 import com.steven.nightlybudget.domain.ProFeature
 import com.steven.nightlybudget.domain.RateTrend
@@ -103,6 +105,11 @@ fun HistoryScreen(
 ) {
     val insights = remember(state.shifts, state.settings.payoutDay, target.today) {
         Stats.compute(state, target.today)
+    }
+    // What the accounts kept over the same pay weeks, bills included: the hero must not read as
+    // money still available when rent and the rest have already left.
+    val kept = remember(state.activity, state.settings.payoutDay, target.today) {
+        Kept.read(state, target.today)
     }
     // Show a short recent list before the reports; older rows stay available on demand.
     var range by remember { mutableStateOf(NightRange.ALL) }
@@ -208,7 +215,7 @@ fun HistoryScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item(key = "hero") { IncomeHero(insights) }
+        item(key = "hero") { IncomeHero(insights, kept) }
 
         item(key = "recent-header") {
             SectionHeader(
@@ -1216,23 +1223,23 @@ private fun PlatformEconomics(platforms: List<PlatformStat>) {
 }
 
 @Composable
-private fun IncomeHero(insights: Insights) {
+private fun IncomeHero(insights: Insights, kept: KeptReading) {
     val hero = LocalHeroColors.current
     PanelCard(container = hero.container, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(24.dp)) {
             Text(
-                stringResource(R.string.ui_historyscreen_net_over_weeks, insights.weeks.size),
+                stringResource(R.string.ui_historyscreen_kept_over_weeks, kept.weeks),
                 style = MaterialTheme.typography.labelSmall,
                 color = hero.muted,
             )
             Spacer(Modifier.height(10.dp))
-            MoneyFigure(cents = insights.netCents, color = hero.accent)
+            MoneyFigure(cents = kept.keptCents, color = hero.accent)
             Spacer(Modifier.height(4.dp))
             Text(
                 stringResource(
-                    R.string.ui_historyscreen_hero_earned_line,
-                    Money.format(insights.totalEarnedCents),
-                    Money.format(insights.totalSpentCents),
+                    R.string.ui_historyscreen_kept_line,
+                    Money.format(kept.broughtInCents),
+                    Money.format(kept.wentOutCents),
                 ),
                 style = MaterialTheme.typography.bodySmall,
                 color = hero.muted,

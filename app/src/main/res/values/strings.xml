@@ -1254,7 +1254,6 @@
     <string name="ui_historyscreen_gas_took">Gas took</string>
     <string name="ui_historyscreen_hand_it_to_someone">Hand it to someone</string>
     <string name="ui_historyscreen_hand_it_to_someone_intro">The nights as logged, over a month or a quarter — for a rental company, a landlord or a lender. Takings, tips, costs and miles as recorded, nothing more.</string>
-    <string name="ui_historyscreen_hero_earned_line">%1$s earned · %2$s gas &amp; food</string>
     <string name="ui_historyscreen_hour_starts">%1$s starts</string>
     <string name="ui_historyscreen_hours_band">%1$d night%2$s · %3$s</string>
     <string name="ui_historyscreen_hours_compare">%1$s starts paid %2$s/hr more than %3$s starts.</string>
@@ -1262,13 +1261,14 @@
     <string name="ui_historyscreen_hours_intro">Each start hour at what the nights that began then actually paid.</string>
     <string name="ui_historyscreen_hours_shared"> · hours shared with the other app</string>
     <string name="ui_historyscreen_idle_summary">%1$s idle · %2$d nights measured</string>
+    <string name="ui_historyscreen_kept_line">Brought in %1$s · went out %2$s</string>
+    <string name="ui_historyscreen_kept_over_weeks">Kept over %1$d pay weeks</string>
     <string name="ui_historyscreen_last_week">last week %1$s</string>
     <string name="ui_historyscreen_log">Log</string>
     <string name="ui_historyscreen_log_night_compare">Log a night this week and the comparison fills in.</string>
     <string name="ui_historyscreen_logged">Logged</string>
     <string name="ui_historyscreen_mile_paid_cost">A mile paid %1$s and cost %2$s — %3$s kept.</string>
     <string name="ui_historyscreen_net_after_gas_food">Net after gas &amp; food</string>
-    <string name="ui_historyscreen_net_over_weeks">Net over %1$d pay weeks</string>
     <string name="ui_historyscreen_next_week_asks">Next week asks %1$s</string>
     <string name="ui_historyscreen_next_week_closes_as_is"> if the week closes as it stands.</string>
     <string name="ui_historyscreen_next_week_gap_included">, gap included.</string>

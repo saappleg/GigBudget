@@ -151,6 +151,8 @@ class BudgetRepository internal constructor(private val context: Context) {
         recordActivityWithoutBalanceChanges: Boolean = false,
         /** Shared instant for the timer start and the budget-night snapshot. */
         atMillis: Long? = null,
+        /** Marks a balance edit, not money earned or spent, so the kept total leaves it out. */
+        adjustment: Boolean = false,
         transform: (AppState) -> AppState,
     ) {
         // Anything else that writes makes the last money move no longer the last thing that happened.
@@ -190,6 +192,7 @@ class BudgetRepository internal constructor(private val context: Context) {
                     changes = changes,
                     itemId = itemId,
                     recordWithoutBalanceChanges = changes.isEmpty(),
+                    adjustment = adjustment,
                 ))
             }
             trimmed.forEach { (item, cut) ->
@@ -308,7 +311,7 @@ class BudgetRepository internal constructor(private val context: Context) {
         Reminders.syncPace(context, state.settings.paceAlertEnabled, state.settings.paceAlertHour)
     }
 
-    fun setBalance(account: Account, cents: Long) = update { state ->
+    fun setBalance(account: Account, cents: Long) = update(adjustment = true) { state ->
         state.copy(
             balances = state.balances + (account to cents),
             settings = state.settings.copy(lastBalancesEditedMillis = System.currentTimeMillis()),
@@ -318,7 +321,7 @@ class BudgetRepository internal constructor(private val context: Context) {
     fun setBalances(values: Map<Account, Long>): Boolean {
         val before = _state.value
         if (values.all { (account, cents) -> before.balance(account) == cents }) return true
-        update { state ->
+        update(adjustment = true) { state ->
             val updated = state.balances.toMutableMap()
             values.forEach { (account, cents) -> updated[account] = cents }
             state.copy(
@@ -908,7 +911,7 @@ class BudgetRepository internal constructor(private val context: Context) {
     /** Accepts what the driver actually sees, and records the difference as one money move. */
     fun reconcile(actual: Map<Account, Long>) {
         val before = _state.value
-        update(DomainText.t("Reconciled to real balances", "Conciliado con los saldos reales")) { state ->
+        update(DomainText.t("Reconciled to real balances", "Conciliado con los saldos reales"), adjustment = true) { state ->
             state.copy(
                 balances = state.allAccounts().associateWith { actual[it] ?: state.balance(it) },
                 settings = state.settings.copy(lastReconciledMillis = System.currentTimeMillis()),

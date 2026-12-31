@@ -1,6 +1,8 @@
 package com.steven.nightlybudget.domain
 
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 
 /** One pay week of logged work. [start] is the driver's payout day. */
 data class WeekStat(
@@ -109,6 +111,61 @@ data class Insights(
             val total = uberCents + lyftCents
             return if (total <= 0L) 0f else uberCents.toFloat() / total.toFloat()
         }
+}
+
+/**
+ * What the accounts actually kept over the pay weeks on the Weeks tab: money that came into the
+ * balances less money that left them, read from the recorded money moves.
+ *
+ * The driving's own net (earnings less gas and food) leaves every bill paid from the same accounts
+ * out, so a driver who earned five thousand and paid four thousand of rent saw a "net" that was
+ * never in the bank. Transfers between accounts cancel out, and balance edits (setup, saved
+ * balances, reconciliation) are left out: an opening balance is not income.
+ */
+data class KeptReading(
+    val weeks: Int,
+    val broughtInCents: Long,
+    val wentOutCents: Long,
+) {
+    val keptCents: Long get() = broughtInCents - wentOutCents
+}
+
+object Kept {
+    fun read(state: AppState, today: LocalDate, weeks: Int = Stats.DEFAULT_WEEKS): KeptReading {
+        val span = weeks.coerceIn(1, 52)
+        val currentStart = Dates.payWeekStart(today, state.settings.payoutDay)
+        val start = currentStart.minusWeeks((span - 1).toLong())
+        val end = currentStart.plusDays(6)
+        val zone = ZoneId.systemDefault()
+        var broughtIn = 0L
+        var wentOut = 0L
+        state.activity.forEach { event ->
+            if (event.adjustment) return@forEach
+            val day = Instant.ofEpochMilli(event.recordedAtMillis).atZone(zone).toLocalDate()
+            if (day.isBefore(start) || day.isAfter(end)) return@forEach
+            val delta = event.changes.values.sum()
+            // A transfer moves money between the driver's own accounts and changes nothing.
+            if (delta == 0L) return@forEach
+            if (delta > 0L) {
+                // A night that earned more than it cost brings its gross in and its costs out.
+                event.changes.values.forEach { cents ->
+                    if (cents > 0L) broughtIn += cents else if (cents < 0L) wentOut += -cents
+                }
+            } else {
+                wentOut += -delta
+            }
+        }
+        // Weekly platform money still waiting to land is not in hand yet. Hold it out until the
+        // payout is recorded, so pending earnings cannot read as money kept.
+        val pendingHere = state.shifts
+            .filter { shift ->
+                val date = Dates.parse(shift.date) ?: return@filter false
+                !date.isBefore(start) && !date.isAfter(end)
+            }
+            .sumOf { shift -> shift.pendingEarnings?.values?.sum() ?: 0L }
+        broughtIn = (broughtIn - pendingHere).coerceAtLeast(0L)
+        return KeptReading(weeks = span, broughtInCents = broughtIn, wentOutCents = wentOut)
+    }
 }
 
 /**

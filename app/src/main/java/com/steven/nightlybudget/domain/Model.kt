@@ -1114,6 +1114,11 @@ data class MoneyActivity(
     val itemId: String? = null,
     /** Keeps debt-only repayments in history when the bank balance already reflects the payment. */
     val recordWithoutBalanceChanges: Boolean = false,
+    /**
+     * A balance edit (setup, saved balances or a reconciliation) rather than money earned or spent.
+     * The six-week kept figure leaves these out so an opening balance cannot read as income.
+     */
+    val adjustment: Boolean = false,
 )
 
 data class AppState(

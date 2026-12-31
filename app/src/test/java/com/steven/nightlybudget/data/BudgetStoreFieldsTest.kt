@@ -3,6 +3,7 @@ package com.steven.nightlybudget.data
 import com.steven.nightlybudget.domain.Account
 import com.steven.nightlybudget.domain.AppState
 import com.steven.nightlybudget.domain.BudgetItem
+import com.steven.nightlybudget.domain.MoneyActivity
 import com.steven.nightlybudget.domain.Settings
 import com.steven.nightlybudget.domain.ShiftWindow
 import com.steven.nightlybudget.domain.Shift
@@ -169,5 +170,62 @@ class BudgetStoreFieldsTest {
 
         assertEquals(windows, restored.settings.nightShiftWindows)
         assertEquals(windows.getValue(DayOfWeek.MONDAY), restored.settings.shiftWindowFor(java.time.LocalDate.of(2026, 3, 2)))
+    }
+
+    @Test
+    fun balanceAdjustmentsStayMarkedAsAdjustments() {
+        val original = AppState(
+            activity = listOf(
+                MoneyActivity(
+                    id = "a",
+                    recordedAtMillis = 1_000L,
+                    description = "Balances saved",
+                    changes = mapOf(Account.BANK to 5_000L),
+                    adjustment = true,
+                ),
+                MoneyActivity(
+                    id = "b",
+                    recordedAtMillis = 2_000L,
+                    description = "Shift logged",
+                    changes = mapOf(Account.UBER to 3_000L),
+                ),
+            ),
+        )
+
+        val restored = BudgetStore.decode(BudgetStore.encode(original))
+
+        assertTrue(restored.activity.first { it.id == "a" }.adjustment)
+        assertFalse(restored.activity.first { it.id == "b" }.adjustment)
+    }
+
+    @Test
+    fun olderBalanceEditsAreReadAsEditsWithoutTheFlag() {
+        val original = AppState(
+            activity = listOf(
+                MoneyActivity(
+                    id = "old-edit",
+                    recordedAtMillis = 1_000L,
+                    description = "Balances saved",
+                    changes = mapOf(Account.BANK to 5_000L),
+                ),
+                MoneyActivity(
+                    id = "old-shift",
+                    recordedAtMillis = 2_000L,
+                    description = "Shift logged · 2026-03-02",
+                    changes = mapOf(Account.UBER to 3_000L),
+                ),
+            ),
+        )
+        val json = BudgetStore.encode(original)
+        // An older document wrote no flag at all: the load has to recognise the edit by its label.
+        val events = json.getJSONArray("activity")
+        for (index in 0 until events.length()) {
+            events.getJSONObject(index).remove("adjustment")
+        }
+
+        val restored = BudgetStore.decode(json)
+
+        assertTrue(restored.activity.first { it.id == "old-edit" }.adjustment)
+        assertFalse(restored.activity.first { it.id == "old-shift" }.adjustment)
     }
 }

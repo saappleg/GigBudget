@@ -486,6 +486,19 @@ object BudgetStore {
         return decode(json)
     }
 
+    /**
+     * Older documents saved balance edits as ordinary activity and carry no flag. Their labels,
+     * in the language the app was in, are what tells them apart from money brought in.
+     */
+    private fun wasBalanceEdit(description: String): Boolean = description in setOf(
+        "Balances saved",
+        "Saldos guardados",
+        "Reconciled to real balances",
+        "Conciliado con los saldos reales",
+        "Balance adjustment",
+        "Ajuste de saldo",
+    )
+
     private fun normalizePendingMarkers(
         shifts: List<Shift>,
         pending: Map<Account, Long>,
@@ -525,6 +538,7 @@ object BudgetStore {
                     put("description", event.description)
                     put("itemId", event.itemId ?: JSONObject.NULL)
                     put("recordWithoutBalanceChanges", event.recordWithoutBalanceChanges)
+                    put("adjustment", event.adjustment)
                     put("changes", JSONObject().apply {
                         event.changes.forEach { (account, cents) -> put(account.name, cents) }
                     })
@@ -1257,13 +1271,19 @@ object BudgetStore {
             val itemId = event.optString("itemId", "").takeIf { it.isNotBlank() && it != "null" }
             val recordWithoutBalanceChanges = event.optBoolean("recordWithoutBalanceChanges", false)
             if (changes.isEmpty() && itemId == null && !recordWithoutBalanceChanges) return@mapNotNull null
+            val description = event.optString("description", "Balance adjustment")
             MoneyActivity(
                 id = event.optString("id", "activity-$index"),
                 recordedAtMillis = event.optLong("recordedAtMillis", 0L),
-                description = event.optString("description", "Balance adjustment"),
+                description = description,
                 changes = changes,
                 itemId = itemId,
                 recordWithoutBalanceChanges = recordWithoutBalanceChanges,
+                adjustment = if (event.has("adjustment")) {
+                    event.optBoolean("adjustment", false)
+                } else {
+                    wasBalanceEdit(description)
+                },
             )
         }
 

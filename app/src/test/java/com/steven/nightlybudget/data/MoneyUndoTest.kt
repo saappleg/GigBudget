@@ -43,6 +43,17 @@ class MoneyUndoTest {
     }
 
     @Test
+    fun `saved and reconciled balances are marked as edits not money brought in`() {
+        val repo = repository()
+        repo.setBalances(mapOf(Account.BANK to 10_000L))
+        assertTrue(repo.state.value.activity.first().adjustment)
+        repo.reconcile(mapOf(Account.BANK to 9_000L))
+        assertTrue(repo.state.value.activity.first().adjustment)
+        repo.logSpend("Coffee", 500L, Account.BANK)
+        assertFalse(repo.state.value.activity.first().adjustment)
+    }
+
+    @Test
     fun `a reconciliation goes back to the balances before it`() {
         val repo = repository()
         repo.setBalances(mapOf(Account.CASH to 2_000L, Account.BANK to 8_000L))

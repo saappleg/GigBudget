@@ -1254,7 +1254,6 @@
     <string name="ui_historyscreen_gas_took">Gasolina se llevó</string>
     <string name="ui_historyscreen_hand_it_to_someone">Entrégalo a alguien</string>
     <string name="ui_historyscreen_hand_it_to_someone_intro">Las noches tal como se registraron, durante un mes o un trimestre — para una empresa de alquiler, un arrendador o un prestamista. Ingresos, propinas, costos y millas tal como constan, nada más.</string>
-    <string name="ui_historyscreen_hero_earned_line">%1$s ganados · %2$s en gasolina y comida</string>
     <string name="ui_historyscreen_hour_starts">Inicios de %1$s</string>
     <string name="ui_historyscreen_hours_band">%1$d noche%2$s · %3$s</string>
     <string name="ui_historyscreen_hours_compare">Iniciar a las %1$s pagó %2$s/hr más que iniciar a las %3$s.</string>
@@ -1262,13 +1261,14 @@
     <string name="ui_historyscreen_hours_intro">Cada hora de inicio según lo que realmente pagaron las noches que empezaron a esa hora.</string>
     <string name="ui_historyscreen_hours_shared"> · horas compartidas con la otra app</string>
     <string name="ui_historyscreen_idle_summary">%1$s inactivo · %2$d noches medidas</string>
+    <string name="ui_historyscreen_kept_line">Entró %1$s · salió %2$s</string>
+    <string name="ui_historyscreen_kept_over_weeks">Conservado en %1$d semanas de pago</string>
     <string name="ui_historyscreen_last_week">semana pasada %1$s</string>
     <string name="ui_historyscreen_log">Registrar</string>
     <string name="ui_historyscreen_log_night_compare">Registra una noche esta semana y la comparación se llena.</string>
     <string name="ui_historyscreen_logged">Registrado</string>
     <string name="ui_historyscreen_mile_paid_cost">Una milla pagó %1$s y costó %2$s — %3$s conservados.</string>
     <string name="ui_historyscreen_net_after_gas_food">Neto después de gasolina y comida</string>
-    <string name="ui_historyscreen_net_over_weeks">Neto en %1$d semanas de pago</string>
     <string name="ui_historyscreen_next_week_asks">La próxima semana pide %1$s</string>
     <string name="ui_historyscreen_next_week_closes_as_is"> si la semana cierra como está.</string>
     <string name="ui_historyscreen_next_week_gap_included">, brecha incluida.</string>

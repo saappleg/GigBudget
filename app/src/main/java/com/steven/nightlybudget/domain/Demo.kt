@@ -2,6 +2,7 @@ package com.steven.nightlybudget.domain
 
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.ZoneId
 
 /**
  * A week of invented figures for showing the app to someone, or for seeing what a populated month
@@ -21,6 +22,33 @@ object Demo {
             foodCents = 900L,
             milesTenths = 1_120,
         )
+
+        val nights = listOf(
+            night(1, 18_240, 9_310),
+            night(2, 15_900, 11_450),
+            night(4, 22_100, 6_200),
+            night(5, 12_700, 8_050),
+            night(6, 19_800, 10_100),
+        )
+        // Every logged night leaves a money move, so the Weeks hero reads the same demo as the
+        // nights it shows instead of an empty kept figure.
+        val moves = nights.map { shift ->
+            val date = Dates.parse(shift.date) ?: today
+            MoneyActivity(
+                id = "demo-activity-${shift.id}",
+                recordedAtMillis = date.atTime(23, 0)
+                    .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
+                description = DomainText.t(
+                    "Shift logged · ${shift.date}",
+                    "Turno registrado · ${shift.date}",
+                ),
+                changes = mapOf(
+                    Account.UBER to shift.uberCents + shift.uberTipsCents,
+                    Account.LYFT to shift.lyftCents + shift.lyftTipsCents,
+                    Account.BANK to -(shift.gasCents + shift.foodCents),
+                ),
+            )
+        }
 
         val rentDue = today.plusDays(6)
         return AppState(
@@ -53,13 +81,8 @@ object Demo {
                     recurrence = Recurrence.MONTHLY,
                 ),
             ),
-            shifts = listOf(
-                night(1, 18_240, 9_310),
-                night(2, 15_900, 11_450),
-                night(4, 22_100, 6_200),
-                night(5, 12_700, 8_050),
-                night(6, 19_800, 10_100),
-            ),
+            shifts = nights,
+            activity = moves,
             fillUps = listOf(
                 FillUp(
                     id = "demo-fill-1",

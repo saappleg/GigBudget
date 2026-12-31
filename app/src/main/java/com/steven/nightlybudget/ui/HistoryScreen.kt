@@ -108,7 +108,7 @@ fun HistoryScreen(
     }
     // What the accounts kept over the same pay weeks, bills included: the hero must not read as
     // money still available when rent and the rest have already left.
-    val kept = remember(state.activity, state.settings.payoutDay, target.today) {
+    val kept = remember(state.activity, state.shifts, state.settings.payoutDay, target.today) {
         Kept.read(state, target.today)
     }
     // Show a short recent list before the reports; older rows stay available on demand.

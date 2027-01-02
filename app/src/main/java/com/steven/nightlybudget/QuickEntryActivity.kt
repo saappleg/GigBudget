@@ -32,6 +32,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.steven.nightlybudget.ui.BudgetField
+import com.steven.nightlybudget.ui.scrollDialogContent
 import com.steven.nightlybudget.data.BudgetRepository
 import com.steven.nightlybudget.domain.Account
 import com.steven.nightlybudget.domain.AppState
@@ -81,7 +82,10 @@ class QuickEntryActivity : ComponentActivity() {
         setContent {
             // Follow the theme saved in the app, not the phone's, so this pad matches the card
             // and the dashboard it floats over.
-            NightlyBudgetTheme(darkTheme = darkThemeFor(state.settings.themeMode)) {
+            NightlyBudgetTheme(
+                darkTheme = darkThemeFor(state.settings.themeMode),
+                dynamicColor = state.settings.wallpaperColors,
+            ) {
                 QuickEntryDialog(
                     state = state,
                     platforms = platforms,
@@ -220,7 +224,10 @@ private fun QuickEntryDialog(
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.scrollDialogContent(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 if (platforms.isEmpty()) {
                     Text(
                         stringResource(R.string.ui_quickentryactivity_no_gig_app),

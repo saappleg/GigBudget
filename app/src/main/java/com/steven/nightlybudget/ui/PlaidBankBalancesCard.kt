@@ -657,7 +657,10 @@ private fun PlaidConnectionDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ui_plaidbankbalancescard_private_plaid_connection)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.scrollDialogContent(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Text(
                     stringResource(R.string.ui_plaidbankbalancescard_connection_note),
                     style = MaterialTheme.typography.bodySmall,

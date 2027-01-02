@@ -670,6 +670,8 @@ object BudgetStore {
                 }
             })
             put("themeMode", state.settings.themeMode.name)
+            put("wallpaperColors", state.settings.wallpaperColors)
+            put("reduceTransparency", state.settings.reduceTransparency)
             put("tier", state.settings.tier.name)
             put("unlockedFeatures", JSONArray(state.settings.unlockedFeatures.map { it.name }))
             put("trialEndsAtMillis", state.settings.trialEndsAtMillis)
@@ -1067,6 +1069,8 @@ object BudgetStore {
             themeMode = runCatching {
                 ThemeMode.valueOf(settingsJson.optString("themeMode", ThemeMode.SYSTEM.name))
             }.getOrDefault(ThemeMode.SYSTEM),
+            wallpaperColors = settingsJson.optBoolean("wallpaperColors", false),
+            reduceTransparency = settingsJson.optBoolean("reduceTransparency", false),
             tier = runCatching {
                 Tier.valueOf(settingsJson.optString("tier", Tier.FREE.name))
             }.getOrDefault(Tier.FREE),

@@ -44,7 +44,10 @@ fun PassphraseDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.scrollDialogContent(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Text(
                     hint,
                     style = MaterialTheme.typography.bodySmall,

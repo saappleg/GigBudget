@@ -6,6 +6,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.progressSemantics
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.graphics.Brush
@@ -1323,7 +1324,7 @@ private fun TargetHero(
                 }
                 IconButton(
                     onClick = onRefresh,
-                    modifier = Modifier.size(44.dp),
+                    modifier = Modifier.size(48.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Refresh,
@@ -1443,6 +1444,7 @@ private fun CoverageTrack(share: Float, hero: HeroColors, modifier: Modifier = M
         modifier
             .fillMaxWidth()
             .height(8.dp)
+            .progressSemantics(share.coerceIn(0f, 1f))
             .clip(CircleShape)
             .background(hero.content.copy(alpha = 0.10f)),
     ) {

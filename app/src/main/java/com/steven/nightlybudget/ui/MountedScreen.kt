@@ -1151,7 +1151,7 @@ private fun FareBlock(
         AlertDialog(
             onDismissRequest = { pickingTime = false },
             title = { Text(stringResource(R.string.ui_mountedscreen_fare_time)) },
-            text = { TimePicker(state = picker) },
+            text = { TimePicker(state = picker, modifier = Modifier.scrollDialogContent()) },
             confirmButton = {
                 TextButton(
                     onClick = {

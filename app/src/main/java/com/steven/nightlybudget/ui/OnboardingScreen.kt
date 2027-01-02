@@ -336,7 +336,10 @@ fun OnboardingScreen(
             onDismissRequest = { incoming = null; restoreError = null },
             title = { Text(stringResource(R.string.ui_settingsscreen_replace_this_budget_with_the)) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.scrollDialogContent(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Text(importPreviewText(BackupDiff.between(state, restored)))
                     restoreError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
@@ -369,7 +372,10 @@ fun OnboardingScreen(
             },
             title = { Text(stringResource(R.string.ui_onboardingscreen_restore_a_backup)) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(
+                    modifier = Modifier.scrollDialogContent(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     Text(
                         stringResource(R.string.ui_onboardingscreen_restore_detail),
                         style = MaterialTheme.typography.bodySmall,

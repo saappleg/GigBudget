@@ -22,6 +22,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -70,6 +72,7 @@ import com.steven.nightlybudget.reminders.WeeklyRecapAlarm
 import com.steven.nightlybudget.reminders.Reminders
 import com.steven.nightlybudget.ui.BudgetApp
 import com.steven.nightlybudget.ui.BudgetViewModel
+import com.steven.nightlybudget.ui.FoldAwareSurface
 import com.steven.nightlybudget.ui.theme.NightlyBudgetTheme
 import com.steven.nightlybudget.ui.theme.darkThemeFor
 import com.steven.nightlybudget.ui.theme.resolveDark
@@ -184,112 +187,114 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            NightlyBudgetTheme(darkTheme = dark) {
-                // Text with no explicit colour otherwise falls back to black — invisible on the
-                // dark scheme. The onboarding screen draws before any Scaffold, which is where that
-                // bit the driver: "Your driving week" and "What you have right now" were black on
-                // near-black. One provider at the root covers every such screen.
-                CompositionLocalProvider(
-                    LocalContentColor provides MaterialTheme.colorScheme.onBackground,
-                ) {
-                var recovery by remember { mutableStateOf(recoveryOffer) }
-                var unlocked by remember { mutableStateOf(false) }
-                var leftAt by remember { mutableStateOf(0L) }
-                val owner = LocalLifecycleOwner.current
+            NightlyBudgetTheme(darkTheme = dark, dynamicColor = state.settings.wallpaperColors) {
+                FoldAwareSurface(this@MainActivity) {
+                    // Text with no explicit colour otherwise falls back to black — invisible on the
+                    // dark scheme. The onboarding screen draws before any Scaffold, which is where that
+                    // bit the driver: "Your driving week" and "What you have right now" were black on
+                    // near-black. One provider at the root covers every such screen.
+                    CompositionLocalProvider(
+                        LocalContentColor provides MaterialTheme.colorScheme.onBackground,
+                    ) {
+                        var recovery by remember { mutableStateOf(recoveryOffer) }
+                        var unlocked by remember { mutableStateOf(false) }
+                        var leftAt by remember { mutableStateOf(0L) }
+                        val owner = LocalLifecycleOwner.current
 
-                // Leaving the app re-locks it, so handing the phone over does not show the budget. A
-                // grace period is a setting: a driver who tabs to a map for ten seconds should not
-                // have to unlock again on every switch back.
-                DisposableEffect(
-                    owner,
-                    state.settings.securityLockEnabled,
-                    state.settings.autoLockMinutes,
-                ) {
-                    val observer = LifecycleEventObserver { _, event ->
-                        when (event) {
-                            Lifecycle.Event.ON_STOP -> {
-                                leftAt = System.currentTimeMillis()
-                                if (state.settings.autoLockMinutes <= 0) unlocked = false
-                            }
-                            Lifecycle.Event.ON_START -> {
-                                val grace = state.settings.autoLockMinutes * 60_000L
-                                if (state.settings.securityLockEnabled && leftAt > 0L &&
-                                    System.currentTimeMillis() - leftAt >= grace
-                                ) {
-                                    unlocked = false
+                        // Leaving the app re-locks it, so handing the phone over does not show the budget. A
+                        // grace period is a setting: a driver who tabs to a map for ten seconds should not
+                        // have to unlock again on every switch back.
+                        DisposableEffect(
+                            owner,
+                            state.settings.securityLockEnabled,
+                            state.settings.autoLockMinutes,
+                        ) {
+                            val observer = LifecycleEventObserver { _, event ->
+                                when (event) {
+                                    Lifecycle.Event.ON_STOP -> {
+                                        leftAt = System.currentTimeMillis()
+                                        if (state.settings.autoLockMinutes <= 0) unlocked = false
+                                    }
+                                    Lifecycle.Event.ON_START -> {
+                                        val grace = state.settings.autoLockMinutes * 60_000L
+                                        if (state.settings.securityLockEnabled && leftAt > 0L &&
+                                            System.currentTimeMillis() - leftAt >= grace
+                                        ) {
+                                            unlocked = false
+                                        }
+                                    }
+                                    else -> Unit
                                 }
                             }
-                            else -> Unit
+                            owner.lifecycle.addObserver(observer)
+                            onDispose { owner.lifecycle.removeObserver(observer) }
+                        }
+
+                        // The app switcher's thumbnail and screenshots are the easiest places to leak a
+                        // budget, so the window is blocked from capture while the lock is on. Turning the
+                        // lock off clears the flag, so screenshots work again.
+                        DisposableEffect(state.settings.securityLockEnabled) {
+                            if (state.settings.securityLockEnabled) {
+                                window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                            } else {
+                                window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                            }
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                this@MainActivity.setRecentsScreenshotEnabled(
+                                    !state.settings.securityLockEnabled,
+                                )
+                            }
+                            onDispose { }
+                        }
+                        // The switch has to take effect at once, in both directions: a phone handed over
+                        // straight after the lock was turned on used to keep showing the budget until the
+                        // app was next left, and there is nothing to ask for once it is turned off.
+                        LaunchedEffect(state.settings.securityLockEnabled) {
+                            unlocked = !state.settings.securityLockEnabled
+                        }
+
+                        if (state.settings.securityLockEnabled && !unlocked) {
+                            LockScreen(onUnlocked = { unlocked = true })
+                        } else {
+                            com.steven.nightlybudget.ui.NightshiftLoop()
+                            BudgetApp(
+                                state = state,
+                                actions = viewModel,
+                                sharedImage = sharedImage,
+                                onSharedImageHandled = {
+                                    sharedImage = null
+                                    intent?.removeExtra(Intent.EXTRA_STREAM)
+                                },
+                                saveError = saveError,
+                                onSaveErrorShown = viewModel::clearSaveError,
+                                openShiftOnLaunch = logShiftRequested,
+                                onShiftLaunchHandled = { logShiftRequested = false },
+                                openStartShiftOnLaunch = startShiftRequested,
+                                onStartShiftLaunchHandled = { startShiftRequested = false },
+                                openTipOnLaunch = logTipRequested,
+                                onTipLaunchHandled = { logTipRequested = false },
+                                openPendingPayoutsOnLaunch = reviewPayoutsRequested,
+                                onPendingPayoutsLaunchHandled = { reviewPayoutsRequested = false },
+                                openFareOnLaunch = logFareRequested,
+                                openFarePlatform = farePlatformRequested,
+                                onFareLaunchHandled = {
+                                    logFareRequested = false
+                                    farePlatformRequested = null
+                                },
+                                recovery = recovery,
+                                onRecoverRecovery = {
+                                    val offer = recovery
+                                    if (offer != null && viewModel.importBackup(offer.state)) {
+                                        recovery = null
+                                    }
+                                },
+                                onDiscardRecovery = {
+                                    recovery?.let { BudgetStore.discardQuarantined(File(filesDir, it.name)) }
+                                    recovery = null
+                                },
+                            )
                         }
                     }
-                    owner.lifecycle.addObserver(observer)
-                    onDispose { owner.lifecycle.removeObserver(observer) }
-                }
-
-                // The app switcher's thumbnail and screenshots are the easiest places to leak a
-                // budget, so the window is blocked from capture while the lock is on. Turning the
-                // lock off clears the flag, so screenshots work again.
-                DisposableEffect(state.settings.securityLockEnabled) {
-                    if (state.settings.securityLockEnabled) {
-                        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                    } else {
-                        window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                    }
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        this@MainActivity.setRecentsScreenshotEnabled(
-                            !state.settings.securityLockEnabled,
-                        )
-                    }
-                    onDispose { }
-                }
-                // The switch has to take effect at once, in both directions: a phone handed over
-                // straight after the lock was turned on used to keep showing the budget until the
-                // app was next left, and there is nothing to ask for once it is turned off.
-                LaunchedEffect(state.settings.securityLockEnabled) {
-                    unlocked = !state.settings.securityLockEnabled
-                }
-
-                if (state.settings.securityLockEnabled && !unlocked) {
-                    LockScreen(onUnlocked = { unlocked = true })
-                } else {
-                    com.steven.nightlybudget.ui.NightshiftLoop()
-                    BudgetApp(
-                        state = state,
-                        actions = viewModel,
-                        sharedImage = sharedImage,
-                        onSharedImageHandled = {
-                            sharedImage = null
-                            intent?.removeExtra(Intent.EXTRA_STREAM)
-                        },
-                        saveError = saveError,
-                        onSaveErrorShown = viewModel::clearSaveError,
-                        openShiftOnLaunch = logShiftRequested,
-                        onShiftLaunchHandled = { logShiftRequested = false },
-                        openStartShiftOnLaunch = startShiftRequested,
-                        onStartShiftLaunchHandled = { startShiftRequested = false },
-                        openTipOnLaunch = logTipRequested,
-                        onTipLaunchHandled = { logTipRequested = false },
-                        openPendingPayoutsOnLaunch = reviewPayoutsRequested,
-                        onPendingPayoutsLaunchHandled = { reviewPayoutsRequested = false },
-                        openFareOnLaunch = logFareRequested,
-                        openFarePlatform = farePlatformRequested,
-                        onFareLaunchHandled = {
-                            logFareRequested = false
-                            farePlatformRequested = null
-                        },
-                        recovery = recovery,
-                        onRecoverRecovery = {
-                            val offer = recovery
-                            if (offer != null && viewModel.importBackup(offer.state)) {
-                                recovery = null
-                            }
-                        },
-                        onDiscardRecovery = {
-                            recovery?.let { BudgetStore.discardQuarantined(File(filesDir, it.name)) }
-                            recovery = null
-                        },
-                    )
-                }
                 }
             }
         }
@@ -440,6 +445,7 @@ private fun LockScreen(onUnlocked: () -> Unit) {
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
+                .verticalScroll(rememberScrollState())
                 .padding(24.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,

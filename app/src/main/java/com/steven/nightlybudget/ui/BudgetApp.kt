@@ -9,16 +9,20 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -29,11 +33,15 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import com.steven.nightlybudget.ui.icons.AppIcons as Icons
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ShortNavigationBar
 import androidx.compose.material3.ShortNavigationBarItem
@@ -41,8 +49,8 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -57,14 +65,21 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -85,6 +100,8 @@ import java.time.LocalTime
 import java.util.Locale
 import androidx.compose.ui.res.stringResource
 import com.steven.nightlybudget.R
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 
 enum class Tab(@StringRes val labelRes: Int, val icon: ImageVector) {
     TONIGHT(R.string.ui_budgetapp_tab_tonight, Icons.Filled.Home),
@@ -94,6 +111,46 @@ enum class Tab(@StringRes val labelRes: Int, val icon: ImageVector) {
     HISTORY(R.string.ui_budgetapp_tab_weeks, Icons.Filled.CheckCircle),
     COACH(R.string.ui_budgetapp_coach, Icons.Filled.Star),
     SETTINGS(R.string.ui_budgetapp_tab_settings, Icons.Filled.Settings),
+}
+
+private val primaryTabs = listOf(Tab.TONIGHT, Tab.ITEMS, Tab.PLAN, Tab.BALANCES, Tab.HISTORY)
+
+internal fun useNavigationRail(width: Dp): Boolean = width >= 600.dp
+
+/** At large text sizes, a labeled menu keeps every destination readable on a narrow screen. */
+@Composable
+private fun LargeTextNavigation(tab: Tab, onSelect: (Tab) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    val label = stringResource(if (tab in primaryTabs) tab.labelRes else R.string.ui_budgetapp_navigation)
+    val description = stringResource(R.string.ui_budgetapp_open_navigation, label)
+    Box(Modifier.fillMaxWidth()) {
+        TextButton(
+            onClick = { expanded = true },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .semantics { contentDescription = description },
+        ) {
+            if (tab in primaryTabs) {
+                Icon(tab.icon, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(label)
+            Spacer(Modifier.width(8.dp))
+            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null)
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            primaryTabs.forEach { entry ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(entry.labelRes)) },
+                    leadingIcon = { Icon(entry.icon, contentDescription = null) },
+                    modifier = Modifier.semantics { selected = tab == entry },
+                    onClick = {
+                        expanded = false
+                        onSelect(entry)
+                    },
+                )
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -403,283 +460,331 @@ fun BudgetApp(
     } ?: stringResource(R.string.ui_budgetapp_no_night_planned)
 
     // The page's own cool surface wash gives the tonal cards a quiet, consistent backdrop.
-    // Drawn behind the whole Scaffold so the centred column on a wide screen has surface to its left
-    // and right instead of a hard edge where the column starts.
+    // The page remains centred on wide screens. Navigation moves to a rail when space permits.
     BoxWithConstraints(
         modifier = modifier.fillMaxSize(),
     ) {
-        // One column on every screen. Above 680dp the bar, the page and the nav capsule move in
-        // together, so a tablet gets this layout with margins rather than a title pinned to the far
-        // edge above cards that stop halfway across.
-        val sideMargin = if (maxWidth > 680.dp) (maxWidth - 680.dp) / 2 else 0.dp
-        Scaffold(
-        modifier = Modifier.fillMaxSize().nestedScroll(appBar.nestedScrollConnection),
-        containerColor = Color.Transparent,
-        // Everything below is inset-aware on its own: the app bar owns the status bar and the
-        // navigation bar owns the gesture area. Nothing else may apply those insets again.
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        snackbarHost = { SnackbarHost(hostState = snackbar) },
-        topBar = {
-            LargeFlexibleTopAppBar(
-                modifier = Modifier
-                    .background(MaterialTheme.colorScheme.background)
-                    .padding(horizontal = sideMargin),
-                title = {
-                    Text(
-                        text = if (tab == Tab.TONIGHT) stringResource(R.string.app_name)
-                        else stringResource(tab.labelRes),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                subtitle = if (tab == Tab.TONIGHT) {
-                    {
-                        Text(
-                            text = nextShiftLine,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                } else {
-                    null
-                },
-                actions = {
-                    if (tab == Tab.COACH || tab == Tab.SETTINGS) {
-                        // These two screens are not in the dock, so the bar carries the way back.
-                        FilledTonalIconButton(onClick = { tab = Tab.TONIGHT }) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                                contentDescription = stringResource(
-                                    R.string.ui_mountedscreen_back_to_tonight,
-                                ),
-                            )
-                        }
-                        Spacer(Modifier.width(12.dp))
-                    } else {
-                        FilledTonalIconButton(onClick = { tab = Tab.SETTINGS }) {
-                            Icon(
-                                imageVector = Tab.SETTINGS.icon,
-                                contentDescription = stringResource(
-                                    R.string.ui_budgetapp_tab_settings,
-                                ),
-                            )
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        FilledTonalButton(
-                            onClick = { tab = Tab.COACH },
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                                start = 14.dp,
-                                end = 16.dp,
-                            ),
-                        ) {
-                            Icon(
-                                imageVector = Tab.COACH.icon,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(stringResource(R.string.ui_budgetapp_coach))
-                        }
-                        Spacer(Modifier.width(12.dp))
-                    }
-                },
-                windowInsets = appInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    titleContentColor = MaterialTheme.colorScheme.onBackground,
-                    scrolledContainerColor = MaterialTheme.colorScheme.background,
-                ),
-                scrollBehavior = appBar,
-            )
-        },
-        bottomBar = {
-            // Retain the rounded dock, but make it a distinct, opaque control area.
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.background)
-                    .windowInsetsPadding(
-                        appInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
-                    )
-                    .padding(horizontal = 16.dp + sideMargin, vertical = 8.dp),
-            ) {
-                Surface(
-                    shape = MaterialTheme.shapes.extraLarge,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    tonalElevation = 1.dp,
+        val useRail = useNavigationRail(maxWidth)
+        val largeLabels = LocalDensity.current.fontScale >= 1.5f
+        val railWidth = if (largeLabels) 128.dp else 80.dp
+        val pageWidth = maxWidth - if (useRail) railWidth else 0.dp
+        val sideMargin = if (pageWidth > 680.dp) (pageWidth - 680.dp) / 2 else 0.dp
+        val hazeState = rememberHazeState()
+        val glassEnabled = rememberChromeGlassEnabled(state.settings.reduceTransparency)
+        val selectTab: (Tab) -> Unit = { entry ->
+            if (tab != entry) taps.place()
+            if (entry == Tab.BALANCES) openPendingPayouts = false
+            tab = entry
+        }
+        Row(Modifier.fillMaxSize()) {
+            if (useRail) {
+                NavigationRail(
+                    modifier = Modifier.width(railWidth).fillMaxHeight(),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    windowInsets = appInsets.only(
+                        WindowInsetsSides.Top + WindowInsetsSides.Bottom + WindowInsetsSides.Start,
+                    ),
                 ) {
-                    ShortNavigationBar(
-                        containerColor = Color.Transparent,
-                        windowInsets = WindowInsets(0, 0, 0, 0),
-                    ) {
-                        listOf(Tab.TONIGHT, Tab.ITEMS, Tab.PLAN, Tab.BALANCES, Tab.HISTORY)
-                            .forEach { entry ->
-                                ShortNavigationBarItem(
-                                    selected = tab == entry,
-                                    onClick = {
-                                        if (tab != entry) taps.place()
-                                        if (entry == Tab.BALANCES) openPendingPayouts = false
-                                        tab = entry
-                                    },
-                                    icon = {
-                                        Icon(imageVector = entry.icon, contentDescription = null)
-                                    },
-                                    label = {
-                                        Text(
-                                            stringResource(entry.labelRes), maxLines = 2,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis,
-                                        )
-                                    },
-                                )
-                            }
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        primaryTabs.forEach { entry ->
+                            NavigationRailItem(
+                                selected = tab == entry,
+                                onClick = { selectTab(entry) },
+                                icon = { Icon(entry.icon, contentDescription = null) },
+                                label = {
+                                    Text(
+                                        stringResource(entry.labelRes),
+                                        textAlign = TextAlign.Center,
+                                    )
+                                },
+                            )
+                        }
                     }
                 }
             }
-        },
-    ) { innerPadding ->
-        // Give all screens the same actual content viewport, not the space underneath
-        // either bar. The screen-local list and floating quick log now clear the dock.
-        val chromePadding = PaddingValues()
-        Box(
-            modifier = Modifier.fillMaxSize().padding(innerPadding),
-            contentAlignment = Alignment.TopCenter,
-        ) {
-            Box(
-                modifier = Modifier.fillMaxSize().background(
-                    Brush.verticalGradient(
-                        listOf(
-                            MaterialTheme.colorScheme.surfaceContainerLow,
-                            MaterialTheme.colorScheme.background,
-                            MaterialTheme.colorScheme.background,
+            Scaffold(
+                modifier = Modifier.weight(1f).fillMaxHeight().nestedScroll(appBar.nestedScrollConnection),
+                containerColor = Color.Transparent,
+                // Everything below is inset-aware on its own: the app bar owns the status bar and the
+                // navigation bar owns the gesture area. Nothing else may apply those insets again.
+                contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                snackbarHost = { SnackbarHost(hostState = snackbar) },
+                topBar = {
+                    LargeFlexibleTopAppBar(
+                        modifier = Modifier
+                            .chromeGlass(hazeState, glassEnabled)
+                            .background(
+                                if (glassEnabled) glassChromeTint()
+                                else MaterialTheme.colorScheme.surfaceContainer,
+                            )
+                            .padding(horizontal = sideMargin),
+                        title = {
+                            Text(
+                                text = if (tab == Tab.TONIGHT) stringResource(R.string.app_name)
+                                else stringResource(tab.labelRes),
+                                modifier = Modifier.semantics { heading() },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        subtitle = if (tab == Tab.TONIGHT) {
+                            {
+                                Text(
+                                    text = nextShiftLine,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                        actions = {
+                            if (tab == Tab.COACH || tab == Tab.SETTINGS) {
+                                // These two screens are not in the dock, so the bar carries the way back.
+                                FilledTonalIconButton(onClick = { tab = Tab.TONIGHT }) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                        contentDescription = stringResource(
+                                            R.string.ui_mountedscreen_back_to_tonight,
+                                        ),
+                                    )
+                                }
+                                Spacer(Modifier.width(12.dp))
+                            } else {
+                                FilledTonalIconButton(onClick = { tab = Tab.SETTINGS }) {
+                                    Icon(
+                                        imageVector = Tab.SETTINGS.icon,
+                                        contentDescription = stringResource(
+                                            R.string.ui_budgetapp_tab_settings,
+                                        ),
+                                    )
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                if (largeLabels || pageWidth < 380.dp) {
+                                    FilledTonalIconButton(onClick = { tab = Tab.COACH }) {
+                                        Icon(Tab.COACH.icon, contentDescription = stringResource(R.string.ui_budgetapp_coach))
+                                    }
+                                } else {
+                                    FilledTonalButton(
+                                        onClick = { tab = Tab.COACH },
+                                        contentPadding = PaddingValues(start = 14.dp, end = 16.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Tab.COACH.icon,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(stringResource(R.string.ui_budgetapp_coach))
+                                    }
+                                }
+                                Spacer(Modifier.width(12.dp))
+                            }
+                        },
+                        windowInsets = appInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = Color.Transparent,
+                            titleContentColor = MaterialTheme.colorScheme.onSurface,
+                            scrolledContainerColor = Color.Transparent,
                         ),
-                    ),
-                ),
-            )
-            // One column of content on any screen: on a tablet or an unfolded phone the cards stop
-            // growing at 680dp and centre, instead of a hero figure stretched across the table.
-            AnimatedContent(
-                targetState = tab,
-                modifier = Modifier.fillMaxHeight().widthIn(max = 680.dp).fillMaxWidth(),
-                transitionSpec = {
-                    (fadeIn(motion.fastEffectsSpec()) +
-                        scaleIn(motion.defaultSpatialSpec(), initialScale = 0.95f)) togetherWith
-                        (fadeOut(motion.fastEffectsSpec()) +
-                            scaleOut(motion.fastSpatialSpec(), targetScale = 1.03f))
+                        scrollBehavior = appBar,
+                    )
                 },
-                label = "tab",
-            ) { current ->
-                tabStates.SaveableStateProvider(current.name) {
-                    when (current) {
-                        Tab.TONIGHT -> TonightScreen(
-                            state = state,
-                            chromePadding = chromePadding,
-                            target = target,
-                            actions = actions,
-                            onMessage = message,
-                            onUndo = undo,
-                            onOpenBalances = {
-                                openPendingPayouts = false
-                                tab = Tab.BALANCES
-                            },
-                            onReviewPayouts = {
-                                openPendingPayouts = true
-                                tab = Tab.BALANCES
-                            },
-                            onRefreshNight = refreshNight,
-                            onOpenPlan = { tab = Tab.PLAN },
-                            computedAt = computedAt,
-                            recovery = recovery,
-                            onRecover = onRecoverRecovery,
-                            onDiscardRecovery = onDiscardRecovery,
-                            nowOverride = nowOverride,
-                            targetNowMillis = targetNowMillis,
-                            onOpenMount = { mounted = true },
-                            openShiftOnLaunch = openShiftOnLaunch || openShiftFromMount,
-                            closeOutDraftFromMount = closeOutDraftFromMount,
-                            onShiftLaunchHandled = {
-                                onShiftLaunchHandled()
-                                openShiftFromMount = false
-                                closeOutDraftFromMount = null
-                            },
-                            closeOutDismissed = closeOutDismissed,
-                            onCloseOutDismissed = { closeOutDismissed = true },
-                            openStartShiftOnLaunch = openStartShiftOnLaunch,
-                            onStartShiftLaunchHandled = onStartShiftLaunchHandled,
-                            openTipOnLaunch = openTipOnLaunch,
-                            onTipLaunchHandled = onTipLaunchHandled,
-                        )
+                bottomBar = {
+                    if (!useRail) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(
+                                    if (glassEnabled) Modifier else Modifier.background(MaterialTheme.colorScheme.surfaceContainer),
+                                )
+                                .windowInsetsPadding(
+                                    appInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
+                                )
+                                .padding(horizontal = 16.dp + sideMargin, vertical = 8.dp),
+                        ) {
+                            val shape = MaterialTheme.shapes.extraLarge
+                            Box(
+                                Modifier
+                                    .clip(shape)
+                                    .chromeGlass(hazeState, glassEnabled)
+                                    .then(
+                                        if (glassEnabled) Modifier.chromePane(shape, glassChromeTint())
+                                        else Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                    ),
+                            ) {
+                                if (largeLabels) {
+                                    LargeTextNavigation(tab = tab, onSelect = selectTab)
+                                } else {
+                                    ShortNavigationBar(
+                                        containerColor = Color.Transparent,
+                                        windowInsets = WindowInsets(0, 0, 0, 0),
+                                    ) {
+                                        primaryTabs.forEach { entry ->
+                                            ShortNavigationBarItem(
+                                                selected = tab == entry,
+                                                onClick = { selectTab(entry) },
+                                                icon = { Icon(entry.icon, contentDescription = null) },
+                                                label = {
+                                                    Text(
+                                                        stringResource(entry.labelRes), maxLines = 2,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+            ) { innerPadding ->
+                // Lists draw behind the bars and use this padding to keep their first and last items reachable.
+                val chromePadding = innerPadding
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(if (glassEnabled) Modifier.hazeSource(hazeState) else Modifier),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    Box(
+                        modifier = Modifier.fillMaxSize().background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    MaterialTheme.colorScheme.surfaceContainerLow,
+                                    MaterialTheme.colorScheme.background,
+                                    MaterialTheme.colorScheme.background,
+                                ),
+                            ),
+                        ),
+                    )
+                    // One column of content on any screen: on a tablet or an unfolded phone the cards stop
+                    // growing at 680dp and centre, instead of a hero figure stretched across the table.
+                    AnimatedContent(
+                        targetState = tab,
+                        modifier = Modifier.fillMaxHeight().widthIn(max = 680.dp).fillMaxWidth(),
+                        transitionSpec = {
+                            (fadeIn(motion.fastEffectsSpec()) +
+                                scaleIn(motion.defaultSpatialSpec(), initialScale = 0.95f)) togetherWith
+                                (fadeOut(motion.fastEffectsSpec()) +
+                                    scaleOut(motion.fastSpatialSpec(), targetScale = 1.03f))
+                        },
+                        label = "tab",
+                    ) { current ->
+                        tabStates.SaveableStateProvider(current.name) {
+                            when (current) {
+                                Tab.TONIGHT -> TonightScreen(
+                                    state = state,
+                                    chromePadding = chromePadding,
+                                    target = target,
+                                    actions = actions,
+                                    onMessage = message,
+                                    onUndo = undo,
+                                    onOpenBalances = {
+                                        openPendingPayouts = false
+                                        tab = Tab.BALANCES
+                                    },
+                                    onReviewPayouts = {
+                                        openPendingPayouts = true
+                                        tab = Tab.BALANCES
+                                    },
+                                    onRefreshNight = refreshNight,
+                                    onOpenPlan = { tab = Tab.PLAN },
+                                    computedAt = computedAt,
+                                    recovery = recovery,
+                                    onRecover = onRecoverRecovery,
+                                    onDiscardRecovery = onDiscardRecovery,
+                                    nowOverride = nowOverride,
+                                    targetNowMillis = targetNowMillis,
+                                    onOpenMount = { mounted = true },
+                                    openShiftOnLaunch = openShiftOnLaunch || openShiftFromMount,
+                                    closeOutDraftFromMount = closeOutDraftFromMount,
+                                    onShiftLaunchHandled = {
+                                        onShiftLaunchHandled()
+                                        openShiftFromMount = false
+                                        closeOutDraftFromMount = null
+                                    },
+                                    closeOutDismissed = closeOutDismissed,
+                                    onCloseOutDismissed = { closeOutDismissed = true },
+                                    openStartShiftOnLaunch = openStartShiftOnLaunch,
+                                    onStartShiftLaunchHandled = onStartShiftLaunchHandled,
+                                    openTipOnLaunch = openTipOnLaunch,
+                                    onTipLaunchHandled = onTipLaunchHandled,
+                                )
 
-                        Tab.ITEMS -> ItemsScreen(
-                            state = state,
-                            chromePadding = chromePadding,
-                            target = target,
-                            actions = actions,
-                            onMessage = message,
-                            onUndo = undo,
-                        )
+                                Tab.ITEMS -> ItemsScreen(
+                                    state = state,
+                                    chromePadding = chromePadding,
+                                    target = target,
+                                    actions = actions,
+                                    onMessage = message,
+                                    onUndo = undo,
+                                )
 
-                        Tab.PLAN -> PlanScreen(
-                            state = state,
-                            chromePadding = chromePadding,
-                            target = target,
-                            actions = actions,
-                            onUndo = undo,
-                        )
+                                Tab.PLAN -> PlanScreen(
+                                    state = state,
+                                    chromePadding = chromePadding,
+                                    target = target,
+                                    actions = actions,
+                                    onUndo = undo,
+                                )
 
-                        Tab.BALANCES -> BalancesScreen(
-                            state = state,
-                            chromePadding = chromePadding,
-                            target = target,
-                            actions = actions,
-                            balanceDrafts = balanceDrafts,
-                            onBalanceDraftsChange = onBalanceDraftsChange,
-                            expandPendingPayouts = openPendingPayouts,
-                            onMessage = message,
-                            onUndo = undo,
-                        )
+                                Tab.BALANCES -> BalancesScreen(
+                                    state = state,
+                                    chromePadding = chromePadding,
+                                    target = target,
+                                    actions = actions,
+                                    balanceDrafts = balanceDrafts,
+                                    onBalanceDraftsChange = onBalanceDraftsChange,
+                                    expandPendingPayouts = openPendingPayouts,
+                                    onMessage = message,
+                                    onUndo = undo,
+                                )
 
-                        Tab.HISTORY -> HistoryScreen(
-                            state = state,
-                            chromePadding = chromePadding,
-                            target = target,
-                            actions = actions,
-                            onMessage = message,
-                            onOpenSettings = { tab = Tab.SETTINGS },
-                            onOpenPro = {
-                                settingsOptionsRequest++
-                                tab = Tab.SETTINGS
-                            },
-                            onUndo = undo,
-                        )
+                                Tab.HISTORY -> HistoryScreen(
+                                    state = state,
+                                    chromePadding = chromePadding,
+                                    target = target,
+                                    actions = actions,
+                                    onMessage = message,
+                                    onOpenSettings = { tab = Tab.SETTINGS },
+                                    onOpenPro = {
+                                        settingsOptionsRequest++
+                                        tab = Tab.SETTINGS
+                                    },
+                                    onUndo = undo,
+                                )
 
-                        Tab.SETTINGS -> SettingsScreen(
-                            state = state,
-                            chromePadding = chromePadding,
-                            actions = actions,
-                            onMessage = message,
-                            onUndo = undo,
-                            optionsRequest = settingsOptionsRequest,
-                            onOptionsRequestHandled = { settingsOptionsRequest = 0 },
-                            today = today,
-                        )
+                                Tab.SETTINGS -> SettingsScreen(
+                                    state = state,
+                                    chromePadding = chromePadding,
+                                    actions = actions,
+                                    onMessage = message,
+                                    onUndo = undo,
+                                    optionsRequest = settingsOptionsRequest,
+                                    onOptionsRequestHandled = { settingsOptionsRequest = 0 },
+                                    today = today,
+                                )
 
-                        Tab.COACH -> CoachScreen(
-                            state = state,
-                            chromePadding = chromePadding,
-                            target = target,
-                            actions = actions,
-                            onMessage = message,
-                            onUndo = undo,
-                            sharedImage = sharedImage,
-                            onSharedImageHandled = onSharedImageHandled,
-                            geminiState = geminiCoachState,
-                            geminiScope = scope,
-                        )
+                                Tab.COACH -> CoachScreen(
+                                    state = state,
+                                    chromePadding = chromePadding,
+                                    target = target,
+                                    actions = actions,
+                                    onMessage = message,
+                                    onUndo = undo,
+                                    sharedImage = sharedImage,
+                                    onSharedImageHandled = onSharedImageHandled,
+                                    geminiState = geminiCoachState,
+                                    geminiScope = scope,
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
-    }
     }
 }

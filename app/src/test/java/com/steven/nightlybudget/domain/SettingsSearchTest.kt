@@ -5,6 +5,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SettingsSearchTest {
+    @Test
+    fun `appearance accessibility options are searchable`() {
+        assertEquals("look", SettingsSearch.find("wallpaper").first().sectionKey)
+        assertEquals("look", SettingsSearch.find("reduce transparency").first().sectionKey)
+    }
 
     @Test
     fun blankAndWhitespaceQueriesMatchNothing() {

@@ -1011,6 +1011,10 @@ data class Settings(
     val unlockedFeatures: Set<ProFeature> = emptySet(),
     /** When a trial ends, in epoch millis. 0 means there is no trial running. */
     val trialEndsAtMillis: Long = 0L,
+    /** Use Android wallpaper colors in the app when available. */
+    val wallpaperColors: Boolean = false,
+    /** Keep app bars opaque even on devices that support backdrop blur. */
+    val reduceTransparency: Boolean = false,
 ) {
     /** The scheduled start as minutes after midnight, whichever field is carrying it. */
     val startMinuteOfDay: Int

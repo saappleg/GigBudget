@@ -144,8 +144,10 @@ object SettingsSearch {
             "Apariencia",
             "look",
             listOf(
-                "theme", "dark", "light", "appearance", "mode", "phone",
-                "tema", "oscuro", "claro", "apariencia", "modo", "teléfono",
+                "theme", "dark", "light", "appearance", "mode", "phone", "colors", "wallpaper",
+                "reduce", "reduced", "transparency", "glass", "blur", "accessibility",
+                "tema", "oscuro", "claro", "apariencia", "modo", "teléfono", "colores",
+                "fondo", "reducir", "transparencia", "accesibilidad",
             ),
         ),
         Entry(

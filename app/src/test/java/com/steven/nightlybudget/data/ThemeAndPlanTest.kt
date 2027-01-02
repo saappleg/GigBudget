@@ -8,6 +8,7 @@ import com.steven.nightlybudget.domain.Tier
 import com.steven.nightlybudget.ui.theme.windowBackgroundColor
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -25,6 +26,21 @@ class ThemeAndPlanTest {
                 BudgetStore.encode(AppState(settings = Settings(themeMode = mode))),
             )
             assertEquals(mode, reloaded.settings.themeMode)
+        }
+    }
+
+    @Test
+    fun `appearance options survive a save and load`() {
+        for (wallpaperColors in listOf(false, true)) {
+            for (reduceTransparency in listOf(false, true)) {
+                val settings = Settings(
+                    wallpaperColors = wallpaperColors,
+                    reduceTransparency = reduceTransparency,
+                )
+                val loaded = BudgetStore.decode(BudgetStore.encode(AppState(settings = settings))).settings
+                assertEquals(wallpaperColors, loaded.wallpaperColors)
+                assertEquals(reduceTransparency, loaded.reduceTransparency)
+            }
         }
     }
 
@@ -55,6 +71,8 @@ class ThemeAndPlanTest {
         val old = JSONObject("""{"schema":1,"settings":{"onboarded":true}}""")
         val settings = BudgetStore.decode(old).settings
         assertEquals(ThemeMode.SYSTEM, settings.themeMode)
+        assertFalse(settings.wallpaperColors)
+        assertFalse(settings.reduceTransparency)
         assertEquals(Tier.FREE, settings.tier)
         assertTrue(settings.unlockedFeatures.isEmpty())
         assertEquals(0L, settings.trialEndsAtMillis)

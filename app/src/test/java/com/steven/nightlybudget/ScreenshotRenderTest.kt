@@ -153,6 +153,20 @@ class ScreenshotRenderTest {
     }
 
     @Test
+    @Config(qualifiers = "w840dp-h1000dp-xhdpi")
+    fun renderTabletNavigation() {
+        render("tonight-tablet", Tab.TONIGHT, dark = false, statusBarDp = 24, navBarDp = 24)
+    }
+
+    @Test
+    fun renderMaximumFontScaleNavigation() {
+        render(
+            "tonight-max-font", Tab.TONIGHT, dark = true,
+            statusBarDp = 24, navBarDp = 24, fontScale = 2f,
+        )
+    }
+
+    @Test
     @Config(qualifiers = "w411dp-h2100dp-xxhdpi")
     fun renderCoachTall() {
         render("coach-tall", Tab.COACH, dark = false, statusBarDp = 24, navBarDp = 24)

@@ -81,7 +81,7 @@ internal val LightScheme = lightColorScheme(
     scrim = Color(0xFF000000),
 )
 
-private val DarkScheme = darkColorScheme(
+internal val DarkScheme = darkColorScheme(
     primary = Color(0xFFA1F373),
     onPrimary = Color(0xFF0A0A14),
     primaryContainer = Color(0xFF355B26),

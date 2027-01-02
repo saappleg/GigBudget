@@ -517,7 +517,10 @@ private fun CarCostDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ui_ideacards_add_a_car_cost)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.scrollDialogContent(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 BudgetField(
                     value = label,
                     onValueChange = { label = it },
@@ -769,7 +772,10 @@ private fun PayoutDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ui_ideacards_payout_landed)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.scrollDialogContent(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     platforms.forEach { option ->
                         FilterChip(

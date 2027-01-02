@@ -381,6 +381,13 @@
     <string name="ui_settingsscreen_battery_optimisation_help">Algunos teléfonos retienen alarmas de apps que creen inactivas. Permite que Gig Budget funcione sin restricciones si un recordatorio llega tarde.</string>
     <string name="ui_settingsscreen_open_battery_settings_message">Abre los ajustes de Android y permite que Gig Budget funcione en segundo plano.</string>
     <string name="ui_settingsscreen_appearance">Apariencia</string>
+    <string name="ui_settings_wallpaper_colors">Colores del fondo de pantalla</string>
+    <string name="ui_settings_wallpaper_colors_help">Usa los colores del fondo del teléfono en la app. Los widgets y las notificaciones conservan los colores de Gig Budget.</string>
+    <string name="ui_settings_wallpaper_colors_unavailable">Los colores del fondo requieren Android 12 o posterior.</string>
+    <string name="ui_settings_reduce_transparency">Reducir transparencia</string>
+    <string name="ui_settings_reduce_transparency_help">Usa barras y navegación sólidas en lugar de vidrio esmerilado.</string>
+    <string name="ui_budgetapp_navigation">Navegación</string>
+    <string name="ui_budgetapp_open_navigation">Abrir navegación, %1$s</string>
     <string name="ui_settingsscreen_follows_phone">Sigue al teléfono</string>
     <string name="ui_settingsscreen_always_light">Siempre claro</string>
     <string name="ui_settingsscreen_always_dark">Siempre oscuro</string>

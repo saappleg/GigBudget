@@ -77,7 +77,10 @@ fun SkipNightDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ui_explanations_skip_title, Dates.short(night.date))) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.scrollDialogContent(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Text(
                     text = stringResource(
                         R.string.ui_explanations_skip_body,

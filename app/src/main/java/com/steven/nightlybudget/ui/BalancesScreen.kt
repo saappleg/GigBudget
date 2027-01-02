@@ -1284,7 +1284,10 @@ private fun TransferDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ui_balancesscreen_move_money)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.scrollDialogContent(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 Text(
                     stringResource(R.string.ui_balancesscreen_from),
                     style = MaterialTheme.typography.labelMedium,
@@ -1479,7 +1482,10 @@ private fun PendingCard(
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.scrollDialogContent(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Text(
                         stringResource(
                             R.string.ui_balancesscreen_partial_payout_note,

@@ -1307,7 +1307,10 @@ private fun QuestDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ui_planscreen_add_quest)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.scrollDialogContent(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 BudgetField(
                     value = title,
                     onValueChange = { title = it },

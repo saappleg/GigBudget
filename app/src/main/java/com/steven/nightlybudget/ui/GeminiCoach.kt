@@ -226,7 +226,7 @@ private fun GeminiKeyDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ui_geminicoach_gemini_api_key)) },
         text = {
-            Column {
+            Column(modifier = Modifier.scrollDialogContent()) {
                 Text(
                     text = stringResource(R.string.ui_geminicoach_key_dialog_intro),
                     style = MaterialTheme.typography.bodySmall,

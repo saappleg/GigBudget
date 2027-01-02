@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.runtime.withFrameNanos
@@ -125,6 +126,40 @@ import androidx.compose.ui.res.stringResource
 import com.steven.nightlybudget.R
 
 private enum class NotificationSetting { REMINDER, PACE, LIVE, NUDGE, PAYOUT, TAX, BILL, WEEKLY }
+
+@Composable
+private fun AppearanceSwitch(
+    title: String,
+    description: String,
+    checked: Boolean,
+    enabled: Boolean = true,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .toggleable(
+                value = checked,
+                enabled = enabled,
+                role = Role.Switch,
+                onValueChange = onCheckedChange,
+            )
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(
+                description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
+    }
+}
 
 /**
  * Everything that used to stretch Plan, Money and the walkthrough into long pages: shift timing,
@@ -1245,7 +1280,10 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
                             ThemeMode.entries.forEach { mode ->
                                 FilterChip(
                                     selected = state.settings.themeMode == mode,
@@ -1268,6 +1306,27 @@ fun SettingsScreen(
                                 )
                             }
                         }
+                        val wallpaperSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                        AppearanceSwitch(
+                            title = stringResource(R.string.ui_settings_wallpaper_colors),
+                            description = stringResource(
+                                if (wallpaperSupported) R.string.ui_settings_wallpaper_colors_help
+                                else R.string.ui_settings_wallpaper_colors_unavailable,
+                            ),
+                            checked = state.settings.wallpaperColors && wallpaperSupported,
+                            enabled = wallpaperSupported,
+                            onCheckedChange = {
+                                actions.setAppearanceOptions(it, state.settings.reduceTransparency)
+                            },
+                        )
+                        AppearanceSwitch(
+                            title = stringResource(R.string.ui_settings_reduce_transparency),
+                            description = stringResource(R.string.ui_settings_reduce_transparency_help),
+                            checked = state.settings.reduceTransparency,
+                            onCheckedChange = {
+                                actions.setAppearanceOptions(state.settings.wallpaperColors, it)
+                            },
+                        )
                     }
                 }
             }
@@ -2977,7 +3036,10 @@ fun SettingsScreen(
             onDismissRequest = { confirmErase = false },
             title = { Text(stringResource(R.string.gigbudget_erase_title)) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.scrollDialogContent(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Text(stringResource(R.string.gigbudget_erase_help))
                     Text(stringResource(R.string.gigbudget_erase_confirm, word))
                     OutlinedTextField(value = confirmation, onValueChange = { confirmation = it }, singleLine = true)
@@ -3070,7 +3132,10 @@ fun SettingsScreen(
                 )
             },
             text = {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    modifier = Modifier.scrollDialogContent(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
                     TimePicker(state = picker)
                     Spacer(Modifier.height(8.dp))
                     Text(
@@ -3153,7 +3218,7 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { pickingCutoffTime = false },
             title = { Text(stringResource(R.string.ui_settingsscreen_budget_day_changes)) },
-            text = { TimePicker(state = picker) },
+            text = { TimePicker(state = picker, modifier = Modifier.scrollDialogContent()) },
             confirmButton = {
                 TextButton(onClick = {
                     pendingCutoffMinute = picker.hour * 60 + picker.minute
@@ -3686,7 +3751,10 @@ private fun CutoffChangePreviewDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ui_settingsscreen_review_budget_cutoff)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.scrollDialogContent(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Text(
                     stringResource(
                         R.string.ui_settingsscreen_before_closes,

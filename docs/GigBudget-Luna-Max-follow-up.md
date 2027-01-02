@@ -10,6 +10,7 @@ Finish the remaining verification and fix any defects you find. The local audit 
 4. Add fake gateway tests for partial and out-of-order Billing responses, stale callbacks, retries, pending purchases, acknowledgement failure, refund, expiry, account switching and lifetime precedence. Verify real purchase behavior only with an authorized Play test setup and test payment methods. Report any unavailable checks.
 5. Check save failures across imports, shift close-out, payouts, fares, tips, spending and fuel. Keep drafts and avoid success messages before persistence succeeds. Verify lock protection on shortcuts, tiles, widgets, notifications, imports and recents.
 6. Inspect English and Spanish at 320–360 dp, large text, light and dark themes, landscape and with the keyboard open. Verify TalkBack order and touch targets on a real device. Review the synthetic listing screenshots and live support and privacy links. Flag owner information and policy declarations that need manual review.
+7. Read `docs/material-3-audit.md`. Verify the navigation rail, large-text destination menu, separating folds, scrollable dialogs, wallpaper colors and reduced transparency. Check live backdrop blur and contrast on Android 12 or newer. Measure frame timing and test TalkBack on a device. Record any remaining gaps.
 
 Use the following acceptance cases while reviewing the implementation.
 

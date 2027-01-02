@@ -51,6 +51,8 @@ class BudgetViewModel(private val repository: BudgetRepository) : ViewModel(), A
     override fun setCutoffFollowsShiftEnd(follows: Boolean) = repository.setCutoffFollowsShiftEnd(follows)
 
     override fun setThemeMode(mode: ThemeMode) = repository.setThemeMode(mode)
+    override fun setAppearanceOptions(wallpaperColors: Boolean, reduceTransparency: Boolean) =
+        repository.setAppearanceOptions(wallpaperColors, reduceTransparency)
 
     override fun setTier(tier: Tier) = repository.setTier(tier)
 

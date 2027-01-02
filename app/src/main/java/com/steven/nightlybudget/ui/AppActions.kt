@@ -36,6 +36,7 @@ interface AppActions {
 
     /** Light, dark, or follow the phone. */
     fun setThemeMode(mode: ThemeMode)
+    fun setAppearanceOptions(wallpaperColors: Boolean, reduceTransparency: Boolean)
 
     /** The paid tier; until billing is connected the Settings switch writes it. */
     fun setTier(tier: Tier)
@@ -346,6 +347,7 @@ object NoopActions : AppActions {
     override fun setCutoffTime(minuteOfDay: Int) = Unit
     override fun setCutoffFollowsShiftEnd(follows: Boolean) = Unit
     override fun setThemeMode(mode: ThemeMode) = Unit
+    override fun setAppearanceOptions(wallpaperColors: Boolean, reduceTransparency: Boolean) = Unit
     override fun setTier(tier: Tier) = Unit
     override fun applyEntitlements(
         tier: Tier,

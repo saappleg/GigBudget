@@ -13,6 +13,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -81,6 +83,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
@@ -103,6 +106,10 @@ fun LocalDate.toUtcMillis(): Long = atStartOfDay(ZoneOffset.UTC).toInstant().toE
 fun Long.toLocalDateUtc(): LocalDate = Instant.ofEpochMilli(this).atZone(ZoneOffset.UTC).toLocalDate()
 
 fun String.toCentsOrZero(): Long? = if (isBlank()) 0L else Money.parseToCents(this)
+
+/** Keep dialog actions visible while the form scrolls at large text sizes. */
+@Composable
+fun Modifier.scrollDialogContent(): Modifier = verticalScroll(rememberScrollState())
 
 /**
  * The app's one panel treatment, now a real Material 3 card: a large-radius tonal container with no
@@ -166,7 +173,7 @@ fun Modifier.pressScale(source: MutableInteractionSource): Modifier {
 @Composable
 fun SectionHeader(text: String, modifier: Modifier = Modifier, trailing: String? = null) {
     Row(
-        modifier = modifier.fillMaxWidth().padding(top = 14.dp, bottom = 2.dp),
+        modifier = modifier.fillMaxWidth().semantics { heading() }.padding(top = 14.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -571,7 +578,7 @@ fun FormSection(
                 .semantics {
                     stateDescription = if (expanded) expandedLabel else collapsedLabel
                 }
-                .heightIn(min = 44.dp)
+                .heightIn(min = 48.dp)
                 .padding(vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

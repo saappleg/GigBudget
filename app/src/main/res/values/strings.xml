@@ -381,6 +381,13 @@
     <string name="ui_settingsscreen_battery_optimisation_help">Some phones hold back alarms for apps they think are idle. Allow Gig Budget to run without restrictions if a reminder arrives late.</string>
     <string name="ui_settingsscreen_open_battery_settings_message">Open Android settings and allow Gig Budget to run in the background.</string>
     <string name="ui_settingsscreen_appearance">Appearance</string>
+    <string name="ui_settings_wallpaper_colors">Wallpaper colors</string>
+    <string name="ui_settings_wallpaper_colors_help">Use your phone’s wallpaper colors in the app. Widgets and notifications keep the Gig Budget colors.</string>
+    <string name="ui_settings_wallpaper_colors_unavailable">Wallpaper colors require Android 12 or newer.</string>
+    <string name="ui_settings_reduce_transparency">Reduce transparency</string>
+    <string name="ui_settings_reduce_transparency_help">Use solid app bars and navigation instead of frosted glass.</string>
+    <string name="ui_budgetapp_navigation">Navigation</string>
+    <string name="ui_budgetapp_open_navigation">Open navigation, %1$s</string>
     <string name="ui_settingsscreen_follows_phone">Follows the phone</string>
     <string name="ui_settingsscreen_always_light">Always light</string>
     <string name="ui_settingsscreen_always_dark">Always dark</string>

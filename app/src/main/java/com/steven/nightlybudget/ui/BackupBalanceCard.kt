@@ -260,7 +260,10 @@ private fun BackupLimitSelector(
             onDismissRequest = { customLimitOpen = false },
             title = { Text(stringResource(R.string.ui_backupbalancecard_set_lyft_balance_protection_limit)) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.scrollDialogContent(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Text(stringResource(R.string.ui_backupbalancecard_custom_limit_note))
                     DraftMoneyField(
                         stringResource(R.string.ui_backupbalancecard_available_limit),

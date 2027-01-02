@@ -187,7 +187,10 @@ fun RenameAccountDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ui_accountmanager_rename_title, account.label)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.scrollDialogContent(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Text(
                     stringResource(R.string.ui_accountmanager_rename_body),
                     style = MaterialTheme.typography.bodySmall,
@@ -258,7 +261,10 @@ fun CloseAccountDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ui_accountmanager_remove_title, account.label)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.scrollDialogContent(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Text(
                     stringResource(
                         R.string.ui_accountmanager_remove_body,

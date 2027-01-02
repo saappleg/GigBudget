@@ -655,6 +655,13 @@ class BudgetRepository internal constructor(private val context: Context) {
         state.copy(settings = state.settings.copy(themeMode = mode))
     }
 
+    fun setAppearanceOptions(wallpaperColors: Boolean, reduceTransparency: Boolean) = update { state ->
+        state.copy(settings = state.settings.copy(
+            wallpaperColors = wallpaperColors,
+            reduceTransparency = reduceTransparency,
+        ))
+    }
+
     /**
      * The paid tier, until billing replaces it. Writing it here keeps every entitlement read
      * pointing at one field, so the purchase flow later has one thing to set.

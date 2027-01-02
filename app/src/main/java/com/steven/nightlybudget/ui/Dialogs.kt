@@ -110,7 +110,7 @@ fun ConfirmDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
-        text = { Text(body) },
+        text = { Text(body, modifier = Modifier.scrollDialogContent()) },
         confirmButton = {
             TextButton(onClick = onConfirm) {
                 Text(confirmLabel, color = MaterialTheme.colorScheme.error)
@@ -898,7 +898,10 @@ fun ShiftDialog(
             onDismissRequest = { startPicker = false },
             title = { Text(stringResource(R.string.ui_dialogs_shift_started)) },
             text = {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    modifier = Modifier.scrollDialogContent(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
                     TimePicker(state = picker)
                     Spacer(Modifier.height(8.dp))
                     Text(
@@ -1278,7 +1281,10 @@ fun DueTimeDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ui_dialogs_due_time_title, Dates.short(date))) },
         text = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                modifier = Modifier.scrollDialogContent(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 TimePicker(state = picker)
                 Spacer(Modifier.height(8.dp))
                 Text(
@@ -1644,7 +1650,10 @@ fun ReserveDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ui_dialogs_money_for, item.name)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.scrollDialogContent(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Text(
                     stringResource(
                         R.string.ui_dialogs_held_summary,
@@ -2473,7 +2482,10 @@ fun TipDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ui_dialogs_add_a_tip)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.scrollDialogContent(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 Text(
                     stringResource(R.string.ui_dialogs_tips_intro),
                     style = MaterialTheme.typography.bodySmall,
@@ -2578,7 +2590,10 @@ fun FoodDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ui_dialogs_log_food)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.scrollDialogContent(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 Text(
                     if (row != null) {
                         stringResource(
@@ -2654,7 +2669,10 @@ fun SpendDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ui_balancesscreen_log_a_spend)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.scrollDialogContent(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 Text(
                     stringResource(R.string.ui_dialogs_spend_intro),
                     style = MaterialTheme.typography.bodySmall,
@@ -2741,7 +2759,10 @@ fun ExpenseDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ui_dialogs_add_an_expense)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.scrollDialogContent(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 Text(
                     stringResource(R.string.ui_dialogs_expense_intro, Dates.short(due)),
                     style = MaterialTheme.typography.bodySmall,
@@ -2847,7 +2868,10 @@ fun StartShiftDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ui_dialogs_start_shift)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.scrollDialogContent(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Text(
                     if (customMinutes == null) {
                         stringResource(R.string.ui_dialogs_start_auto_stop, scheduledLabel)
@@ -2917,7 +2941,10 @@ fun CashRideDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ui_dialogs_cash_ride)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.scrollDialogContent(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 Text(
                     stringResource(R.string.ui_dialogs_cash_ride_intro),
                     style = MaterialTheme.typography.bodySmall,

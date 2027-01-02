@@ -359,6 +359,31 @@ class TargetEngineTest {
     }
 
     @Test
+    fun `a deadline in the repeated fall back hour changes only once`() {
+        val zone = java.time.ZoneId.of("America/New_York")
+        val night = LocalDate.of(2026, 10, 31)
+        val state = AppState(
+            items = listOf(BudgetItem("timed", "Payment", 9_800L, "2026-11-01", dueTime = "01:30")),
+            settings = Settings(
+                gasAllowanceCents = 0L, foodAllowanceCents = 0L,
+                drivingDays = DayOfWeek.entries.toSet(), nightCutoffHour = 4,
+            ),
+        )
+        fun at(instant: String): TargetResult {
+            val millis = java.time.Instant.parse(instant).toEpochMilli()
+            val local = java.time.Instant.ofEpochMilli(millis).atZone(zone).toLocalDateTime()
+            return TargetEngine.compute(state, night, local.toLocalTime(), local, millis, zone)
+        }
+
+        assertFalse(at("2026-11-01T05:45:00Z").items.single().urgent)
+        assertFalse(at("2026-11-01T06:00:00Z").items.single().urgent)
+        val late = at("2026-11-01T06:31:00Z")
+        assertTrue(late.items.single().urgent)
+        assertEquals(1_400L, late.nextShift!!.dueCents)
+        assertEquals(1_400L, at("2026-11-01T06:45:00Z").nextShift!!.dueCents)
+    }
+
+    @Test
     fun `skipped night redistributes without losing a cent`() {
         val skipped = setOf(Dates.key(monday.plusDays(1)))
         val result = TargetEngine.compute(
@@ -584,6 +609,45 @@ class TargetEngineTest {
 
         assertEquals(0L, result.weekSummary.carriedCents)
         assertEquals("Rent", result.week.first { it.date == monday }.funded.single().itemName)
+    }
+
+    @Test
+    fun `a final overdue payment stays in the nightly target until fully paid`() {
+        val finalPayment = BudgetItem(
+            id = "rent",
+            name = "Rental",
+            amountCents = 4_200L,
+            dueDate = Dates.key(monday.minusDays(1)),
+            recurrence = Recurrence.WEEKLY,
+            repeatCount = 2,
+            repeatPaid = 1,
+        )
+        assertTrue(Repeat.endsWithCurrent(finalPayment))
+
+        for (offset in 0L..14L) {
+            val date = monday.plusDays(offset)
+            val unpaidState = stateOf(listOf(finalPayment))
+            val unpaid = TargetEngine.compute(unpaidState, date, LocalTime.NOON)
+            assertTrue(unpaid.items.single().catchUp)
+            assertEquals(4_200L, unpaid.items.single().remainingCents)
+            assertTrue(unpaid.items.single().perNightCents > 0L)
+            if (Schedule.isNight(unpaidState, date)) {
+                assertTrue("Unpaid bill missing on $date", unpaid.week.first { it.date == date }.dueCents > 0L)
+            }
+
+            val partial = finalPayment.copy(paidTowardCents = 1_200L)
+            val partialState = stateOf(listOf(partial))
+            val stillOwed = TargetEngine.compute(partialState, date, LocalTime.NOON)
+            assertEquals(3_000L, stillOwed.items.single().remainingCents)
+            assertTrue(stillOwed.items.single().perNightCents > 0L)
+            if (Schedule.isNight(partialState, date)) {
+                assertTrue("Partial bill missing on $date", stillOwed.week.first { it.date == date }.dueCents > 0L)
+            }
+        }
+
+        val settled = finalPayment.copy(closed = true, repeatPaid = 2, lastPaidDate = Dates.key(monday))
+        val afterPayment = TargetEngine.compute(stateOf(listOf(settled)), monday, LocalTime.NOON)
+        assertTrue(afterPayment.items.isEmpty())
     }
 
     @Test

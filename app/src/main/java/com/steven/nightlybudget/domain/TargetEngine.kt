@@ -177,7 +177,13 @@ object TargetEngine {
         now: LocalTime = LocalTime.now(),
         /** Actual wall-clock moment, distinct from [today] when the cutoff keeps last night's plan open. */
         actualNow: java.time.LocalDateTime = java.time.LocalDateTime.of(today, now),
-    ): TargetResult = computeInternal(state, today, withCarry = true, now = now, actualNow = actualNow)
+        /** Supply the real instant on live screens to distinguish the repeated fall-back hour. */
+        actualNowMillis: Long? = null,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): TargetResult = computeInternal(
+        state, today, withCarry = true, now = now, actualNow = actualNow,
+        actualNowMillis = actualNowMillis, zone = zone,
+    )
 
     /**
      * Computes the next target after an earlier night has already consumed its allocated share of
@@ -190,12 +196,16 @@ object TargetEngine {
         availableCents: Long,
         now: LocalTime = LocalTime.now(),
         actualNow: java.time.LocalDateTime = java.time.LocalDateTime.of(today, now),
+        actualNowMillis: Long? = null,
+        zone: ZoneId = ZoneId.systemDefault(),
     ): TargetResult = computeInternal(
         state,
         today,
         withCarry = true,
         now = now,
         actualNow = actualNow,
+        actualNowMillis = actualNowMillis,
+        zone = zone,
         startingAvailableCents = availableCents.coerceAtLeast(0L),
     )
 
@@ -206,10 +216,11 @@ object TargetEngine {
         now: LocalTime,
         actualNow: java.time.LocalDateTime = java.time.LocalDateTime.of(today, now),
         startingAvailableCents: Long? = null,
+        actualNowMillis: Long? = null,
+        zone: ZoneId = ZoneId.systemDefault(),
     ): TargetResult {
         val drivingDays = state.settings.drivingDays
         val skipped = state.skipped
-        val zone = ZoneId.systemDefault()
         // A caller may ask for a historical night's target while using Tonight's default wall
         // clock. Keep that calculation on the requested date; live budget dates can differ from
         // the local calendar date by one day while an overnight cutoff is still open.
@@ -222,7 +233,11 @@ object TargetEngine {
         } else {
             actualNow
         }
-        val nowMillis = effectiveNow.atZone(zone).toInstant().toEpochMilli()
+        val nowMillis = if (daysBetweenPlanAndClock > 1L) {
+            effectiveNow.atZone(zone).toInstant().toEpochMilli()
+        } else {
+            actualNowMillis ?: effectiveNow.atZone(zone).toInstant().toEpochMilli()
+        }
 
         val shares = mutableMapOf<LocalDate, MutableList<FundedShare>>()
         val pressures = mutableListOf<ItemPressure>()
@@ -414,10 +429,10 @@ object TargetEngine {
             // date keeps its whole day, which is how every bill behaved before times existed.
             // The budget date can still be Sunday at 1 a.m. Monday. Compare a bill with the real
             // local moment so an overdue Sunday payment cannot become current again at midnight.
-            val late = effectiveNow.isAfter(payByAt)
             val deadlineMillis = ShiftSchedule.localDateTimeAtMillis(
                 payByAt.toLocalDate(), payByAt.toLocalTime(), zone,
             )
+            val late = nowMillis > deadlineMillis
             // The due date itself is never an earning night. A custom time can remove an earlier
             // night too when that shift ends at or after the payment moment.
             val fundingThrough = if (late) windowEnd.plusDays(1) else payBy
@@ -469,25 +484,44 @@ object TargetEngine {
         if (withCarry) {
             val destination = Schedule.nextNight(state, today)
             if (destination != null) {
-                val gaps = NightRollover.unpaid(state, today)
-                var unassigned = startingAvailableCents ?: state.unassigned()
+                val gaps = NightRollover.forNextNight(state, today)
                 val destinationKey = Dates.key(destination)
+                val shift = state.shifts.firstOrNull { it.date == destinationKey && !it.costOnly }
+                val earnedOnDestination = ((shift?.availableEarningsCents(state) ?: 0L) -
+                    state.spentGasOn(destinationKey) - (shift?.foodCents ?: 0L) - (shift?.otherCents ?: 0L))
+                // Older snapshots lack an opening balance. Remove this night's net earnings
+                // from the available cash when using their original allocation rule.
+                var unassigned = ((startingAvailableCents ?: state.unassigned()) - earnedOnDestination)
+                    .coerceAtLeast(0L)
+                // This is the money available at the start of the destination night. Its own
+                // earnings must cover the plan without changing the shares that plan assigned.
+                var openingBalance = gaps.values.firstNotNullOfOrNull { it.availableAfterNightCents }
+                    ?.minus(gaps.values.sumOf { it.fundedSinceCents })?.coerceAtLeast(0L)
                 byUrgency(shares[destination].orEmpty()).forEach { current ->
                     val itemId = current.itemId
                     val gap = gaps[itemId]
                     if (gap == null) {
                         unassigned -= minOf(current.cents, unassigned)
+                        openingBalance = openingBalance?.let { (it - current.cents).coerceAtLeast(0L) }
                         return@forEach
                     }
                     val pressureIndex = pressures.indexOfFirst { it.item.id == itemId }
                     if (pressureIndex < 0) return@forEach
                     val pressure = pressures[pressureIndex]
                     val applicable = minOf(gap.cents, pressure.remainingCents)
-                    if (applicable <= 0L) return@forEach
+                    val savedAllocation = gap.nextDate == destinationKey &&
+                        gap.targetGrossCents != null && gap.nextTargetCents != null &&
+                        gap.nextUncoveredCents != null && openingBalance != null
+                    if (applicable <= 0L && !savedAllocation) {
+                        unassigned -= minOf(current.cents, unassigned)
+                        openingBalance = openingBalance?.let { (it - current.cents).coerceAtLeast(0L) }
+                        return@forEach
+                    }
                     if (pressure.item.recurrence == Recurrence.DAILY || pressure.pinnedDate != null) {
                         val onNight = shares.getValue(destination)
                         onNight[onNight.indexOf(current)] = current.copy(rolledCents = minOf(applicable, current.cents))
                         unassigned -= minOf(current.cents, unassigned)
+                        openingBalance = openingBalance?.let { (it - current.cents).coerceAtLeast(0L) }
                     } else {
                         val dates = shares.keys.filter { date -> shares[date]?.any { it.itemId == itemId } == true }
                             .sorted()
@@ -495,16 +529,23 @@ object TargetEngine {
                             shares.getValue(date).first { it.itemId == itemId }.cents
                         }
                         val rolled = minOf(applicable, sum)
-                        // Keep the next night's original uncovered goal plus the shortfall. Cash
-                        // is covered exactly once by the common Tonight calculation below. Add the
-                        // cover here only to derive the required gross allocation, then move that
-                        // amount from future nights rather than adding it to the bill.
-                        val freshUncovered = (current.cents - unassigned).coerceAtLeast(0L)
-                        val baseline = gap.nextUncoveredCents?.takeIf { gap.nextDate == destinationKey }
-                            ?: freshUncovered
-                        val carriedGoal = baseline + rolled
-                        val first = maxOf(current.cents, minOf(sum, carriedGoal + minOf(unassigned, sum)))
+                        // Preserve the two gross shares recorded before the prior shift. New
+                        // earnings cover that allocation through the balance calculation below.
+                        // Using today's balance to grow the share would cancel out those earnings.
+                        val gross = if (savedAllocation) {
+                            val cap = (gap.targetGrossCents + gap.nextTargetCents - gap.fundedSinceCents)
+                                .coerceAtLeast(0L)
+                            minOf(cap, gap.nextUncoveredCents + rolled + minOf(openingBalance, sum))
+                        } else {
+                            // Older saved snapshots lack gross shares. Retain their original rule.
+                            val freshUncovered = (current.cents - unassigned).coerceAtLeast(0L)
+                            val baseline = gap.nextUncoveredCents?.takeIf { gap.nextDate == destinationKey }
+                                ?: freshUncovered
+                            baseline + rolled + minOf(unassigned, sum)
+                        }
+                        val first = maxOf(current.cents, minOf(sum, gross))
                         unassigned -= minOf(first, unassigned)
+                        openingBalance = openingBalance?.let { (it - first).coerceAtLeast(0L) }
                         val rest = split(sum - first, dates.filter { it != destination })
                         dates.forEach { date ->
                             val list = shares.getValue(date)
@@ -553,7 +594,7 @@ object TargetEngine {
         // A short last week carries into this one. The inner run is carry-free, so it cannot recurse.
         var carriedCents = 0L
         if (withCarry) {
-            val gap = previousWeekGap(state, weekStart)
+            val gap = previousWeekGap(state, weekStart, zone)
             if (gap > 0L) {
                 val nights = Schedule.nightsThrough(state, today, weekEnd)
                 if (nights.isNotEmpty()) {
@@ -623,24 +664,31 @@ object TargetEngine {
         if (nextShift == null) {
             val far = Schedule.nextNight(state, today)
             if (far != null) {
-                val rows = shares[far] ?: emptyList()
-                val goalCents = rows.filter { it.itemId in goalIds }.sumOf { it.cents }
-                val dueCents = rows.sumOf { it.cents } - goalCents
-                val allowance = allowanceFor(far)
-                val need = dueCents + goalCents + allowance
-                val covered = minOf(need, available)
-                val funded = cover(rows, covered)
-                nextShift = NightPlan(
-                    date = far,
-                    isScheduled = far.dayOfWeek in drivingDays,
-                    isSkipped = false,
-                    dueCents = dueCents,
-                    allowanceCents = allowance,
-                    coveredCents = covered,
-                    funded = funded,
-                    goalCents = goalCents,
-                    drivenAnyway = Dates.key(far) in state.drivenAnyway,
-                )
+                // The allocation loop may already have covered this night beyond the visible
+                // week. Reusing it prevents consuming the same available balance a second time.
+                val allocated = nights.firstOrNull { it.date == far }
+                if (allocated != null) {
+                    nextShift = allocated
+                } else {
+                    val rows = shares[far] ?: emptyList()
+                    val goalCents = rows.filter { it.itemId in goalIds }.sumOf { it.cents }
+                    val dueCents = rows.sumOf { it.cents } - goalCents
+                    val allowance = allowanceFor(far)
+                    val need = dueCents + goalCents + allowance
+                    val covered = minOf(need, available)
+                    val funded = cover(rows, covered)
+                    nextShift = NightPlan(
+                        date = far,
+                        isScheduled = far.dayOfWeek in drivingDays,
+                        isSkipped = false,
+                        dueCents = dueCents,
+                        allowanceCents = allowance,
+                        coveredCents = covered,
+                        funded = funded,
+                        goalCents = goalCents,
+                        drivenAnyway = Dates.key(far) in state.drivenAnyway,
+                    )
+                }
             }
         }
 
@@ -702,7 +750,7 @@ object TargetEngine {
         // earned and spent since the payout still belongs to the pay week in [weekSummary]; the
         // planning week no longer stops at its boundary.
         val rollingEnd = today.plusDays(6)
-        val rollingNights = nights.filter { it.isNight && !it.date.isBefore(today) }
+        val rollingNights = nights.filter { it.isNight && !it.date.isBefore(today) && !it.date.isAfter(rollingEnd) }
         val rollingShifts = state.shifts.filter { shift ->
             val date = Dates.parse(shift.date)
             date != null && !date.isBefore(today) && !date.isAfter(rollingEnd)
@@ -748,7 +796,7 @@ object TargetEngine {
      * are already caught up by their own due date, so subtracting them stops the same money being
      * counted twice. A week with fewer than two paid nights is treated as an empty install.
      */
-    private fun previousWeekGap(state: AppState, weekStart: LocalDate): Long {
+    private fun previousWeekGap(state: AppState, weekStart: LocalDate, zone: ZoneId): Long {
         val lastStart = weekStart.minusWeeks(1)
         val lastEnd = lastStart.plusDays(6)
         if (state.shifts.any { shift ->
@@ -767,7 +815,7 @@ object TargetEngine {
         if (nightsWorked < MIN_CARRY_NIGHTS) return 0L
 
         // That week has fully elapsed, so its due times are read at the end of its first day.
-        val lastWeek = computeInternal(state, lastStart, withCarry = false, now = LocalTime.MAX).weekSummary
+        val lastWeek = computeInternal(state, lastStart, withCarry = false, now = LocalTime.MAX, zone = zone).weekSummary
         val gap = (lastWeek.targetCents - lastWeek.netCents).coerceAtLeast(0L)
         if (gap <= 0L) return 0L
 

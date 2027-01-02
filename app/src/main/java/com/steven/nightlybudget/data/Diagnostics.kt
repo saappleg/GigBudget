@@ -47,7 +47,7 @@ object Diagnostics {
             onBreak = state.activeBreakStartedAt != null,
             now = momentMillis,
         )
-        val plan = TargetEngine.compute(state, today, moment.toLocalTime(), moment)
+        val plan = TargetEngine.compute(state, today, moment.toLocalTime(), moment, momentMillis)
         val next = plan.nextShift
         val nudge = Nudges.balanceCheck(state, today)
 
@@ -166,6 +166,13 @@ object Diagnostics {
                 "missed night: " +
                     (Nudges.missedNight(state, today)?.let { Dates.short(it) } ?: "none"),
             )
+            appendLine()
+            appendLine("— nightly math —")
+            val check = NightlyMathCheck.last(context)
+            if (check == null) appendLine("No background check recorded") else {
+                appendLine("budget date ${check.date} · ${if (check.problems.isEmpty()) "passed" else "needs attention"}")
+                check.problems.forEach { appendLine(it) }
+            }
             appendLine()
             appendLine("— problem log —")
             appendLine(AppLog.tail(context, 12) ?: "empty")

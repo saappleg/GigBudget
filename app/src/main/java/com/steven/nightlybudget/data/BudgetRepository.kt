@@ -72,6 +72,7 @@ class BudgetRepository internal constructor(private val context: Context) {
         reconcileExpiredShift()
         com.steven.nightlybudget.reminders.ShiftEndAlarm.sync(context, _state.value)
         TargetBoundaryAlarm.sync(context, _state.value)
+        NightlyMathCheck.run(context, _state.value)
         // Added gig apps get launcher long-press shortcuts even on the first open after upgrade.
         runCatching { QuickShortcuts.sync(context, _state.value) }
     }

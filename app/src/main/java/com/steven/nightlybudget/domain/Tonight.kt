@@ -256,6 +256,7 @@ object Tonight {
             today = date,
             now = actualNow.toLocalTime(),
             actualNow = actualNow,
+            actualNowMillis = now,
         )
         var selectedTarget = target
         val datedPlan = target.week.firstOrNull { it.date == date }
@@ -280,6 +281,7 @@ object Tonight {
                 availableCents = availableAfterTonight,
                 now = actualNow.toLocalTime(),
                 actualNow = actualNow,
+                actualNowMillis = now,
             )
             if (continuation.nextShift != null) selectedTarget = continuation
             continuation.nextShift ?: currentPlan

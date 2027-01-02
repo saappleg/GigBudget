@@ -14,6 +14,7 @@ import androidx.core.app.NotificationManagerCompat
 import com.steven.nightlybudget.BuildConfig
 import com.steven.nightlybudget.domain.AppState
 import com.steven.nightlybudget.domain.DomainText
+import com.steven.nightlybudget.domain.Dates
 import com.steven.nightlybudget.reminders.BillReminderAlarm
 import com.steven.nightlybudget.reminders.LiveTonight
 import com.steven.nightlybudget.reminders.Reminders
@@ -51,6 +52,7 @@ object SelfCheck {
         add(shade(context))
         add(liveUpdate(context))
         add(saveFile(context))
+        if (state.settings.onboarded) add(nightlyMath(context, state))
         add(restorePoints(context))
         add(release())
     }
@@ -72,6 +74,7 @@ object SelfCheck {
             WeeklyRecapAlarm.sync(context, state.settings)
             ShiftEndAlarm.sync(context, state)
             TargetBoundaryAlarm.sync(context, state)
+            NightlyMathCheck.run(context, state, force = true)
             TonightTileService.refresh(context)
             BudgetStore.snapshot(context, state, "health-repair")
         }.onFailure { AppLog.record(context, "health repair", it) }
@@ -91,6 +94,24 @@ object SelfCheck {
                     " — los botones Corregir abren la página correcta.",
             )
         }
+    }
+
+    private fun nightlyMath(context: Context, state: AppState): SelfCheckItem {
+        val last = NightlyMathCheck.last(context)
+        val current = last?.date == Dates.nightDateAt(state.settings)
+        val passed = last != null && current && last.problems.isEmpty()
+        return SelfCheckItem(
+            name = DomainText.t("Nightly math", "Cálculo nocturno"),
+            state = if (passed) SelfCheckItem.State.OK else SelfCheckItem.State.ATTENTION,
+            detail = when {
+                last == null || !current -> DomainText.t(
+                    "The current budget night has not been checked yet.",
+                    "Todavía no se ha verificado la noche actual del presupuesto.",
+                )
+                passed -> DomainText.t("The dated targets and balances reconcile.", "Las metas y los saldos coinciden.")
+                else -> last.problems.joinToString(" · ")
+            },
+        )
     }
 
     /** The same findings as text, so a broken morning can be pasted instead of photographed. */

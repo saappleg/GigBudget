@@ -267,14 +267,16 @@ fun BudgetApp(
     val calculationMoment = if (todayOverride != null) {
         LocalDateTime.of(todayOverride, nowOverride ?: computedAt)
     } else actualNow
-    val targetNowMillis = calculationMoment.atZone(java.time.ZoneId.systemDefault())
-        .toInstant().toEpochMilli()
-    val target = remember(state, today, refreshTick, calculationMoment) {
+    val targetNowMillis = if (todayOverride == null) actualNowMillis else {
+        calculationMoment.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+    }
+    val target = remember(state, today, refreshTick, calculationMoment, targetNowMillis) {
         TargetEngine.compute(
             state = state,
             today = today,
             now = calculationMoment.toLocalTime(),
             actualNow = calculationMoment,
+            actualNowMillis = targetNowMillis,
         )
     }
     val snackbar = remember { SnackbarHostState() }

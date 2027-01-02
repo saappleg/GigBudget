@@ -45,7 +45,7 @@ internal fun widgetDisplayTarget(state: AppState, nowMillis: Long): TargetResult
     val date = Dates.nightDateAt(state.settings, nowMillis)
     val actualNow = java.time.Instant.ofEpochMilli(nowMillis)
         .atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
-    val current = TargetEngine.compute(state, date, actualNow.toLocalTime(), actualNow)
+    val current = TargetEngine.compute(state, date, actualNow.toLocalTime(), actualNow, nowMillis)
     val display = Tonight.display(state, date, now = nowMillis, calculatedTarget = current)
     return current.copy(
         nextShift = display.plan,

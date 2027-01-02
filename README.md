@@ -12,6 +12,17 @@ Android budgeting app for rideshare drivers: every bill becomes a per-shift targ
 the days you actually drive before it is due. Kotlin + Compose + Material 3, minSdk 26,
 compileSdk 37 (minor 2), targetSdk 36. Install id `com.steven.nightlybudget`.
 
+## Nightly calculations
+
+The target engine allocates integer cents in date order and uses the configured budget cutoff.
+Earnings cover the existing allocation as they arrive. An unfinished bill share carries forward
+without adding to the bill. The rolling week covers seven dates, including nights off.
+
+The boundary alarm checks the dated targets and available balances each budget night. The hourly
+worker checks again if Android delays the alarm, and opening the app also checks the current night.
+Settings → Health and the diagnostics report show the latest result. Android can delay background
+work or stop it after a force-stop, so a missed check is recovered when the app runs again.
+
 ## Build and run
 
 ```bash

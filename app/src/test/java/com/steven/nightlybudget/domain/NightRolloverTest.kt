@@ -7,6 +7,7 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import kotlin.random.Random
 
 class NightRolloverTest {
     private val monday = LocalDate.of(2026, 12, 14)
@@ -54,6 +55,76 @@ class NightRolloverTest {
         assertEquals(3_000L, TargetEngine.compute(corrected, tuesday).nextShift!!.rolledCents)
         val complete = log(corrected, monday, 15_000L, tuesday.atTime(4, 30))
         assertEquals(0L, TargetEngine.compute(complete, tuesday).nextShift!!.rolledCents)
+    }
+
+    @Test fun newEarningsReduceTonightWithoutIncreasingTheBillShare() {
+        val first = log(initial, monday, 10_000L)
+        val before = TargetEngine.compute(first, tuesday, LocalTime.NOON).nextShift!!
+        val shift = Shift("tuesday", tuesday.toString(), uberCents = 1_000L, minutes = 60)
+        val afterLog = NightRollover.record(first, first.copy(
+            shifts = Shifts.upsert(first.shifts, shift).shifts,
+            balances = mapOf(Account.UBER to 11_000L),
+        ), tuesday.atTime(20, 0))
+        val after = TargetEngine.compute(afterLog, tuesday, LocalTime.of(20, 0)).nextShift!!
+
+        assertEquals(before.dueCents, after.dueCents)
+        assertEquals(before.shortfallCents - 1_000L, after.shortfallCents)
+        assertEquals(45_000L, TargetEngine.compute(afterLog, tuesday).week.sumOf { it.dueCents })
+    }
+
+    @Test fun completingThePriorNightDoesNotResplitTonightAtTheThreshold() {
+        val short = log(initial, monday, 14_000L)
+        val complete = log(short, monday, 15_000L)
+        val before = TargetEngine.compute(short, tuesday, LocalTime.NOON).nextShift!!
+        val after = TargetEngine.compute(complete, tuesday, LocalTime.NOON).nextShift!!
+
+        assertEquals(before.dueCents, after.dueCents)
+        assertEquals(before.shortfallCents - 1_000L, after.shortfallCents)
+        assertEquals(0L, after.rolledCents)
+    }
+
+    @Test fun olderSnapshotsAlsoExcludeTodaysEarningsFromTheOpeningBalance() {
+        val first = log(initial, monday, 10_000L)
+        val legacy = first.copy(nightTargets = first.nightTargets.mapValues { (_, shares) ->
+            shares.map { it.copy(targetGrossCents = null, nextTargetCents = null, availableBeforeCents = null) }
+        })
+        val before = TargetEngine.compute(legacy, tuesday, LocalTime.NOON).nextShift!!
+        val afterLog = legacy.copy(
+            shifts = legacy.shifts + Shift("tuesday", tuesday.toString(), uberCents = 1_000L),
+            balances = mapOf(Account.UBER to 11_000L),
+        )
+        val after = TargetEngine.compute(afterLog, tuesday, LocalTime.NOON).nextShift!!
+        assertEquals(before.dueCents, after.dueCents)
+        assertEquals(before.shortfallCents - 1_000L, after.shortfallCents)
+    }
+
+    @Test fun additionalEarningsNeverIncreaseOrResplitBillsAcrossSeveralPayments() {
+        val random = Random(93)
+        repeat(60) { case ->
+            val opening = random.nextLong(0, 5_000)
+            val earned = random.nextLong(0, 15_000)
+            val setup = initial.copy(
+                items = List(3) { index ->
+                    BudgetItem("bill-$index", "Bill $index", random.nextLong(8_000, 40_000),
+                        monday.plusDays(index + 3L).toString())
+                },
+                balances = mapOf(Account.BANK to opening),
+            )
+            val recorded = NightRollover.record(setup, setup.copy(
+                shifts = listOf(Shift("monday", monday.toString(), uberCents = earned)),
+                balances = mapOf(Account.BANK to opening, Account.UBER to earned),
+            ), monday.atTime(20, 0))
+            val before = TargetEngine.compute(recorded, tuesday, LocalTime.NOON).nextShift!!
+            val updated = recorded.copy(
+                shifts = recorded.shifts + Shift("tuesday", tuesday.toString(), uberCents = 100L),
+                balances = mapOf(Account.BANK to opening, Account.UBER to earned + 100L),
+            )
+            val after = TargetEngine.compute(updated, tuesday, LocalTime.NOON)
+            val next = after.nextShift!!
+            assertEquals("case $case", before.dueCents, next.dueCents)
+            assertEquals("case $case", (before.shortfallCents - 100L).coerceAtLeast(0L), next.shortfallCents)
+            assertTrue("case $case", TargetAudit.problems(after).isEmpty())
+        }
     }
 
     @Test fun skippedAndOffDestinationGetsNoTarget() {
@@ -126,8 +197,11 @@ class NightRolloverTest {
     @Test fun sameDeadlineUsesStableFundingPriorityEvenWhenRolloverChangesRowSizes() {
         val early = item.copy(id = "a", amountCents = 60_000L)
         val later = item.copy(id = "b", amountCents = 57_000L)
-        val setup = initial.copy(items = listOf(later, early))
-        val logged = log(setup, monday, 21_000L)
+        val setup = initial.copy(items = listOf(later, early), balances = mapOf(Account.BANK to 20_000L))
+        val logged = NightRollover.record(setup, setup.copy(
+            shifts = listOf(Shift("monday", monday.toString(), uberCents = 1_000L, minutes = 60)),
+            balances = mapOf(Account.BANK to 20_000L, Account.UBER to 1_000L),
+        ), monday.atTime(20, 0))
         val next = TargetEngine.compute(logged, tuesday).nextShift!!
         val a = next.funded.first()
         val b = next.funded.last()

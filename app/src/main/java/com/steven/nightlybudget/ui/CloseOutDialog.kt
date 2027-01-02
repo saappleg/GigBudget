@@ -275,6 +275,7 @@ fun CloseOutDialog(
                 today = Dates.nightDateAt(state.settings, nowMillis),
                 now = actualNow.toLocalTime(),
                 actualNow = actualNow,
+                actualNowMillis = nowMillis,
             )
             val finalDate = dates.last()
             val next = projectedTarget.week.firstOrNull { it.isNight && it.date.isAfter(finalDate) }

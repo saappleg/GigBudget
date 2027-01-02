@@ -83,6 +83,45 @@ class RollingWeekTest {
     }
 
     @Test
+    fun `the rolling week excludes shares and allowances after its seventh day`() {
+        val state = AppState(
+            items = listOf(BudgetItem(
+                "long", "Insurance", 140_000L,
+                dueDate = Dates.key(sunday.plusDays(14)), countNow = true,
+            )),
+            settings = Settings(
+                gasAllowanceCents = 600L,
+                foodAllowanceCents = 400L,
+                drivingDays = DayOfWeek.entries.toSet(),
+            ),
+        )
+        val target = TargetEngine.compute(state, sunday, LocalTime.NOON)
+
+        assertEquals(7, target.nextSeven.nightsLeft)
+        assertEquals(7_000L, target.nextSeven.allowanceCents)
+        assertEquals(70_000L, target.nextSeven.dueCents)
+        assertEquals(target.week.sumOf { it.totalCents }, target.nextSeven.targetCents)
+    }
+
+    @Test
+    fun `the first night after a week off keeps its allocated balance`() {
+        val state = AppState(
+            items = listOf(BudgetItem("rent", "Rent", 20_000L, Dates.key(sunday.plusDays(9)), countNow = true)),
+            balances = mapOf(Account.BANK to 10_000L),
+            skipped = (0L..6L).map { Dates.key(sunday.plusDays(it)) }.toSet(),
+            settings = Settings(
+                gasAllowanceCents = 0L, foodAllowanceCents = 0L,
+                drivingDays = DayOfWeek.entries.toSet(),
+            ),
+        )
+        val target = TargetEngine.compute(state, sunday, LocalTime.NOON)
+
+        assertEquals(sunday.plusDays(7), target.nextShift!!.date)
+        assertEquals(10_000L, target.nextShift.coveredCents)
+        assertEquals(0L, target.nextShift.shortfallCents)
+    }
+
+    @Test
     fun `a skipped Monday is what makes one night carry the whole bill, and it is named`() {
         val skippedMonday = AppState(
             items = listOf(

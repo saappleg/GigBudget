@@ -14,15 +14,26 @@ data class NightTargetShare(
     val outstandingCents: Long,
     val nextDate: String? = null,
     val nextUncoveredCents: Long? = null,
+    /** Gross shares before any earnings from this night enter the balance. */
+    val targetGrossCents: Long? = null,
+    val nextTargetCents: Long? = null,
+    val availableBeforeCents: Long? = null,
+)
+
+data class NightGap(
+    val cents: Long,
+    val nextDate: String?,
+    val nextUncoveredCents: Long?,
+    val targetGrossCents: Long?,
+    val nextTargetCents: Long?,
+    val fundedSinceCents: Long,
+    val availableAfterNightCents: Long?,
 )
 
 /**
- * Record what was actually on the plan before today's first logged earnings. No snapshots are
- * invented for past imports or legacy shifts. Corrections reuse the original snapshot while
- * funding progress is read from the current ledger, so replacing a shift never adds another gap.
+ * Record the plan before the first logged earnings. Corrections reuse that snapshot while
+ * funding progress is read from the current ledger. Past imports never invent snapshots.
  */
-data class NightGap(val cents: Long, val nextDate: String?, val nextUncoveredCents: Long?)
-
 object NightRollover {
     private const val KEEP_NIGHTS = 60
 
@@ -53,7 +64,7 @@ object NightRollover {
         if (old != null || (incoming == null && !started) || key in before.nightTargets) return after
 
         val scheduledTime = if (date == at.toLocalDate()) at.toLocalTime() else java.time.LocalTime.MAX
-        val projected = TargetEngine.compute(before, date, scheduledTime, actualNow = at)
+        val projected = TargetEngine.compute(before, date, scheduledTime, actualNow = at, actualNowMillis = atMillis)
         val plan = projected.nextShift?.takeIf { it.date == date } ?: return after
         val nextPlan = projected.week.firstOrNull { it.isNight && it.date.isAfter(date) }
         val nextShares = nextPlan?.funded.orEmpty().associateBy { it.itemId }
@@ -63,9 +74,17 @@ object NightRollover {
             val uncovered = share.cents - share.coveredCents
             if (uncovered <= 0L) return@mapNotNull null
             NightTargetShare(
-                item.id, item.dueDate, item.repeatPaid, item.lastPaidDate, uncovered, before.remainingFor(item),
-                nextPlan?.date?.let(Dates::key),
-                nextShares[item.id]?.let { it.cents - it.coveredCents },
+                itemId = item.id,
+                dueDate = item.dueDate,
+                repeatPaid = item.repeatPaid,
+                lastPaidDate = item.lastPaidDate,
+                targetCents = uncovered,
+                outstandingCents = before.remainingFor(item),
+                nextDate = nextPlan?.date?.let(Dates::key),
+                nextUncoveredCents = nextShares[item.id]?.let { it.cents - it.coveredCents },
+                targetGrossCents = share.cents,
+                nextTargetCents = nextShares[item.id]?.cents,
+                availableBeforeCents = before.unassigned(),
             )
         }
         val updated = (after.nightTargets + (key to targets)).entries.sortedByDescending { it.key }
@@ -82,7 +101,11 @@ object NightRollover {
      * never generates a shortfall. Actual fuel, meals and other costs reduce earnings; unused
      * allowances expire. Existing Money is not a second source of shift earnings.
      */
-    fun unpaid(state: AppState, today: LocalDate): Map<String, NightGap> {
+    fun unpaid(state: AppState, today: LocalDate): Map<String, NightGap> =
+        forNextNight(state, today).filterValues { it.cents > 0L }
+
+    /** Keep the original allocation even when the prior night was fully earned. */
+    fun forNextNight(state: AppState, today: LocalDate): Map<String, NightGap> {
         val active = state.activeShiftStartedAt?.let { timerDate(it, state.settings) }
         val logged = state.shifts.filterNot { it.costOnly }.associateBy { it.date }
         val key = state.nightTargets.keys.asSequence()
@@ -95,6 +118,7 @@ object NightRollover {
         val shift = logged[key]
         var earned = ((shift?.availableEarningsCents(state) ?: 0L) - state.spentGasOn(key) -
             (shift?.foodCents ?: 0L) - (shift?.otherCents ?: 0L)).coerceAtLeast(0L)
+        val nightEarnings = earned
         val items = state.items.associateBy { it.id }
         return buildMap {
             state.nightTargets.getValue(key).forEach { row ->
@@ -108,7 +132,15 @@ object NightRollover {
                 val alreadyFunded = (row.outstandingCents - outstanding).coerceAtLeast(0L)
                 // A paid/reserved dollar may also be in logged earnings. Never credit it twice.
                 val remainder = (row.targetCents - maxOf(fromEarnings, alreadyFunded)).coerceIn(0L, outstanding)
-                if (remainder > 0L) put(item.id, NightGap(remainder, row.nextDate, row.nextUncoveredCents))
+                put(item.id, NightGap(
+                    cents = remainder,
+                    nextDate = row.nextDate,
+                    nextUncoveredCents = row.nextUncoveredCents,
+                    targetGrossCents = row.targetGrossCents,
+                    nextTargetCents = row.nextTargetCents,
+                    fundedSinceCents = alreadyFunded,
+                    availableAfterNightCents = row.availableBeforeCents?.plus(nightEarnings),
+                ))
             }
         }
     }

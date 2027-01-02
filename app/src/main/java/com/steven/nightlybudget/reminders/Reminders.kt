@@ -204,7 +204,7 @@ object Reminders {
         val actualNow = java.time.Instant.ofEpochMilli(nowMillis)
             .atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
         val today = Dates.nightDateAt(state.settings, nowMillis)
-        val target = TargetEngine.compute(state, today, actualNow.toLocalTime(), actualNow)
+        val target = TargetEngine.compute(state, today, actualNow.toLocalTime(), actualNow, nowMillis)
         val week = target.weekSummary
         // The reminder is about the night ahead. That is tonight when tonight is a driving night,
         // and the next planned night otherwise; calling tomorrow "Tonight" was wrong every rest day.
@@ -496,7 +496,7 @@ object RolloverAlert {
         val actualNow = java.time.Instant.ofEpochMilli(nowMillis)
             .atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
         val night = Dates.nightDateAt(state.settings, nowMillis)
-        val target = TargetEngine.compute(state, night, actualNow.toLocalTime(), actualNow)
+        val target = TargetEngine.compute(state, night, actualNow.toLocalTime(), actualNow, nowMillis)
         val plan = target.week.firstOrNull { it.date == night } ?: return
         if (!plan.isNight) return
         val remaining = (plan.totalCents - plan.coveredCents).coerceAtLeast(0L)

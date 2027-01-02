@@ -764,6 +764,9 @@ object BudgetStore {
                                 put("outstandingCents", share.outstandingCents)
                                 put("nextDate", share.nextDate ?: JSONObject.NULL)
                                 put("nextUncoveredCents", share.nextUncoveredCents ?: JSONObject.NULL)
+                                put("targetGrossCents", share.targetGrossCents ?: JSONObject.NULL)
+                                put("nextTargetCents", share.nextTargetCents ?: JSONObject.NULL)
+                                put("availableBeforeCents", share.availableBeforeCents ?: JSONObject.NULL)
                             })
                         }
                     })
@@ -1397,6 +1400,9 @@ object BudgetStore {
                             outstanding,
                             row.optString("nextDate", "").takeIf { !row.isNull("nextDate") && Dates.parse(it) != null },
                             row.optLong("nextUncoveredCents", -1L).takeIf { it >= 0L && !row.isNull("nextUncoveredCents") },
+                            row.optLong("targetGrossCents", -1L).takeIf { it >= cents && !row.isNull("targetGrossCents") },
+                            row.optLong("nextTargetCents", -1L).takeIf { it >= 0L && !row.isNull("nextTargetCents") },
+                            row.optLong("availableBeforeCents", -1L).takeIf { it >= 0L && !row.isNull("availableBeforeCents") },
                         )
                     }.distinctBy { it.itemId }
                 }.toMap()

@@ -8,6 +8,7 @@ import android.content.Intent
 import android.os.Build
 import com.steven.nightlybudget.data.AppLog
 import com.steven.nightlybudget.data.BudgetRepository
+import com.steven.nightlybudget.data.NightlyMathCheck
 import com.steven.nightlybudget.domain.AppState
 import com.steven.nightlybudget.domain.ShiftSchedule
 import com.steven.nightlybudget.widget.WidgetUpdater
@@ -77,6 +78,7 @@ object TargetBoundaryAlarm {
                     repository.reconcileExpiredShift()
                     val state = repository.state.value
                     TargetBoundaryAlarm.sync(context, state)
+                    NightlyMathCheck.run(context, state, force = true)
                     if (state.settings.onboarded) {
                         WidgetUpdater.request(context)
                         TonightTileService.refresh(context)

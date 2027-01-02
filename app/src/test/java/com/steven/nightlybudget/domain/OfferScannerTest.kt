@@ -103,4 +103,10 @@ class OfferScannerTest {
         assertEquals(12, draft.minutes)
         assertTrue(draft.accepted)
     }
+    @Test fun `ambiguous or longer money is never read as a partial payout`() {
+        assertEquals(0L, OfferScanner.parse("$1,23.45 20 min 5 mi").payoutCents)
+        assertEquals(0L, OfferScanner.parse("$12.345 20 min 5 mi").payoutCents)
+        assertEquals(1250L, OfferScanner.parse("$12,50 20 min 5 mi").payoutCents)
+    }
+
 }

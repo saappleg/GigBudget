@@ -21,8 +21,8 @@ android {
         // The on-device smoke suite: the only check that proves the real store, the real clock and a
         // real Compose tree work on the phone rather than only under Robolectric.
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 149
-        versionName = "11.80"
+        versionCode = 150
+        versionName = "11.81"
 
         ndk {
             // The bundled text recogniser ships native libraries; package only phone ABIs so the
@@ -114,7 +114,7 @@ dependencies {
     // Offer screenshots are read by the text recogniser bundled in the app, so it works offline.
     implementation("com.google.mlkit:text-recognition:16.0.1")
     // Play Billing sells the Pro options (tax pack, mileage deduction, sealed weekly backup).
-    implementation("com.android.billingclient:billing-ktx:7.0.0")
+    implementation("com.android.billingclient:billing-ktx:8.3.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
     // createComposeRule launches an empty ComponentActivity; this manifest declares it (debug only).

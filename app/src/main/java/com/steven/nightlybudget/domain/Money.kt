@@ -62,13 +62,19 @@ object Money {
 
     /** Returns null for anything that is not a non-negative amount with at most two decimals. */
     fun parseToCents(input: String): Long? {
-        val cleaned = input.trim().removePrefix("$").replace(",", "").trim()
+        val raw = input.trim().removePrefix("$").trim()
+        // Commas are accepted only in complete US thousands groups. Reject ambiguous
+        // decimal commas so a pasted amount cannot silently grow by a factor of 100.
+        if (',' in raw && !Regex("""\d{1,3}(,\d{3})+(\.\d{1,2})?""").matches(raw)) return null
+        val cleaned = raw.replace(",", "")
         if (cleaned.isEmpty()) return null
         if (!pattern.matches(cleaned)) return null
         if (cleaned == ".") return null
         return try {
-            BigDecimal(cleaned).movePointRight(2).setScale(0, RoundingMode.HALF_UP).toLong()
+            BigDecimal(cleaned).movePointRight(2).setScale(0, RoundingMode.HALF_UP).longValueExact()
         } catch (e: NumberFormatException) {
+            null
+        } catch (e: ArithmeticException) {
             null
         }
     }

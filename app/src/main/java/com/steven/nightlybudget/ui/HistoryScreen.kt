@@ -878,7 +878,7 @@ fun HistoryScreen(
             state = state,
             onDismiss = { editing = null },
             onSubmit = { updated ->
-                actions.updateShift(updated)
+                if (!actions.saveAction { actions.updateShift(updated) }) return@ShiftDialog
                 editing = null
                 onMessage(nightUpdated)
             },
@@ -892,7 +892,7 @@ fun HistoryScreen(
             state = state,
             onDismiss = { loggingDate = null },
             onSubmit = { shift ->
-                actions.logShift(shift)
+                if (!actions.saveAction { actions.logShift(shift) }) return@ShiftDialog
                 loggingDate = null
                 val logged = Dates.parse(shift.date)?.let { Dates.short(it) } ?: shift.date
                 onMessage(String.format(Locale.getDefault(), nightLoggedTemplate, logged))
@@ -1233,14 +1233,32 @@ private fun IncomeHero(insights: Insights, kept: KeptReading) {
                 color = hero.muted,
             )
             Spacer(Modifier.height(10.dp))
-            MoneyFigure(cents = kept.keptCents, color = hero.accent)
-            Spacer(Modifier.height(4.dp))
+            if (kept.historyIncomplete) {
+                Text(
+                    stringResource(R.string.ui_history_account_history_incomplete),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = hero.content,
+                )
+                Text(
+                    stringResource(R.string.ui_history_logged_earnings, Money.format(insights.totalEarnedCents)),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = hero.muted,
+                )
+            } else {
+                MoneyFigure(cents = kept.keptCents, color = hero.accent)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    stringResource(
+                        R.string.ui_historyscreen_kept_line,
+                        Money.format(kept.broughtInCents),
+                        Money.format(kept.wentOutCents),
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = hero.muted,
+                )
+            }
             Text(
-                stringResource(
-                    R.string.ui_historyscreen_kept_line,
-                    Money.format(kept.broughtInCents),
-                    Money.format(kept.wentOutCents),
-                ),
+                stringResource(R.string.ui_history_account_activity_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = hero.muted,
             )

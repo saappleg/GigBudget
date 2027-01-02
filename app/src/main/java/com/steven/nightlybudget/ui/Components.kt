@@ -392,6 +392,7 @@ fun BudgetField(
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     shape: Shape = MaterialTheme.shapes.small,
     focusRequester: FocusRequester? = null,
+    fieldModifier: Modifier = Modifier,
 ) {
     val colours = MaterialTheme.colorScheme
     // The label above the box, rather than a floating label that jumps to the border as soon as a
@@ -405,7 +406,7 @@ fun BudgetField(
         OutlinedTextField(
             value = value,
             onValueChange = onValueChange,
-            modifier = Modifier
+            modifier = fieldModifier
                 .fillMaxWidth()
                 .then(
                     if (focusRequester != null) Modifier.focusRequester(focusRequester)
@@ -634,46 +635,42 @@ fun EditableMoneyField(
     enabled: Boolean = true,
 ) {
     var text by remember { mutableStateOf(Money.plain(cents)) }
-    var lastCommitted by remember { mutableStateOf(cents) }
-    var invalid by remember { mutableStateOf(false) }
+    var lastObserved by remember { mutableStateOf(cents) }
+    val parsed = Money.parseToCents(text)
+    val invalid = parsed == null && text.isNotBlank()
 
     LaunchedEffect(cents) {
-        if (cents != lastCommitted) {
+        if (cents != lastObserved) {
             text = Money.plain(cents)
-            lastCommitted = cents
-            invalid = false
+            lastObserved = cents
         }
     }
 
-    BudgetField(
-        value = text,
-        onValueChange = { input ->
-            text = input
-            val parsed = Money.parseToCents(input)
-            invalid = parsed == null && input.isNotBlank()
-            if (parsed != null) {
-                lastCommitted = parsed
-                onCommit(parsed)
+    Column(modifier = modifier.fillMaxWidth()) {
+        BudgetField(
+            value = text,
+            onValueChange = { text = it },
+            label = { Text(label) },
+            prefix = { Text("$") },
+            singleLine = true,
+            isError = invalid,
+            enabled = enabled,
+            textStyle = MaterialTheme.typography.titleMedium,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            supportingText = when {
+                invalid -> { { Text(stringResource(R.string.ui_components_use_a_number_like_12)) } }
+                parsed != null && parsed != cents -> { { Text(Money.format(parsed)) } }
+                supporting != null -> { { Text(supporting) } }
+                else -> null
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (parsed != null && parsed != cents) {
+            TextButton(onClick = { onCommit(parsed) }, enabled = enabled) {
+                Text(com.steven.nightlybudget.domain.DomainText.t("Save amount", "Guardar importe"))
             }
-        },
-        label = { Text(label) },
-        prefix = { Text("$") },
-        singleLine = true,
-        isError = invalid,
-        enabled = enabled,
-        textStyle = MaterialTheme.typography.titleMedium,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-        supportingText = when {
-            invalid -> {
-                { Text(stringResource(R.string.ui_components_use_a_number_like_12)) }
-            }
-            supporting != null -> {
-                { Text(supporting) }
-            }
-            else -> null
-        },
-        modifier = modifier.fillMaxWidth(),
-    )
+        }
+    }
 }
 
 /**

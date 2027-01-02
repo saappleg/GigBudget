@@ -13,6 +13,7 @@ import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -329,6 +330,7 @@ class MainActivity : ComponentActivity() {
                 val repository = BudgetRepository.get(this)
                 repository.reconcileExpiredShift()
                 LiveTonight.sync(this, repository.state.value)
+                BillReminderAlarm.sync(this, repository.state.value)
             }.onFailure { AppLog.record(this, "live notification", it) }
         }.start()
     }
@@ -363,7 +365,11 @@ class MainActivity : ComponentActivity() {
     private fun toggleShift() {
         runCatching {
             val repository = BudgetRepository.get(this)
-            if (repository.state.value.activeShiftStartedAt != null) {
+            val state = repository.state.value
+            if (state.settings.securityLockEnabled) {
+                if (state.activeShiftStartedAt != null) logShiftRequested = true
+                else startShiftRequested = true
+            } else if (state.activeShiftStartedAt != null) {
                 repository.stopShift()
             } else {
                 startShiftRequested = true
@@ -422,6 +428,7 @@ private fun LockScreen(onUnlocked: () -> Unit) {
     val appName = stringResource(R.string.app_name)
     val unlockDescription = stringResource(R.string.ui_mainactivity_unlock_prompt_description)
     val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+    var credentialUnavailable by remember { mutableStateOf(false) }
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) { result -> if (result.resultCode == Activity.RESULT_OK) onUnlocked() }
@@ -449,17 +456,26 @@ private fun LockScreen(onUnlocked: () -> Unit) {
             )
             Spacer(Modifier.height(24.dp))
             Button(onClick = {
-                if (!keyguard.isDeviceSecure) {
-                    // No screen lock to check against: showing the budget beats locking the owner out.
-                    onUnlocked()
-                    return@Button
+                val prompt = if (keyguard.isDeviceSecure) {
+                    keyguard.createConfirmDeviceCredentialIntent(appName, unlockDescription)
+                } else null
+                if (prompt != null) {
+                    credentialUnavailable = false
+                    launcher.launch(prompt)
+                } else {
+                    credentialUnavailable = true
                 }
-                val prompt = keyguard.createConfirmDeviceCredentialIntent(
-                    appName,
-                    unlockDescription,
-                )
-                if (prompt != null) launcher.launch(prompt) else onUnlocked()
             }) { Text(stringResource(R.string.ui_mainactivity_unlock)) }
+            if (credentialUnavailable) {
+                Spacer(Modifier.height(12.dp))
+                Text(com.steven.nightlybudget.domain.DomainText.t(
+                    "Device credentials are unavailable. Set up a screen lock in device settings to unlock your budget.",
+                    "Las credenciales no están disponibles. Configura un bloqueo de pantalla para abrir tu presupuesto.",
+                ))
+                Button(onClick = {
+                    runCatching { context.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) }
+                }) { Text(com.steven.nightlybudget.domain.DomainText.t("Open device settings", "Abrir ajustes del dispositivo")) }
+            }
         }
     }
 }

@@ -1,5 +1,6 @@
 package com.steven.nightlybudget.ui
 
+import com.steven.nightlybudget.domain.DomainText
 import com.steven.nightlybudget.domain.Dates
 import com.steven.nightlybudget.domain.Settings
 import com.steven.nightlybudget.domain.ShiftSchedule
@@ -13,5 +14,7 @@ internal fun budgetNightEndLabel(settings: Settings, night: LocalDate): String {
     val boundary = Instant.ofEpochMilli(
         ShiftSchedule.budgetBoundaryAtMillis(night.plusDays(1), settings, zone),
     ).atZone(zone)
-    return "${Dates.short(boundary.toLocalDate())} at ${Dates.clockLabel(boundary.toLocalTime())}"
+    val date = Dates.short(boundary.toLocalDate())
+    val time = Dates.clockLabel(boundary.toLocalTime())
+    return DomainText.t("$date at $time", "$date a las $time")
 }

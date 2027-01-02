@@ -16,6 +16,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import android.content.Intent
+import androidx.core.net.toUri
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -53,11 +57,12 @@ typealias ProStorefrontState = BillingUiState
 fun ProStorefront(
     state: ProStorefrontState,
     entitlements: Entitlements,
-    onBuy: (ProPlan) -> Unit,
+    onBuy: (PlanOffer) -> Unit,
     onRestore: () -> Unit,
     modifier: Modifier = Modifier,
     onRetry: (() -> Unit)? = null,
 ) {
+    val context = LocalContext.current
     val now = System.currentTimeMillis()
     val trialActive = entitlements.trialEndsAtMillis > now
     val pro = entitlements.tier == Tier.PRO
@@ -80,6 +85,8 @@ fun ProStorefront(
                         R.string.ui_prostorefront_trial_until,
                         trialEndLabel(entitlements.trialEndsAtMillis),
                     )
+                    pro && entitlements.permanent.containsAll(com.steven.nightlybudget.domain.BillingEntitlements.LIFETIME_FEATURES) ->
+                        stringResource(R.string.gigbudget_lifetime_active)
                     pro -> stringResource(R.string.ui_prostorefront_pro_active)
                     else -> stringResource(R.string.ui_prostorefront_free_plan)
                 },
@@ -125,10 +132,8 @@ fun ProStorefront(
                 is BillingUiState.Loading -> InlineLoading(
                     stringResource(R.string.ui_prostorefront_reading_plans),
                 )
-                is BillingUiState.NotConfigured -> Text(
-                    stringResource(R.string.ui_prostorefront_not_configured),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                is BillingUiState.NotConfigured -> StorefrontProblem(
+                    stringResource(R.string.ui_prostorefront_not_configured), onRetry,
                 )
                 is BillingUiState.Unavailable -> StorefrontProblem(state.reason, onRetry)
                 is BillingUiState.Error -> StorefrontProblem(state.message, onRetry)
@@ -139,7 +144,7 @@ fun ProStorefront(
                                 offer = offer,
                                 enabled = state.busyPlan == null,
                                 busy = state.busyPlan == offer.plan,
-                                onBuy = { onBuy(offer.plan) },
+                                onBuy = { onBuy(offer) },
                             )
                         }
                     }
@@ -155,6 +160,16 @@ fun ProStorefront(
                         liveRegion = LiveRegionMode.Polite
                     },
                 )
+            }
+
+            TextButton(onClick = {
+                val url = "https://play.google.com/store/account/subscriptions?package=${context.packageName}"
+                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
+                    .onFailure {
+                        Toast.makeText(context, R.string.gigbudget_manage_failed, Toast.LENGTH_LONG).show()
+                    }
+            }, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.gigbudget_manage_subscription))
             }
 
             TextButton(
@@ -191,6 +206,9 @@ private fun PlanRow(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            offer.termsLabel?.let { terms ->
+                Text(terms, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             Text(
                 text = offer.priceLabel ?: stringResource(R.string.ui_prostorefront_price_google),
                 style = MaterialTheme.typography.labelLarge,

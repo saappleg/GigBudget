@@ -51,7 +51,7 @@
     <img src="icon.png" width="48" height="48" alt="Gig Budget app icon">
     <h1>Gig Budget privacy policy</h1>
   </header>
-  <p class="sub">Effective December 28, 2026 · Applies to the Android app Gig Budget (<code>com.steven.nightlybudget</code>)</p>
+  <p class="sub">Updated January 2, 2027 · Applies to the Android app Gig Budget (<code>com.steven.nightlybudget</code>)</p>
 
   <p class="summary">
     <strong>The short version.</strong> Gig Budget keeps your budget on your phone. There is no Gig
@@ -89,13 +89,13 @@
 
   <h2>4. Optional Gemini coach</h2>
   <p>The second opinion is off until you paste your own Gemini API key in Settings. When you tap it, the app sends one HTTPS request to <code>generativelanguage.googleapis.com</code> (Google) with the API key and a prompt built from tonight's minimum, gas and food allowance, bills due in the funding window, nights left this week, the week's target and per-night figure, typical shift length and start time, and your offer floor. It does not send balances, bill names, notes or account details.</p>
-  <p>Offer or payout screenshots are read on the phone by Google ML Kit; the text is not sent to Gemini unless you tap the coach button. Your API key is stored encrypted on the phone. Google's handling of the request is covered by Google's privacy policy.</p>
+  <p>Offer or payout screenshots are read on the phone by Google ML Kit. The coach sends the derived planning figures described above when you request a second opinion. Your API key is stored encrypted on the phone. Google's handling of the request is covered by Google's privacy policy.</p>
 
   <h2>5. Crash and problem logs</h2>
   <p>The app writes a local problem log on the phone, and the Health check can copy a diagnostic report to your clipboard. Neither is uploaded automatically. Where you have chosen to share one (for example by pasting it into a message), that is your action.</p>
 
   <h2>6. Purchases</h2>
-  <p>Pro plans are sold through Google Play Billing. Google Play processes the payment; the app receives only the product ID, purchase state, order ID and purchase time, and stores your tier, unlocked features and any trial end on the phone.</p>
+  <p>Pro plans are sold through Google Play Billing. Google Play processes the payment and returns purchase information, including the product, state and purchase token, so the app can verify and acknowledge access. The app stores your tier, unlocked features and any known trial end on the phone. Payment details stay with Google Play.</p>
 
   <h2>7. Permissions</h2>
   <table>
@@ -112,8 +112,8 @@
 
   <h2>9. Your choices and deletion</h2>
   <ul>
-    <li>There is no account to close. <strong>Settings → Data → Clear all data</strong> removes the budget document, restore points and local logs from the phone; uninstalling the app does the same.</li>
-    <li>You can turn off or disconnect the Plaid link and delete the Gemini API key at any time in Settings.</li>
+    <li>There is no account to close. <strong>Settings → Backup &amp; data → Reset budget</strong> returns the budget to setup and keeps a local restore point. Local logs and restore points remain. Plaid links and keys are stored separately. <strong>Erase local data</strong> in the same section permanently removes app-private data. You can also use Android Settings → Apps → Gig Budget → Storage → Clear storage, or uninstall the app.</li>
+    <li>You can disconnect the Plaid link and delete the Gemini API key in Settings. The app lock hides financial details from widgets and notifications while enabled. External backups and access at a connected provider may need to be removed separately.</li>
     <li>Backups you saved to a folder of your own are yours to delete there.</li>
   </ul>
 

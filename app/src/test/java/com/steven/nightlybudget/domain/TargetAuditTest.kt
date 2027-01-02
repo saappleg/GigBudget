@@ -3,6 +3,7 @@ package com.steven.nightlybudget.domain
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -55,6 +56,42 @@ class TargetAuditTest {
         val missing = first.copy(funded = first.funded.filterNot { it.itemId == "late" })
         val problems = TargetAudit.problems(target.copy(week = listOf(missing) + target.week.drop(1)))
         assertTrue(problems.any { "missing part of its unpaid amount" in it })
+    }
+
+    @Test fun checksSourceBalancesAndSafeToSpend() {
+        val zone = ZoneId.of("America/New_York")
+        val now = date.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+        val source = state.copy(
+            settings = state.settings.copy(payoutTimings = mapOf(Account.UBER to PayoutTiming.WEEKLY)),
+            balances = mapOf(Account.BANK to 100_000L, Account.UBER to 10_000L),
+            pending = mapOf(Account.UBER to 5_000L),
+        )
+        val target = TargetEngine.compute(source, date, LocalTime.NOON, date.atTime(12, 0), now, zone)
+        assertEquals(emptyList<String>(), TargetAudit.problems(source, target, now, zone))
+        val badWeek = listOf(target.week.first().copy(allowanceCents = 200_000L)) + target.week.drop(1)
+        val issues = TargetAudit.problems(source, target.copy(unassignedCents = 0L, week = badWeek), now, zone)
+        assertTrue(issues.any { "Available cash" in it })
+        assertTrue(issues.any { "Safe-to-spend" in it })
+        val unbacked = source.copy(pending = mapOf(Account.UBER to 20_000L))
+        assertTrue(TargetAudit.problems(unbacked, target, now, zone).any { "Pending payouts" in it })
+    }
+
+    @Test fun variedDeadlinesAndDailyLimitsPassSourceChecks() {
+        val zone = ZoneId.of("America/New_York")
+        val now = date.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+        val random = Random(291)
+        repeat(100) { case ->
+            val source = state.copy(items = List(4) { index ->
+                BudgetItem(
+                    "bill-$index", "Bill $index", random.nextLong(100, 20_000),
+                    Dates.key(date.plusDays(random.nextLong(-5, 12))),
+                    recurrence = Recurrence.entries[random.nextInt(Recurrence.entries.size)],
+                    graceDays = random.nextInt(4), repeatCount = random.nextInt(1, 6),
+                )
+            })
+            val target = TargetEngine.compute(source, date, LocalTime.NOON, date.atTime(12, 0), now, zone)
+            assertEquals("case $case", emptyList<String>(), TargetAudit.problems(source, target, now, zone))
+        }
     }
 
     @Test fun variedSchedulesAndLongBillsReconcile() {

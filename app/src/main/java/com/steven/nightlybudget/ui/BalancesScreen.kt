@@ -232,7 +232,7 @@ fun BalancesScreen(
                     Text(
                         stringResource(
                             R.string.ui_balancesscreen_still_to_earn,
-                            Money.format(state.neededForEverything()),
+                            Money.format(state.neededForEverything(target.today)),
                         ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = hero.content,
@@ -528,8 +528,9 @@ fun BalancesScreen(
         // The one-tap way back from a mis-tapped payment, payout or reconciliation. The label is in
         // the key so a new move brings its own row instead of leaving the old one on screen.
         val undoLabel = actions.moneyUndoLabel()
-        if (undoLabel != null) {
-            item(key = "money-undo-$undoLabel") {
+        val undoToken = actions.moneyUndoToken()
+        if (undoLabel != null && undoToken != null) {
+            item(key = "money-undo-$undoToken") {
                 PanelCard(Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
@@ -544,7 +545,7 @@ fun BalancesScreen(
                             Text(undoLabel, style = MaterialTheme.typography.bodyMedium)
                         }
                         TextButton(onClick = {
-                            val undone = actions.undoMoneyMove()
+                            val undone = actions.undoMoneyMove(undoToken)
                             onMessage(
                                 if (undone != null) {
                                     String.format(Locale.getDefault(), putBackTemplate, undone)
@@ -839,10 +840,11 @@ fun BalancesScreen(
                 fillDraft = null
             },
             onSubmit = { fillUp ->
-                loggingFillUp = false
-                fillDraft = null
                 val move = actions.logFillUp(fillUp)
                 if (move != null) {
+                    loggingFillUp = false
+                    fillDraft = null
+                    val undo = actions.moneyUndoAction()
                     onUndo(
                         String.format(
                             Locale.getDefault(),
@@ -850,7 +852,7 @@ fun BalancesScreen(
                             Money.format(fillUp.costCents),
                         ),
                     ) {
-                        actions.undoMoneyMove(move)
+                        undo()
                     }
                 }
             },
@@ -864,10 +866,12 @@ fun BalancesScreen(
             onSubmit = { what, cents, account ->
                 val move = actions.logSpend(what, cents, account)
                 if (move != null) {
+                    val undo = actions.moneyUndoAction()
                     onUndo("${Money.format(cents)} · $what · ${account.label}") {
-                        actions.undoMoneyMove(move)
+                        undo()
                     }
                 }
+                move != null
             },
         )
     }
@@ -1267,7 +1271,7 @@ private fun TransferDialog(
     var amountText by remember { mutableStateOf("") }
     var feeText by remember { mutableStateOf(feeInput(state.instantPayoutFee(from))) }
     val amount = amountText.toCentsOrZero()
-    val available = state.balance(from)
+    val available = state.availableIn(from)
     // An instant-payout app can charge a fee on the way out; the field only appears then.
     val instantFrom = from.gig && state.payoutTiming(from) == PayoutTiming.INSTANT
     val fee = if (feeText.isBlank()) 0L else feeText.toCentsOrZero()
@@ -1448,7 +1452,7 @@ private fun PendingCard(
                     TextButton(onClick = { partialPlatform = platform }) { Text(stringResource(R.string.ui_balancesscreen_partial)) }
                     OutlinedButton(onClick = {
                         val amount = state.pendingBalance(platform)
-                        actions.markPayoutLanded(platform, amount)
+                        if (!actions.saveAction { actions.markPayoutLanded(platform, amount) }) return@OutlinedButton
                         onMessage(
                             String.format(
                                 Locale.getDefault(),
@@ -1500,7 +1504,7 @@ private fun PendingCard(
                     enabled = amount != null && amount > 0L,
                     onClick = {
                         val cents = amount ?: return@TextButton
-                        actions.markPayoutLanded(platform, cents)
+                        if (!actions.saveAction { actions.markPayoutLanded(platform, cents) }) return@TextButton
                         partialPlatform = null
                         onMessage(
                             String.format(
@@ -1575,7 +1579,7 @@ private fun ReconcileCard(state: AppState, actions: AppActions, onMessage: (Stri
             state = state,
             onDismiss = { open = false },
             onSubmit = { actual ->
-                actions.reconcile(actual)
+                if (!actions.saveAction { actions.reconcile(actual) }) return@ReconcileDialog
                 open = false
                 onMessage(balancesReconciled)
             },
@@ -1664,14 +1668,7 @@ private fun ReconcileDialog(
 @Composable
 private fun ProjectionCard(state: AppState, today: LocalDate) {
     val horizon = remember(state, today) { Horizon.read(state, today) }
-    val projection = remember(
-        horizon,
-        state.balances,
-        state.items,
-        state.pending,
-        state.settings.pendingEnabled,
-        state.settings.payoutTimings,
-    ) {
+    val projection = remember(state, horizon, today) {
         Projection.read(state, horizon, today)
     }
     val low = projection.low ?: return

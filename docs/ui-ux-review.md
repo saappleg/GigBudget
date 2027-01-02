@@ -1,3 +1,5 @@
+> Historical review. Current behavior is defined by the app and its tests.
+
 # UI/UX review and feature ideas
 
 A review of Gig Budget 11.66 (December 2026) done by six parallel passes — Tonight, Bills & Plan,

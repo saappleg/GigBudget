@@ -21,7 +21,14 @@ class WidgetActionReceiver : BroadcastReceiver() {
         WidgetLog.received(context, "timer toggle")
         try {
             val repository = BudgetRepository.get(context)
-            if (repository.state.value.activeShiftStartedAt != null) {
+            val state = repository.state.value
+            if (state.settings.securityLockEnabled) {
+                context.startActivity(
+                    Intent(context, MainActivity::class.java)
+                        .putExtra(if (state.activeShiftStartedAt != null) MainActivity.EXTRA_LOG_SHIFT else MainActivity.EXTRA_START_SHIFT, true)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                )
+            } else if (state.activeShiftStartedAt != null) {
                 repository.stopShift()
             } else {
                 context.startActivity(

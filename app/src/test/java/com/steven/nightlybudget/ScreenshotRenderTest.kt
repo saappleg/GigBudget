@@ -23,6 +23,7 @@ import com.steven.nightlybudget.domain.BudgetItem
 import com.steven.nightlybudget.domain.Dates
 import com.steven.nightlybudget.domain.FillUp
 import com.steven.nightlybudget.domain.Goal
+import com.steven.nightlybudget.domain.MoneyActivity
 import com.steven.nightlybudget.domain.Offer
 import com.steven.nightlybudget.domain.Policy
 import com.steven.nightlybudget.domain.Recurrence
@@ -48,6 +49,7 @@ import java.io.FileOutputStream
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
 
 /**
  * Renders the real screens at phone size with simulated status-bar / navigation-bar insets so the
@@ -101,47 +103,34 @@ class ScreenshotRenderTest {
                 recurrence = Recurrence.ONE_TIME,
             ),
         )
+        val shifts = listOf(
+            Shift("last-night", Dates.key(today.minusDays(1)), uberCents = 8400L, lyftCents = 3125L,
+                gasCents = 3000L, foodCents = 1044L, note = "Late run, ended 2:40am"),
+            Shift("friday", Dates.key(today.minusDays(3)), uberCents = 9800L, lyftCents = 2400L, gasCents = 2600L),
+            Shift("saturday", Dates.key(today.minusDays(2)), uberCents = 12100L, lyftCents = 1850L, gasCents = 2400L),
+            Shift("tuesday", Dates.key(today.minusDays(6)), uberCents = 5600L, lyftCents = 1900L, gasCents = 3100L),
+        )
+        val activity = shifts.map { shift ->
+            val date = requireNotNull(Dates.parse(shift.date))
+            MoneyActivity(
+                id = "activity-${shift.id}",
+                recordedAtMillis = date.atTime(22, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
+                description = "Sample shift",
+                changes = mapOf(Account.UBER to shift.uberCents, Account.LYFT to shift.lyftCents) +
+                    mapOf(Account.CASH to -(shift.gasCents + shift.foodCents)),
+            )
+        }
         return base.copy(
             settings = base.settings.copy(onboarded = true),
             items = items,
             balances = mapOf(
-                Account.CASH to 12_000L,
+                Account.CASH to 2_000L,
                 Account.BANK to 4_550L,
                 Account.UBER to 6_200L,
                 Account.LYFT to 1_875L,
             ),
-            shifts = listOf(
-                Shift(
-                    id = "last-night",
-                    date = Dates.key(today.minusDays(1)),
-                    uberCents = 8400L,
-                    lyftCents = 3125L,
-                    gasCents = 3000L,
-                    foodCents = 1_044L,
-                    note = "Late run, ended 2:40am",
-                ),
-                Shift(
-                    id = "friday",
-                    date = Dates.key(today.minusDays(3)),
-                    uberCents = 9800L,
-                    lyftCents = 2400L,
-                    gasCents = 2600L,
-                ),
-                Shift(
-                    id = "saturday",
-                    date = Dates.key(today.minusDays(2)),
-                    uberCents = 12100L,
-                    lyftCents = 1850L,
-                    gasCents = 2400L,
-                ),
-                Shift(
-                    id = "tuesday",
-                    date = Dates.key(today.minusDays(6)),
-                    uberCents = 5600L,
-                    lyftCents = 1900L,
-                    gasCents = 3100L,
-                ),
-            ),
+            shifts = shifts,
+            activity = activity,
             offers = sampleOffers(),
         )
     }
@@ -798,6 +787,25 @@ class ScreenshotRenderTest {
             navBarDp = 24,
             state = base.copy(settings = base.settings.copy(nightShiftWindows = windows)),
         )
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w320dp-h640dp-xhdpi")
+    fun renderSmallPhone() {
+        render("tonight-small", Tab.TONIGHT, dark = false, statusBarDp = 24, navBarDp = 24, fontScale = 1.3f)
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "es-rUS-w360dp-h740dp-xhdpi")
+    fun renderSpanishPhone() {
+        val previous = com.steven.nightlybudget.domain.DomainText.locale
+        com.steven.nightlybudget.domain.DomainText.setLocale(java.util.Locale.forLanguageTag("es-US"))
+        try {
+            render("tonight-spanish", Tab.TONIGHT, dark = true, statusBarDp = 24, navBarDp = 24)
+            render("items-spanish", Tab.ITEMS, dark = false, statusBarDp = 24, navBarDp = 24)
+        } finally {
+            com.steven.nightlybudget.domain.DomainText.setLocale(previous)
+        }
     }
 
     private fun render(

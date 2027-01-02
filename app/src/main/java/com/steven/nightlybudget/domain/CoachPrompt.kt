@@ -8,15 +8,15 @@ package com.steven.nightlybudget.domain
 object CoachPrompt {
 
     fun build(target: TargetResult, settings: Settings): String {
-        val week = target.weekSummary
-        val perNight = if (week.nightsLeft > 0) week.targetCents / week.nightsLeft else 0L
+        val week = target.nextSeven
+        val perNight = if (week.nightsLeft > 0) (week.stillNeededCents + week.nightsLeft - 1) / week.nightsLeft else 0L
         return "You are a practical budgeting coach for a rideshare driver. Reply in under 70 words, " +
             "plain text, one short paragraph, no lists or markdown. Never invent a number.\n\n" +
-            "Tonight's minimum to earn: ${Money.format(target.totalCents)}. " +
+            "Tonight's minimum to earn: ${Money.format((target.totalCents - target.coveredCents).coerceAtLeast(0L))}. " +
             "Gas and food allowance for the shift: ${Money.format(target.allowanceCents)}. " +
             "Bills due inside the funding window: ${Money.format(target.dueTotalCents)}. " +
-            "Nights left this pay week: ${week.nightsLeft}, with " +
-            "${Money.format(week.targetCents)} still to make, about " +
+            "Nights in the next seven days: ${week.nightsLeft}, with " +
+            "${Money.format(week.stillNeededCents)} still to make, about " +
             "${Money.format(perNight)} a night. " +
             "A typical shift is ${Coach.shiftHoursLabel(settings.shiftMinutes)} hours " +
             "starting at ${Dates.clockLabel(settings.shiftStartTime)}. " +

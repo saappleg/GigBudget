@@ -315,7 +315,7 @@ object Reminders {
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
         ) return
-        runCatching { NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification) }
+        runCatching { PrivateNotifications.post(context, NOTIFICATION_ID, notification) }
             .onFailure { AppLog.record(context, "reminder", it) }
     }
 }
@@ -429,7 +429,7 @@ object PaceAlert {
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
         ) return
-        runCatching { NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification) }
+        runCatching { PrivateNotifications.post(context, NOTIFICATION_ID, notification) }
     }
 }
 
@@ -552,7 +552,7 @@ object RolloverAlert {
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
         ) return
-        runCatching { NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification) }
+        runCatching { PrivateNotifications.post(context, NOTIFICATION_ID, notification) }
             .onFailure { AppLog.record(context, "new night", it) }
     }
 }
@@ -621,9 +621,13 @@ class ReminderReceiver : BroadcastReceiver() {
                 }
                 ACTION_SKIP_TONIGHT -> {
                     val state = BudgetStore.load(context)
-                    BudgetRepository.get(context)
-                        .setSkipped(Dates.nightDateAt(state.settings), true)
-                    Reminders.dismiss(context)
+                    if (state.settings.securityLockEnabled) {
+                        context.startActivity(Intent(context, MainActivity::class.java)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+                    } else {
+                        BudgetRepository.get(context).setSkipped(Dates.nightDateAt(state.settings), true)
+                        Reminders.dismiss(context)
+                    }
                 }
                 // Android 14 lets an ongoing card be swiped away. The document decides whether the
                 // card should exist at all, so a shade turned off in Settings stays off; otherwise
@@ -644,6 +648,12 @@ class ReminderReceiver : BroadcastReceiver() {
      */
     private fun quickLog(context: Context, intent: Intent) {
         val repository = BudgetRepository.get(context)
+        if (repository.state.value.settings.securityLockEnabled) {
+            context.startActivity(Intent(context, MainActivity::class.java)
+                .putExtra(MainActivity.EXTRA_LOG_SHIFT, true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+            return
+        }
         val platform = intent.getStringExtra(EXTRA_PLATFORM)
             ?.let { name -> repository.state.value.gigAccounts().firstOrNull { it.name == name } }
             ?: return
@@ -662,7 +672,10 @@ class ReminderReceiver : BroadcastReceiver() {
             }
             return
         }
-        repository.quickLog(platform, entry.fareCents, entry.tipCents)
+        if (!repository.quickLog(platform, entry.fareCents, entry.tipCents)) {
+            android.widget.Toast.makeText(context, R.string.gigbudget_save_failed, android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
         val today = Dates.key(Dates.nightDateAt(repository.state.value.settings))
         val tonight = repository.state.value.shifts.filter { it.date == today }
         val total = tonight.sumOf { it.earningsCents }

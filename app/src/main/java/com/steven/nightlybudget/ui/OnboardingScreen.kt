@@ -1,6 +1,16 @@
 package com.steven.nightlybudget.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import com.steven.nightlybudget.data.BackupSeal
+import com.steven.nightlybudget.domain.BackupDiff
+import com.steven.nightlybudget.domain.BudgetItem
+import com.steven.nightlybudget.domain.Dates
+import com.steven.nightlybudget.domain.Tonight
+import org.json.JSONObject
+import java.time.LocalDate
+import java.util.UUID
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -103,6 +113,37 @@ fun OnboardingScreen(
     var showingRestore by remember { mutableStateOf(false) }
     var restoreError by remember { mutableStateOf<String?>(null) }
 
+    var sealedImport by remember { mutableStateOf<String?>(null) }
+    var passphraseError by remember { mutableStateOf<String?>(null) }
+    var incoming by remember { mutableStateOf<AppState?>(null) }
+    val invalidBackup = stringResource(R.string.ui_settingsscreen_file_opened_not_backup)
+    val wrongPassphrase = stringResource(R.string.ui_settingsscreen_passphrase_does_not_open)
+    val importFailed = stringResource(R.string.ui_settingsscreen_import_failed)
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val text = runCatching { context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } }.getOrNull()
+        if (text == null) {
+            restoreError = invalidBackup
+        } else if (BackupSeal.isSealed(text)) {
+            passphraseError = null
+            sealedImport = text
+        } else {
+            incoming = runCatching { BudgetStore.decodeBackup(JSONObject(text)) }.getOrNull()
+            if (incoming == null) restoreError = invalidBackup
+        }
+    }
+    var includeBill by rememberSaveable { mutableStateOf(false) }
+    var billName by rememberSaveable { mutableStateOf("") }
+    var billAmount by rememberSaveable { mutableStateOf("") }
+    var billDate by rememberSaveable { mutableStateOf(LocalDate.now().plusDays(7).toString()) }
+    val billId = rememberSaveable { UUID.randomUUID().toString() }
+    val billCents = billAmount.toCentsOrZero()
+    val firstBill = if (includeBill && billName.isNotBlank() && billCents != null && billCents > 0L &&
+        Dates.parse(billDate) != null
+    ) BudgetItem(billId, billName.trim().take(60), billCents, billDate) else null
+    val billValid = !includeBill || firstBill != null
+
+
     val gas = gasText.toCentsOrZero()
     val food = foodText.toCentsOrZero()
     val parsedBalances = setupAccounts.associateWith { drafts[it]?.toCentsOrZero() }
@@ -110,12 +151,12 @@ fun OnboardingScreen(
 
     BackHandler(enabled = step > 0) { step -= 1 }
 
+    var setupFailed by rememberSaveable { mutableStateOf(false) }
     fun finish() {
-        actions.setDrivingDays(days)
-        actions.setAllowances(gas ?: 0L, food ?: 0L)
-        actions.setPayoutDay(payoutDay)
-        actions.setBalances(parsedBalances.mapValues { (_, cents) -> cents ?: 0L })
-        actions.markOnboarded()
+        if (gas == null || food == null || !balancesValid || !billValid) return
+        setupFailed = !actions.completeSetup(
+            days, gas, food, payoutDay, parsedBalances.mapValues { (_, cents) -> cents ?: 0L }, firstBill,
+        )
     }
 
     val hero = LocalHeroColors.current
@@ -148,6 +189,7 @@ fun OnboardingScreen(
                 0 -> WelcomeStep(
                     hero,
                     onWalkthrough = { showingWalkthrough = true },
+                    onImport = { restoreError = null; importLauncher.launch(arrayOf("application/json", "text/*")) },
                     restoreCount = restorePoints.size,
                     onRestore = {
                         restoreError = null
@@ -173,6 +215,27 @@ fun OnboardingScreen(
                     balancesValid = balancesValid,
                     onAddAccount = { addingAccount = true },
                 )
+            }
+            if (step == 2) {
+                SetupBillEditor(includeBill, { includeBill = it }, billName, { billName = it },
+                    billAmount, { billAmount = it }, billDate, { billDate = it })
+                if (gas != null && food != null && balancesValid && billValid && days.isNotEmpty()) {
+                    val previewState = state.copy(
+                        settings = state.settings.copy(drivingDays = days, gasAllowanceCents = gas,
+                            foodAllowanceCents = food, payoutDay = payoutDay),
+                        balances = state.balances + parsedBalances.mapValues { it.value ?: 0L },
+                        items = state.items + listOfNotNull(firstBill),
+                    )
+                    val now = System.currentTimeMillis()
+                    val night = Dates.nightDateAt(previewState.settings, now)
+                    val preview = Tonight.of(previewState, night, now = now)
+                    PanelCard(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp)) {
+                            Text(stringResource(R.string.gigbudget_setup_preview), style = MaterialTheme.typography.titleSmall)
+                            Text(stringResource(R.string.gigbudget_setup_preview_amount, Money.format(preview.remainingCents), Dates.short(night)))
+                        }
+                    }
+                }
             }
             Spacer(Modifier.height(24.dp))
         }
@@ -208,11 +271,17 @@ fun OnboardingScreen(
                     TextButton(onClick = { step -= 1 }) { Text(stringResource(R.string.ui_onboardingscreen_back)) }
                 }
                 Spacer(Modifier.size(4.dp))
+                if (setupFailed) {
+                    Text(
+                        stringResource(R.string.gigbudget_setup_failed),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
                 Button(
                     onClick = { if (step < STEPS - 1) step += 1 else finish() },
                     enabled = when (step) {
                         1 -> days.isNotEmpty() && gas != null && food != null
-                        2 -> balancesValid
+                        2 -> balancesValid && billValid
                         else -> true
                     },
                 ) {
@@ -238,6 +307,57 @@ fun OnboardingScreen(
 
     if (showingWalkthrough) {
         WalkthroughDialog(onDismiss = { showingWalkthrough = false })
+    }
+
+    sealedImport?.let { text ->
+        PassphraseDialog(
+            title = stringResource(R.string.ui_settingsscreen_open_this_backup),
+            confirmLabel = stringResource(R.string.ui_settingsscreen_open),
+            hint = stringResource(R.string.ui_settingsscreen_open_backup_hint),
+            error = passphraseError,
+            sealing = false,
+            onDismiss = { sealedImport = null },
+            onSubmit = { passphrase ->
+                val plain = BackupSeal.open(text, passphrase)
+                val restored = plain?.let { runCatching { BudgetStore.decodeBackup(JSONObject(it)) }.getOrNull() }
+                if (restored == null) {
+                    passphraseError = if (plain == null) {
+                        wrongPassphrase
+                    } else invalidBackup
+                } else {
+                    sealedImport = null
+                    incoming = restored
+                }
+            },
+        )
+    }
+    incoming?.let { restored ->
+        AlertDialog(
+            onDismissRequest = { incoming = null; restoreError = null },
+            title = { Text(stringResource(R.string.ui_settingsscreen_replace_this_budget_with_the)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(importPreviewText(BackupDiff.between(state, restored)))
+                    restoreError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (actions.importBackup(restored)) {
+                        incoming = null
+                        restoreError = null
+                    } else restoreError = importFailed
+                }) { Text(stringResource(R.string.ui_settingsscreen_import)) }
+            },
+            dismissButton = { TextButton(onClick = { incoming = null; restoreError = null }) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) } },
+        )
+    }
+    if (restoreError != null && !showingRestore && incoming == null) {
+        AlertDialog(
+            onDismissRequest = { restoreError = null },
+            text = { Text(restoreError.orEmpty()) },
+            confirmButton = { TextButton(onClick = { restoreError = null }) { Text("OK") } },
+        )
     }
 
     if (showingRestore) {
@@ -300,6 +420,7 @@ private fun WelcomeStep(
     onWalkthrough: () -> Unit,
     restoreCount: Int,
     onRestore: () -> Unit,
+    onImport: () -> Unit,
 ) {
     Spacer(Modifier.height(10.dp))
     Text(
@@ -347,6 +468,9 @@ private fun WelcomeStep(
     Spacer(Modifier.height(8.dp))
     TextButton(onClick = onWalkthrough) {
         Text(stringResource(R.string.ui_onboardingscreen_see_the_setup_walkthrough))
+    }
+    TextButton(onClick = onImport) {
+        Text(stringResource(R.string.gigbudget_setup_import))
     }
     if (restoreCount > 0) {
         TextButton(onClick = onRestore) {

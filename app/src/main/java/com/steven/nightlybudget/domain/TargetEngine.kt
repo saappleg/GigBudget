@@ -93,9 +93,11 @@ data class WeekSummary(
     val carriedCents: Long = 0L,
     /** The part of this week's target that is a goal the driver chose to count, not a bill. */
     val goalCents: Long = 0L,
+    /** Cash shortfall across the dated plans, when this is a forward plan. */
+    val cashShortfallCents: Long? = null,
 ) {
     val netCents: Long get() = earnedCents - spentCents
-    val stillNeededCents: Long get() = (targetCents - netCents).coerceAtLeast(0L)
+    val stillNeededCents: Long get() = cashShortfallCents ?: (targetCents - netCents).coerceAtLeast(0L)
     val metCents: Long get() = (netCents - targetCents).coerceAtLeast(0L)
 }
 
@@ -124,6 +126,8 @@ data class TargetResult(
      * describe; [weekSummary] stays the pay cycle, which is about money that has already landed.
      */
     val nextSeven: WeekSummary = weekSummary,
+    /** Dated allocations beyond the visible week are retained for the next-shift display. */
+    val plannedNights: List<NightPlan> = week,
 )
 
 /**
@@ -357,11 +361,9 @@ object TargetEngine {
                 payByAt.toLocalDate(), payByAt.toLocalTime(), zone,
             )
             val dueDate = requireNotNull(due)
-            val dueMillis = ShiftSchedule.localDateTimeAtMillis(
-                dueDate, item.dueClock ?: LocalTime.MAX, zone,
-            )
-            val late = nowMillis > deadlineMillis
-            val inGrace = item.graceDays > 0 && nowMillis > dueMillis && !late
+            val status = item.statusAt(nowMillis, state.settings.setAsideEnabled, zone)
+            val late = status.phase == BillPhase.OVERDUE
+            val inGrace = status.phase == BillPhase.GRACE
             if (late && (item.recurrence != Recurrence.DAILY || item.pinned != null)) {
                 // An overdue payment is still owed in full. A future pin must not defer it.
                 // The next occurrence can itself already be overdue on the day the previous
@@ -431,13 +433,16 @@ object TargetEngine {
             }
 
             if (item.recurrence == Recurrence.DAILY) {
-                // A daily bill is charged every day, so it is one day's amount on each night it runs
-                // rather than one payment smeared over the week. The next renewal therefore lands on
-                // tonight's list even on the night the last one was paid: a rolling rental keeps
-                // asking for a day at a time instead of vanishing until its due date comes round.
+                // Daily payments use one driving night each. Start on the last scheduled shift
+                // before the first due date, so tomorrow's renewal can be funded tonight without
+                // charging a new bill several nights before it starts.
                 val lastNight = listOfNotNull(windowEnd, Repeat.endsOn(item)).minOrNull() ?: windowEnd
                 val allowed = Repeat.remaining(item)
-                val nights = Schedule.nightsThrough(state, today, lastNight)
+                val firstChargeNight = if (dueDate.isAfter(today)) {
+                    if (dueDate.isAfter(windowEnd.plusDays(1))) dueDate
+                    else Schedule.nightsBetween(state, today, dueDate).lastOrNull() ?: dueDate
+                } else today
+                val nights = Schedule.nightsThrough(state, firstChargeNight, lastNight)
                 // A count limit is a number of payments, and a daily bill makes one a night.
                 val charged = allowed?.let { nights.take(it.coerceAtLeast(0)) } ?: nights
                 if (inGrace) {
@@ -661,7 +666,7 @@ object TargetEngine {
 
         var available = startingAvailableCents ?: state.unassigned()
         val lastShare = shares.keys.maxOrNull()
-        var end = today.plusDays(6)
+        var end = maxOf(today.plusDays(6), Schedule.nextNight(state, today.plusDays(1)) ?: today)
         if (lastShare != null && lastShare.isAfter(end)) end = lastShare
         val horizonEnd = today.plusDays(LABEL_HORIZON_DAYS.toLong())
         if (end.isAfter(horizonEnd)) end = horizonEnd
@@ -809,6 +814,7 @@ object TargetEngine {
             lastWeekEarnedCents = lastWeekEarned,
             carriedCents = carriedCents,
             goalCents = rollingNights.sumOf { it.goalCents },
+            cashShortfallCents = rollingNights.sumOf { it.shortfallCents },
         )
 
         return TargetResult(
@@ -828,6 +834,7 @@ object TargetEngine {
             laterItems = laterItems,
             laterCents = laterItems.sumOf { it.remainingCents },
             nextSeven = nextSeven,
+            plannedNights = nights,
         )
     }
 

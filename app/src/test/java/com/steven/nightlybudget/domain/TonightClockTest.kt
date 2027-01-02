@@ -46,7 +46,7 @@ class TonightClockTest {
         assertEquals(60, number.workedMinutes)
         assertEquals(660, number.leftMinutes)
         assertEquals("11h left", number.leftLabel)
-        assertEquals(37_171L * 60L / 660L, number.perHourCents)
+        assertEquals((37_171L * 60L + 659L) / 660L, number.perHourCents)
         assertTrue(number.detail, number.detail.contains("11h left"))
     }
 
@@ -84,7 +84,7 @@ class TonightClockTest {
         assertEquals(0, number.workedMinutes)
         assertEquals(720, number.leftMinutes)
         assertEquals("12h", number.leftLabel)
-        assertEquals(37_171L * 60L / 720L, number.perHourCents)
+        assertEquals((37_171L * 60L + 719L) / 720L, number.perHourCents)
         assertTrue(number.detail, number.detail.contains("over 12h"))
     }
 

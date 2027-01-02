@@ -33,6 +33,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.steven.nightlybudget.domain.AppState
+import com.steven.nightlybudget.domain.BillPhase
+import com.steven.nightlybudget.domain.statusAt
 import com.steven.nightlybudget.domain.BillDrift
 import com.steven.nightlybudget.domain.BudgetItem
 import com.steven.nightlybudget.domain.Dates
@@ -157,7 +159,7 @@ fun ItemsScreen(
                     Text(
                         stringResource(
                             R.string.ui_itemsscreen_still_to_earn,
-                            Money.format(state.neededForEverything()),
+                            Money.format(state.neededForEverything(target.today)),
                         ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -342,7 +344,7 @@ fun ItemsScreen(
             today = target.today,
             onDismiss = { addingExpense = false },
             onSubmit = { name, cents, due, paidFrom ->
-                actions.addExpense(name, cents, due, paidFrom)
+                if (!actions.saveAction { actions.addExpense(name, cents, due, paidFrom) }) return@ExpenseDialog false
                 addingExpense = false
                 onMessage(
                     if (paidFrom == null) {
@@ -362,6 +364,7 @@ fun ItemsScreen(
                         )
                     },
                 )
+                true
             },
         )
     }
@@ -435,7 +438,7 @@ fun ItemsScreen(
                 // The budget night, not the calendar day: between midnight and the cutoff the
                 // pay button and the recorded date have to agree.
                 val ok = actions.markPaid(item.id, allocations, target.today)
-                paying = null
+                if (ok) paying = null
                 onMessage(
                     when {
                         !ok -> paymentFailedLabel
@@ -506,8 +509,11 @@ private fun ItemCard(
                     }
                     // A time on the due date is what decides this: a 9:30 PM payment is not
                     // overdue at one in the morning, which the date alone would claim.
-                    if (item.lateSince(java.time.LocalDateTime.now()) != null) {
+                    val status = item.statusAt(System.currentTimeMillis(), setAsideEnabled)
+                    if (status.phase == BillPhase.OVERDUE) {
                         metaParts += stringResource(R.string.ui_itemsscreen_overdue)
+                    } else if (status.phase == BillPhase.GRACE) {
+                        metaParts += com.steven.nightlybudget.domain.DomainText.t("In grace period", "En período de gracia")
                     }
                     if (item.graceDays > 0) {
                         metaParts += stringResource(

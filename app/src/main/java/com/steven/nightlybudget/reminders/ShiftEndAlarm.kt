@@ -100,7 +100,7 @@ object ShiftEndAlarm {
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
         ) return
-        runCatching { NotificationManagerCompat.from(context).notify(1008, notification) }
+        runCatching { PrivateNotifications.post(context, 1008, notification) }
             .onFailure { AppLog.record(context, "shift end notification", it) }
     }
 

@@ -227,7 +227,7 @@
     <string name="ui_settingsscreen_restore_this_point">Restore this point?</string>
     <string name="ui_settingsscreen_replace_this_budget_with_the">Replace this budget with the file?</string>
     <string name="ui_settingsscreen_import">Import</string>
-    <string name="ui_settingsscreen_clear_all_data">Clear all data?</string>
+    <string name="ui_settingsscreen_clear_all_data">Reset budget?</string>
     <string name="ui_settingsscreen_clear_everything">Clear everything</string>
     <string name="ui_settingsscreen_budget_day_changes">Budget day changes</string>
     <string name="ui_settingsscreen_preview_change">Preview change</string>
@@ -497,7 +497,7 @@
     <string name="ui_settingsscreen_demo_week_loaded">Demo week loaded</string>
     <string name="ui_settingsscreen_demo_load_failed">Could not load the demo</string>
     <string name="ui_settingsscreen_load_demo">Load demo</string>
-    <string name="ui_settingsscreen_clear_all">Clear all</string>
+    <string name="ui_settingsscreen_clear_all">Reset budget</string>
     <string name="ui_settingsscreen_setup_walkthrough">Setup walkthrough</string>
     <string name="ui_settingsscreen_setup_walkthrough_help">A short tour of the six steps from an empty install to tonight\'s number.</string>
     <string name="ui_settingsscreen_home_screen">Home screen</string>
@@ -567,7 +567,7 @@
     <string name="ui_settingsscreen_passphrase_does_not_open">That passphrase does not open this file.</string>
     <string name="ui_settingsscreen_file_opened_not_backup">The file opened but is not a Gig Budget backup.</string>
     <string name="ui_settingsscreen_clear_all_data_help">Bills, shifts, fuel and balances are removed and the app returns to setup. A restore point is kept: choose Restore a backup on the setup screen, or Restore points in Settings, to bring it back. Plaid bank links are stored separately; disconnect them from Money first or they will remain connected.</string>
-    <string name="ui_settingsscreen_all_data_cleared">All data cleared</string>
+    <string name="ui_settingsscreen_all_data_cleared">Budget reset. A restore point was saved.</string>
     <string name="ui_settingsscreen_could_not_clear_data">Could not clear the data</string>
     <string name="ui_settingsscreen_shift_starts">Shift starts</string>
     <string name="ui_settingsscreen_shift_ends">Shift ends</string>
@@ -880,13 +880,13 @@
     <string name="ui_balancesscreen_available_for_bill_targets">Available for bill targets</string>
     <string name="ui_balancesscreen_total_from">From %1$s in accounts · budget night %2$s · closes %3$s</string>
     <string name="ui_balancesscreen_reserved_for_bills">Reserved for bills · %1$s</string>
-    <string name="ui_balancesscreen_still_to_earn">Still to earn for open bills · %1$s</string>
+    <string name="ui_balancesscreen_still_to_earn">Open bills and renewals · %1$s</string>
     <string name="ui_balancesscreen_gas_food_next_7">Gas &amp; food for the next 7 nights · %1$s</string>
     <string name="ui_balancesscreen_pending_payouts_not_in_hand">Pending payouts · %1$s not in hand</string>
     <string name="ui_balancesscreen_backup_advances_owed">Backup advances owed · %1$s</string>
     <string name="ui_balancesscreen_set_aside_note">Set aside never claims more than the accounts hold: take money out of one and the reserved amount comes down with it, so what is still to earn goes back up.</string>
     <string name="ui_balancesscreen_safe_to_spend">Safe to spend now · %1$s</string>
-    <string name="ui_balancesscreen_safe_to_spend_note">After open bill targets, next week\'s gas and food, set-asides, pending payouts and backup advances.</string>
+    <string name="ui_balancesscreen_safe_to_spend_note">After open bills, gas and food for the next 7 days, set-asides, pending payouts and backup advances. Separate savings goals and tax estimates are not deducted.</string>
     <string name="ui_balancesscreen_uber_cash_cut">Uber\'s cut on cash rides so far · %1$s</string>
     <string name="ui_balancesscreen_account_balances">Account balances</string>
     <string name="ui_balancesscreen_account_balances_note">Pending payouts and backup advances are listed separately below; they are not added to this total.</string>
@@ -1685,6 +1685,8 @@
     <string name="ui_tonightscreen_left_to_earn_for">Left to earn for %1$s.</string>
     <string name="ui_tonightscreen_left_to_earn_tonight">Left to earn tonight.</string>
     <string name="ui_tonightscreen_coverage_line">%1$s of %2$s covered · %3$s earned %4$s · updated %5$s</string>
+    <string name="ui_tonightscreen_future_coverage_line">%1$s of %2$s covered for %3$s · updated %4$s</string>
+    <string name="ui_tonightscreen_earned_on_date">%1$s earned on %2$s</string>
     <string name="ui_tonightscreen_on_date">on %1$s</string>
     <string name="ui_tonightscreen_tonight_word">tonight</string>
     <string name="ui_tonightscreen_carried_earlier">Includes %1$s carried forward from earlier nights.</string>
@@ -1845,7 +1847,7 @@
     <!-- ItemsScreen -->
     <string name="ui_itemsscreen_set_aside">Set aside</string>
     <string name="ui_itemsscreen_unassigned">Unassigned</string>
-    <string name="ui_itemsscreen_still_to_earn">Everything still to earn · %1$s</string>
+    <string name="ui_itemsscreen_still_to_earn">Open bills and renewals · %1$s</string>
     <string name="ui_itemsscreen_open_bills">Open bills</string>
     <string name="ui_itemsscreen_open_count">%1$d open</string>
     <string name="ui_itemsscreen_pay_hint_set_aside">Pay unlocks once an item is fully funded.</string>
@@ -1971,7 +1973,7 @@
     <string name="ui_budgetapp_tab_weeks">Weeks</string>
     <string name="ui_budgetapp_tab_settings">Settings</string>
     <string name="ui_budgetapp_no_night_planned">No night planned</string>
-    <string name="ui_budgetapp_next_shift">Next shift %1$s</string>
+    <string name="ui_budgetapp_next_shift">Next shift · %1$s</string>
     <string name="ui_budgetapp_moved_to">Moved to %1$s · refreshed</string>
     <string name="ui_budgetapp_tonight_refreshed">Tonight\'s total refreshed</string>
     <!-- Explanations.kt -->
@@ -2088,7 +2090,7 @@
     <string name="ui_prostorefront_included">Included</string>
     <string name="ui_prostorefront_pro_badge">Pro</string>
     <string name="ui_prostorefront_reading_plans">Reading plans from Google Play…</string>
-    <string name="ui_prostorefront_not_configured">Google Play has no Pro products for this app yet, so Pro cannot be bought until they are listed in Play Console.</string>
+    <string name="ui_prostorefront_not_configured">No Pro plans are available for this account right now. Check Google Play and try again.</string>
     <string name="ui_prostorefront_price_google">Price shown by Google Play</string>
     <string name="ui_prostorefront_buy_description">Buy %1$s</string>
     <!-- PassphraseDialog.kt -->
@@ -2312,4 +2314,27 @@
     <string name="ui_dialogs_odometer_photo_hint">Reads the mileage from a photo of the dashboard. Check the number before saving.</string>
     <string name="ui_dialogs_odometer_photo_unreadable">Could not read that photo. Try again or type the mileage.</string>
     <string name="ui_dialogs_odometer_photo_no_reading">No odometer reading found in that photo. Type it or try a closer picture.</string>
+    <string name="gigbudget_setup_failed">Setup could not be saved. Your entries are still here. Free storage and try again.</string>
+    <string name="gigbudget_save_failed">Could not save. Open Gig Budget and try again.</string>
+    <string name="gigbudget_private_notification">Open Gig Budget to view this reminder.</string>
+    <string name="gigbudget_unlock_to_view">Unlock to view Gig Budget</string>
+    <string name="gigbudget_copy_redacted">Copy redacted diagnostics</string>
+    <string name="gigbudget_erase_title">Erase local app data</string>
+    <string name="gigbudget_erase_word">ERASE</string>
+    <string name="gigbudget_erase_help">Permanently remove this app’s local budgets, restore points, logs, settings and saved connections. Disconnect bank links in Money first to revoke access. External backup copies and Play purchases remain. Android will close the app.</string>
+    <string name="gigbudget_erase_confirm">Type %1$s to confirm.</string>
+    <string name="gigbudget_erase_failed">Android could not erase the app data. Try again.</string>
+    <string name="gigbudget_setup_import">Restore from a backup file</string>
+    <string name="gigbudget_setup_first_bill">Add a first one-time bill</string>
+    <string name="gigbudget_setup_bill_name">Bill name</string>
+    <string name="gigbudget_setup_bill_amount">Bill amount</string>
+    <string name="gigbudget_setup_bill_due">Due %1$s</string>
+    <string name="gigbudget_setup_preview">Live preview · left to earn</string>
+    <string name="gigbudget_setup_preview_amount">%1$s for %2$s</string>
+    <string name="gigbudget_lifetime_active">Lifetime Pro is active on this device.</string>
+    <string name="gigbudget_manage_subscription">Manage Google Play subscriptions</string>
+    <string name="gigbudget_manage_failed">Could not open Google Play. Open subscriptions in the Play Store.</string>
+    <string name="ui_history_account_history_incomplete">Account history is incomplete</string>
+    <string name="ui_history_logged_earnings">Logged earnings · %1$s</string>
+    <string name="ui_history_account_activity_note">Account totals use recorded activity. Older nights may be missing.</string>
 </resources>

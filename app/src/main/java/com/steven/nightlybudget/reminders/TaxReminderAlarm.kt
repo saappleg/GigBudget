@@ -139,7 +139,7 @@ object TaxReminderAlarm {
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
         ) return
-        runCatching { NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification) }
+        runCatching { PrivateNotifications.post(context, NOTIFICATION_ID, notification) }
             .onFailure { AppLog.record(context, "tax reminder", it) }
     }
 

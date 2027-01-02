@@ -6,15 +6,15 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
 /** One bill payment placed on a calendar day. */
-data class CalendarBill(val item: BudgetItem, val due: LocalDate) {
+data class CalendarBill(val item: BudgetItem, val due: LocalDate, val amountCents: Long = item.amountDueCents) {
     /** Stable id for this bill payment, so importing the file twice does not double the dates. */
     val uid: String get() = "${item.id}-${DateTimeFormatter.BASIC_ISO_DATE.format(due)}@gigbudget"
 
     /** "Power due · $120.00", in the app's language. */
     val summary: String
         get() = DomainText.t(
-            "${item.name} due · ${Money.format(item.amountDueCents)}",
-            "${item.name} vence · ${Money.format(item.amountDueCents)}",
+            "${item.name} due · ${Money.format(amountCents)}",
+            "${item.name} vence · ${Money.format(amountCents)}",
         )
 }
 
@@ -42,14 +42,9 @@ object BillCalendar {
             .asSequence()
             .filter { !it.closed && !it.paused && it.amountDueCents > 0L }
             .flatMap { item ->
-                val dates = if (Repeat.isRepeat(item)) {
-                    Repeat.schedule(item, MAX_EVENTS).map { it.date }
-                } else {
-                    listOfNotNull(item.due)
-                }
-                dates.asSequence()
-                    .filter { !it.isBefore(today) && !it.isAfter(lastDay) }
-                    .map { date -> CalendarBill(item, date) }
+                BillOccurrences.through(item, today, lastDay).asSequence()
+                    .filter { !it.date.isBefore(today) }
+                    .map { CalendarBill(item, it.date, it.cents) }
             }
             .sortedWith(compareBy({ it.due }, { it.item.name }))
             .take(MAX_EVENTS)
@@ -82,8 +77,8 @@ object BillCalendar {
             lines += "SUMMARY:" + escape(event.summary)
             lines += "DESCRIPTION:" + escape(
                 DomainText.t(
-                    "${Money.format(event.item.amountDueCents)} is owed. From Gig Budget.",
-                    "Se deben ${Money.format(event.item.amountDueCents)}. De Gig Budget.",
+                    "${Money.format(event.amountCents)} is owed. From Gig Budget.",
+                    "Se deben ${Money.format(event.amountCents)}. De Gig Budget.",
                 ),
             )
             lines += "END:VEVENT"

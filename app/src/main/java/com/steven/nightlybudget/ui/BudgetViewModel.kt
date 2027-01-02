@@ -36,6 +36,11 @@ class BudgetViewModel(private val repository: BudgetRepository) : ViewModel(), A
 
     override fun setBalances(balances: Map<Account, Long>) = repository.setBalances(balances)
 
+    override fun completeSetup(
+        days: Set<DayOfWeek>, gas: Long, food: Long, payoutDay: DayOfWeek, balances: Map<Account, Long>,
+        firstBill: BudgetItem?,
+    ) = repository.completeSetup(days, gas, food, payoutDay, balances, firstBill)
+
     override fun transfer(from: Account, to: Account, cents: Long, feeCents: Long): Boolean =
         repository.transfer(from, to, cents, feeCents)
 
@@ -115,9 +120,14 @@ class BudgetViewModel(private val repository: BudgetRepository) : ViewModel(), A
     override fun markPaid(itemId: String, allocations: Map<Account, Long>, paidOn: LocalDate): Boolean =
         repository.markPaid(itemId, allocations, paidOn)
 
+    override fun saveAction(action: () -> Unit): Boolean = repository.saveAction(action)
+
     override fun logShift(shift: Shift) = repository.logShift(shift)
 
     override fun logShifts(shifts: List<Shift>) = repository.logShifts(shifts)
+
+    override fun importShifts(amends: List<Shift>, additions: List<Shift>): Boolean =
+        repository.importShifts(amends, additions)
 
     override fun updateShift(shift: Shift) = repository.updateShift(shift)
 
@@ -197,6 +207,8 @@ class BudgetViewModel(private val repository: BudgetRepository) : ViewModel(), A
 
     override fun moneyUndoLabel(): String? = repository.moneyUndoLabel()
 
+    override fun moneyUndoToken(): String? = repository.moneyUndoToken()
+
     override fun undoMoneyMove(expected: String?): String? = repository.undoMoneyMove(expected)
 
     override fun setVehicle(
@@ -271,7 +283,7 @@ class BudgetViewModel(private val repository: BudgetRepository) : ViewModel(), A
 
     override fun endBreak() = repository.endBreak()
 
-    override fun addTip(platform: Account, cents: Long) = repository.quickLog(platform, 0L, cents)
+    override fun addTip(platform: Account, cents: Long) { repository.quickLog(platform, 0L, cents) }
 
     override fun logFood(cents: Long, account: Account, night: LocalDate?) =
         repository.logFood(cents, account, night)
@@ -291,7 +303,7 @@ class BudgetViewModel(private val repository: BudgetRepository) : ViewModel(), A
         tipCents: Long,
         night: LocalDate?,
         atMinute: Int,
-    ) = repository.quickLog(platform, cents, tipCents, night, atMinute)
+    ) { repository.quickLog(platform, cents, tipCents, night, atMinute) }
 
     override fun setAutoLockMinutes(minutes: Int) = repository.setAutoLockMinutes(minutes)
 

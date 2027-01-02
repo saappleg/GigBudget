@@ -258,7 +258,7 @@ object Tonight {
             actualNow = actualNow,
             actualNowMillis = now,
         )
-        var selectedTarget = target
+        val selectedTarget = target
         val datedPlan = target.week.firstOrNull { it.date == date }
         val currentPlan = if (advanceAfterCoveredNight) {
             datedPlan?.takeIf { it.isNight } ?: target.nextShift
@@ -279,18 +279,9 @@ object Tonight {
                     currentPlan.funded.any { it.itemId == pressure.item.id }
             }
         ) {
-            val availableAfterTonight =
-                (state.unassigned() - currentPlan.coveredCents).coerceAtLeast(0L)
-            val continuation = TargetEngine.computeContinuation(
-                state = state,
-                today = date.plusDays(1),
-                availableCents = availableAfterTonight,
-                now = actualNow.toLocalTime(),
-                actualNow = actualNow,
-                actualNowMillis = now,
-            )
-            if (continuation.nextShift != null) selectedTarget = continuation
-            continuation.nextShift ?: currentPlan
+            // Reuse the original allocation. Recomputing from tomorrow would spread the
+            // same outstanding bill again and consume tonight's share twice.
+            target.plannedNights.firstOrNull { it.isNight && it.date.isAfter(date) } ?: currentPlan
         } else {
             currentPlan
         }
@@ -304,7 +295,7 @@ object Tonight {
         // hours of earning and never moved. This divides by what is left instead.
         val worked = ShiftClock.workingMinutes(state, now).toInt().coerceIn(0, shiftMinutes)
         val left = (shiftMinutes - worked).coerceAtLeast(0)
-        val perHour = if (left <= 0) 0L else remaining * 60L / left
+        val perHour = if (left <= 0) 0L else (remaining * 60L + left - 1L) / left
         val earned = state.shifts.filter { it.date == Dates.key(date) }.sumOf { it.earningsCents }
 
         return TonightNumber(

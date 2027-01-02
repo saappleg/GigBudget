@@ -50,7 +50,7 @@ object OfferScanner {
     private const val MAX_MINUTES = 600
     private const val MAX_PICKUP_MINUTES = 120
 
-    private val money = Regex("""\$\s?(\d{1,4}(?:[.,]\d{1,2})?)""")
+    private val money = Regex("""\$\s?(\d{1,4}(?:[.,]\d{1,2})?)(?![\d.,])""")
     private val perUnitMoney = Regex(
         """\$\s?(\d{1,4}(?:[.,]\d{1,2})?)\s*(?:/|\sper\s)\s*(?:mi|mile|miles|min|minute|minutes|hr|hour)\b""",
         RegexOption.IGNORE_CASE,

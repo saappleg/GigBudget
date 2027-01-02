@@ -252,16 +252,30 @@ fun CoachScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item(key = "gemini") {
-            GeminiCoachCard(
-                state = state,
-                target = target,
-                coachState = geminiState,
-                requestScope = geminiScope,
+        // A verdict before anything is saved: the driver types the ping's numbers and sees whether
+        // it clears the floor, with the reason for each threshold. Logging stays optional.
+        item(key = "offer-check") {
+            OfferCheckCard(
+                payout = checkPayout,
+                miles = checkMiles,
+                minutes = checkMinutes,
+                pickup = checkPickup,
+                onPayout = { value -> checkPayout = value },
+                onMiles = { value -> checkMiles = value.filter { it.isDigit() || it == '.' } },
+                onMinutes = { value -> checkMinutes = value.filter(Char::isDigit).take(3) },
+                onPickup = { value -> checkPickup = value.filter(Char::isDigit).take(3) },
+                policy = current,
+                verdict = checkVerdict,
+                canLog = checkOffer != null,
+                onLog = {
+                    checkOffer?.let { offer ->
+                        draft = offer
+                        draftNote = filledFromCheck
+                        logging = true
+                    }
+                },
             )
         }
-
-        item(key = "hero") { ForecastHero(forecast, target, rateGap) }
 
         item(key = "policy-header") {
             SectionHeader(
@@ -280,30 +294,7 @@ fun CoachScreen(
             BreakEvenCard(state = state, policy = current, today = target.today)
         }
 
-        // A verdict before anything is saved: the driver types the ping's numbers and sees whether
-        // it clears the floor, with the reason for each threshold. Logging stays optional.
-        item(key = "offer-check") {
-            OfferCheckCard(
-                payout = checkPayout,
-                miles = checkMiles,
-                minutes = checkMinutes,
-                pickup = checkPickup,
-                onPayout = { value -> checkPayout = value.filter { it.isDigit() || it == '.' } },
-                onMiles = { value -> checkMiles = value.filter { it.isDigit() || it == '.' } },
-                onMinutes = { value -> checkMinutes = value.filter(Char::isDigit).take(3) },
-                onPickup = { value -> checkPickup = value.filter(Char::isDigit).take(3) },
-                policy = current,
-                verdict = checkVerdict,
-                canLog = checkOffer != null,
-                onLog = {
-                    checkOffer?.let { offer ->
-                        draft = offer
-                        draftNote = filledFromCheck
-                        logging = true
-                    }
-                },
-            )
-        }
+        item(key = "hero") { ForecastHero(forecast, target, rateGap) }
 
         item(key = "model-details") {
             ExpandablePanel(
@@ -312,6 +303,15 @@ fun CoachScreen(
             ) {
                 ModelPanel(forecast)
             }
+        }
+
+        item(key = "gemini") {
+            GeminiCoachCard(
+                state = state,
+                target = target,
+                coachState = geminiState,
+                requestScope = geminiScope,
+            )
         }
 
         item(key = "offers-header") {
@@ -400,7 +400,7 @@ fun CoachScreen(
                 draftNote = null
             },
             onSubmit = { offer ->
-                actions.logOffer(offer)
+                if (!actions.saveAction { actions.logOffer(offer) }) return@OfferDialog
                 logging = false
                 draft = null
                 draftNote = null
@@ -441,10 +441,16 @@ fun CoachScreen(
             initialText = text,
             existing = state.shifts,
             onDismiss = { earningsText = null },
-            onImport = { plan ->
-                plan.amends.forEach(actions::updateShift)
-                if (plan.additions.isNotEmpty()) {
-                    actions.logShifts(plan.additions.map { it.toShift(newShiftId()) })
+            onImport = saveImport@ { plan ->
+                val saved = actions.importShifts(
+                    plan.amends, plan.additions.map { it.toShift(newShiftId()) },
+                )
+                if (!saved) {
+                    onMessage(com.steven.nightlybudget.domain.DomainText.t(
+                        "Could not save the import. Check the nights and try again.",
+                        "No se pudo guardar la importación. Revisa las noches e inténtalo de nuevo.",
+                    ))
+                    return@saveImport
                 }
                 earningsText = null
                 val imported = String.format(

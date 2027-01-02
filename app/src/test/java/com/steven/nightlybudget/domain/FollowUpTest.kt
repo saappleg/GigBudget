@@ -22,7 +22,7 @@ class FollowUpTest {
         LocalDateTime.parse(text).atZone(utc).toInstant().toEpochMilli()
 
     private fun pendingState(settings: Settings = Settings()) = AppState(
-        balances = mapOf(Account.BANK to 100_000L),
+        balances = mapOf(Account.BANK to 100_000L, Account.UBER to 10_000L, Account.LYFT to 20_000L),
         pending = mapOf(Account.UBER to 10_000L, Account.LYFT to 20_000L),
         settings = settings.copy(
             pendingEnabled = true,

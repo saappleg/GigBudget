@@ -72,6 +72,12 @@ class TonightTileService : TileService() {
             tile.updateTile()
             return
         }
+        if (state.settings.securityLockEnabled) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) tile.subtitle = getString(R.string.gigbudget_unlock_to_view)
+            tile.state = Tile.STATE_INACTIVE
+            tile.updateTile()
+            return
+        }
         val nowMillis = System.currentTimeMillis()
         val actualNow = java.time.Instant.ofEpochMilli(nowMillis)
             .atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()

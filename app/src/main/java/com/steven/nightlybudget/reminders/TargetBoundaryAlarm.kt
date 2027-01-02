@@ -78,7 +78,7 @@ object TargetBoundaryAlarm {
                     repository.reconcileExpiredShift()
                     val state = repository.state.value
                     TargetBoundaryAlarm.sync(context, state)
-                    NightlyMathCheck.run(context, state, force = true)
+                    NightlyMathCheck.run(context, state, force = true, source = NightlyMathCheck.Source.SCHEDULED)
                     if (state.settings.onboarded) {
                         WidgetUpdater.request(context)
                         TonightTileService.refresh(context)

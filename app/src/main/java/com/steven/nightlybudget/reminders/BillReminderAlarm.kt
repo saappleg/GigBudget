@@ -43,8 +43,12 @@ object BillReminderAlarm {
     fun lastHandled(context: Context): String? =
         prefs(context).getString(KEY_LAST_HANDLED, null)?.takeIf { it.isNotBlank() }
 
+    fun handled(context: Context): Set<String> =
+        prefs(context).getStringSet("handled", emptySet()).orEmpty().toSet() + listOfNotNull(lastHandled(context))
+
     fun markHandled(context: Context, bill: DueReminderBill) {
-        prefs(context).edit().putString(KEY_LAST_HANDLED, bill.key).apply()
+        prefs(context).edit().putStringSet("handled", (handled(context) + bill.key).toList().takeLast(512).toSet())
+            .remove(KEY_LAST_HANDLED).apply()
     }
 
     fun ensureChannel(context: Context) {
@@ -63,13 +67,23 @@ object BillReminderAlarm {
     /** Schedules the next bill reminder, or cancels it when the switch is off or nothing is due. */
     fun sync(context: Context, state: AppState) {
         val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return
-        val trigger = BillReminder.next(state, System.currentTimeMillis(), lastHandled(context))
+        val trigger = BillReminder.nextExcluding(state, System.currentTimeMillis(), handled(context))
         if (!state.settings.billReminderEnabled || trigger == null) {
             runCatching { alarmManager.cancel(pendingIntent(context)) }
             if (!state.settings.billReminderEnabled) dismiss(context)
             return
         }
         ensureChannel(context)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED ||
+            !NotificationManagerCompat.from(context).areNotificationsEnabled() ||
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            context.getSystemService(NotificationManager::class.java)?.getNotificationChannel(CHANNEL_ID)?.importance == NotificationManager.IMPORTANCE_NONE
+        ) {
+            runCatching { alarmManager.cancel(pendingIntent(context)) }
+            dismiss(context)
+            return
+        }
         val pending = pendingIntent(context)
         runCatching {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()) {
@@ -98,7 +112,7 @@ object BillReminderAlarm {
     )
 
     /** Posts the reminder for [bill], naming the payment and what is still owed. */
-    fun show(context: Context, bill: DueReminderBill) {
+    fun show(context: Context, bill: DueReminderBill): Boolean {
         ensureChannel(context)
         val open = PendingIntent.getActivity(
             context,
@@ -134,9 +148,14 @@ object BillReminderAlarm {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
-        ) return
-        runCatching { NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification) }
-            .onFailure { AppLog.record(context, "bill reminder", it) }
+        ) return false
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            context.getSystemService(NotificationManager::class.java)?.getNotificationChannel(CHANNEL_ID)?.importance ==
+            NotificationManager.IMPORTANCE_NONE
+        ) return false
+        return runCatching { PrivateNotifications.post(context, NOTIFICATION_ID, notification) }
+            .onFailure { AppLog.record(context, "bill reminder", it) }.getOrDefault(false)
     }
 
     fun dismiss(context: Context) {
@@ -153,9 +172,8 @@ class BillReminderReceiver : BroadcastReceiver() {
             if (state.settings.billReminderEnabled) {
                 val today = Instant.ofEpochMilli(System.currentTimeMillis())
                     .atZone(ZoneId.systemDefault()).toLocalDate()
-                val bill = BillReminder.dueSoon(state, today, BillReminderAlarm.lastHandled(context))
-                if (bill != null) {
-                    BillReminderAlarm.show(context, bill)
+                val bill = BillReminder.dueSoonExcluding(state, today, BillReminderAlarm.handled(context))
+                if (bill != null && BillReminderAlarm.show(context, bill)) {
                     BillReminderAlarm.markHandled(context, bill)
                     AppLog.record(
                         context,

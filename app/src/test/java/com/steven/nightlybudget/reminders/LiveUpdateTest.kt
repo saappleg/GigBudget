@@ -158,12 +158,14 @@ class LiveUpdateTest {
         val number = Tonight.display(document, tonightNight)
 
         assertEquals(tonightNight.plusDays(7), number.targetDate)
-        assertEquals("$350.00 to go for ${Dates.short(number.targetDate)}", number.title)
+        // The one-time bill was already allocated to the first night. It does not
+        // become a second $400 target when the display advances.
+        assertEquals(0L, number.remainingCents)
+        assertEquals("Nothing due ${Dates.short(number.targetDate)}", number.title)
         assertEquals(number.title, card.extras.getCharSequence(Notification.EXTRA_TITLE))
-        assertTrue(card.extras.getCharSequence(Notification.EXTRA_TEXT).toString().contains("$50.00 of $400.00 covered"))
-        assertEquals("$350", number.chipLabel)
+        assertEquals("None", number.chipLabel)
         assertEquals(number.chipLabel, card.extras.getString("android.shortCriticalText"))
-        assertEquals(12, card.extras.getInt(Notification.EXTRA_PROGRESS))
+        assertEquals(0, card.extras.getInt(Notification.EXTRA_PROGRESS))
     }
 
     @Test

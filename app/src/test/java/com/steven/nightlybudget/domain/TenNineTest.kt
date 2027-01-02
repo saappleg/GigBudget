@@ -239,7 +239,7 @@ class TenNineTest {
         )
         val waiting = AppState(
             items = listOf(phone),
-            balances = mapOf(Account.BANK to 10_000L),
+            balances = mapOf(Account.BANK to 10_000L, Account.UBER to 80_000L),
             pending = mapOf(Account.UBER to 80_000L),
             settings = Settings(pendingEnabled = true, payoutDay = DayOfWeek.MONDAY),
         )
@@ -250,7 +250,7 @@ class TenNineTest {
 
         // With pending switched off the same document has nothing arriving, so the bill is short:
         // the reading must not invent money that is already counted in the balance.
-        val spendable = waiting.copy(settings = waiting.settings.copy(pendingEnabled = false))
+        val spendable = waiting.copy(balances = mapOf(Account.BANK to 10_000L), settings = waiting.settings.copy(pendingEnabled = false))
         val flat = Projection.read(spendable, Horizon.read(spendable, today), today)
         assertNull(flat.arrivalsOn)
         assertNotNull(flat.short)

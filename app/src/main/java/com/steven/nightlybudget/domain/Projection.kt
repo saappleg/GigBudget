@@ -91,7 +91,7 @@ object Projection {
     fun read(
         state: AppState,
         horizon: HorizonReading,
-        today: LocalDate = LocalDate.now(),
+        today: LocalDate = horizon.asOf,
     ): CashProjection {
         // Only weekly-platform earnings arrive later. Instant platforms are already spendable and
         // must not be projected a second time.
@@ -108,11 +108,12 @@ object Projection {
         val arrivals = pendingArrivals.sumOf { it.cents }
         val arrivesOn = pendingArrivals.minByOrNull { it.date }?.date
 
-        val byDate = horizon.rows.groupBy { it.date }
+        val byDate = horizon.rows.groupBy { maxOf(it.date, today) }
         // A payout day is a day on the way even when nothing is due on it, so it has to be walked:
         // a reading that only visits payment dates can never credit the money before the payment.
         val dates = (byDate.keys + pendingArrivals.map { it.date }).distinct().sorted()
-        var running = state.totalBalance()
+        val opening = state.totalBalance() - state.pendingTotal() - state.totalBackupBalanceOwed()
+        var running = opening
         val days = dates.map { date ->
             val bills = byDate[date]?.sumOf { it.cents } ?: 0L
             val arriving = pendingArrivals.filter { it.date == date }.sumOf { it.cents }
@@ -133,7 +134,8 @@ object Projection {
                 return@accountLoop null
             }
             val ownByDate = own.groupBy { it.date }
-            var balance = state.balance(account)
+            val accountOpening = state.balance(account) - (if (state.payoutTiming(account) == PayoutTiming.WEEKLY) state.pendingBalance(account) else 0L) - state.backupBalanceOwed(account)
+            var balance = accountOpening
             val accountDates = (ownByDate.keys + waitingHere.map { it.date }).distinct().sorted()
             val accountDays = accountDates.mapNotNull dayLoop@{ date ->
                 val bills = ownByDate[date]?.sumOf { it.cents } ?: 0L
@@ -142,11 +144,11 @@ object Projection {
                 balance += arriving - bills
                 ProjectedDay(date = date, billsCents = bills, balanceCents = balance, arrivesCents = arriving)
             }
-            AccountProjection(account = account, startCents = state.balance(account), days = accountDays)
+            AccountProjection(account = account, startCents = accountOpening, days = accountDays)
         }
 
         return CashProjection(
-            startCents = state.totalBalance(),
+            startCents = opening,
             days = days,
             accounts = accounts,
             arrivalsCents = arrivals,

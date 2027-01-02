@@ -20,6 +20,7 @@ import com.steven.nightlybudget.domain.AccountKind
 import com.steven.nightlybudget.domain.BackupBalancePrograms
 import com.steven.nightlybudget.domain.BackupRepayment
 import com.steven.nightlybudget.domain.AppState
+import com.steven.nightlybudget.domain.withDeviceAccessFrom
 import com.steven.nightlybudget.domain.Blank
 import com.steven.nightlybudget.domain.BudgetItem
 import com.steven.nightlybudget.domain.CarCost
@@ -66,6 +67,21 @@ class BudgetRepository internal constructor(private val context: Context) {
     private val _saveError = MutableStateFlow<String?>(null)
     val saveError: StateFlow<String?> = _saveError.asStateFlow()
     fun clearSaveError() { _saveError.value = null }
+
+    /** Runs one synchronous write and reports whether it reached the saved document. */
+    @Synchronized
+    fun saveAction(action: () -> Unit): Boolean {
+        val before = _state.value
+        action()
+        if (_state.value !== before) return true
+        if (_saveError.value == null) {
+            _saveError.value = DomainText.t(
+                "No change was saved. Check the details and try again.",
+                "No se guardó ningún cambio. Revisa los datos e inténtalo de nuevo.",
+            )
+        }
+        return false
+    }
 
     init {
         migrateActiveShiftClock()
@@ -117,13 +133,15 @@ class BudgetRepository internal constructor(private val context: Context) {
      * or saving balances all change real accounts in one gesture; the document from just before the
      * gesture is kept here so a mis-tap can be put back without opening a restore point.
      */
-    private data class MoneyMove(val label: String, val before: AppState)
+    private data class MoneyMove(val id: String, val label: String, val before: AppState)
 
     @Volatile
     private var lastMoneyMove: MoneyMove? = null
 
     /** What an Undo would reverse, or null when there is nothing to put back. */
     fun moneyUndoLabel(): String? = lastMoneyMove?.label
+
+    fun moneyUndoToken(): String? = lastMoneyMove?.id
 
     /**
      * Puts the document back the way it was before the last money move. Any other write drops the
@@ -132,18 +150,23 @@ class BudgetRepository internal constructor(private val context: Context) {
      * [expected] binds a snackbar's Undo to the move it was shown for: when another money move has
      * replaced it since, this leaves the newer move alone for the Money card's own Undo.
      */
+    @Synchronized
     fun undoMoneyMove(expected: String? = null): String? {
         val move = lastMoneyMove ?: return null
-        if (expected != null && move.label != expected) return null
+        if (expected != null && move.id != expected && move.label != expected) return null
         lastMoneyMove = null
-        if (!commit(move.before)) return null
+        if (!commit(move.before)) {
+            lastMoneyMove = move
+            return null
+        }
         return move.label
     }
 
     private fun rememberMoneyMove(label: String, before: AppState) {
-        lastMoneyMove = MoneyMove(label, before)
+        lastMoneyMove = MoneyMove(UUID.randomUUID().toString(), label, before)
     }
 
+    @Synchronized
     fun update(
         description: String = DomainText.t("Balance adjustment", "Ajuste de saldo"),
         recordActivity: Boolean = true,
@@ -319,6 +342,7 @@ class BudgetRepository internal constructor(private val context: Context) {
         )
     }
 
+    @Synchronized
     fun setBalances(values: Map<Account, Long>): Boolean {
         val before = _state.value
         if (values.all { (account, cents) -> before.balance(account) == cents }) return true
@@ -526,6 +550,7 @@ class BudgetRepository internal constructor(private val context: Context) {
     }
 
     /** Records a payout or cash movement without changing total money or earned income. */
+    @Synchronized
     fun transfer(from: Account, to: Account, cents: Long): Boolean = transfer(from, to, cents, 0L)
 
     /**
@@ -535,6 +560,7 @@ class BudgetRepository internal constructor(private val context: Context) {
      * the fee is written as a cost on the budget night so the week's spending, the net and the
      * statement include it. A zero fee is the plain transfer it has always been.
      */
+    @Synchronized
     fun transfer(from: Account, to: Account, cents: Long, feeCents: Long): Boolean {
         if (feeCents < 0L || feeCents >= cents.coerceAtLeast(0L)) return false
         val before = _state.value
@@ -551,7 +577,7 @@ class BudgetRepository internal constructor(private val context: Context) {
             )
         }
         update(label) { state ->
-            if (from == to || cents <= 0L || cents > state.balance(from)) return@update state
+            if (from == to || cents <= 0L || cents > state.availableIn(from)) return@update state
             val destination = runCatching { Math.addExact(state.balance(to), cents - feeCents) }.getOrNull()
                 ?: return@update state
             applied = true
@@ -797,11 +823,38 @@ class BudgetRepository internal constructor(private val context: Context) {
         state.copy(settings = state.settings.copy(remindersEnabled = enabled))
     }
 
+    /** Save setup in one document so a failed write leaves every draft intact. */
+    @Synchronized
+    fun completeSetup(
+        days: Set<DayOfWeek>, gas: Long, food: Long, payoutDay: DayOfWeek, balances: Map<Account, Long>,
+        firstBill: BudgetItem? = null,
+    ): Boolean {
+        if (days.isEmpty() || gas < 0L || food < 0L || balances.values.any { it < 0L }) return false
+        if (firstBill != null && (firstBill.name.isBlank() || firstBill.amountCents <= 0L ||
+                Dates.parse(firstBill.dueDate) == null || _state.value.items.any { it.id == firstBill.id })) return false
+        val before = _state.value
+        if (before.settings.onboarded) return false
+        update(adjustment = true) { state ->
+            state.copy(
+                balances = state.balances + balances,
+                items = state.items + listOfNotNull(firstBill),
+                settings = state.settings.copy(
+                    drivingDays = days, gasAllowanceCents = gas, foodAllowanceCents = food,
+                    payoutDay = payoutDay, onboarded = true,
+                    lastBalancesEditedMillis = System.currentTimeMillis(),
+                ),
+            )
+        }
+        val saved = _state.value !== before && _saveError.value == null
+        if (saved) runCatching { SelfCheck.repair(context, _state.value, requestedByUser = false) }
+        return saved
+    }
+
     fun markOnboarded() {
         update { state -> state.copy(settings = state.settings.copy(onboarded = true)) }
         // Setup finishes with the same repair pass the health check offers, so a fresh install has its
         // widget, shade, tile and alarms wired from the first night rather than from the first bug.
-        runCatching { SelfCheck.repair(context, _state.value) }
+        runCatching { SelfCheck.repair(context, _state.value, requestedByUser = false) }
     }
 
     fun logOffer(offer: Offer) = update { state ->
@@ -845,7 +898,9 @@ class BudgetRepository internal constructor(private val context: Context) {
      * put back with the same one-step Undo as a payment. Returns that move's undo label, or null
      * when nothing was saved, so a snackbar's Undo can name the exact move it offers to put back.
      */
+    @Synchronized
     fun logFillUp(fillUp: FillUp): String? {
+        if (!canRecordCost(_state.value, fillUp.account, fillUp.costCents)) return null
         val before = _state.value
         update(DomainText.t("Fill-up logged · ${fillUp.date}", "Gasolina registrada · ${fillUp.date}")) { state ->
             state.copy(
@@ -905,11 +960,14 @@ class BudgetRepository internal constructor(private val context: Context) {
 
     fun replaceAll(incoming: AppState): Boolean {
         if (incoming.balances.isEmpty() && incoming.items.isEmpty()) return false
-        update(recordActivity = false) { incoming.copy(settings = incoming.settings.copy(onboarded = true)) }
-        return _saveError.value == null
+        val before = _state.value
+        val safe = incoming.copy(settings = incoming.settings.copy(onboarded = true)).withDeviceAccessFrom(before)
+        update(recordActivity = false) { safe }
+        return _saveError.value == null && (_state.value !== before || safe == before)
     }
 
     /** Accepts what the driver actually sees, and records the difference as one money move. */
+    @Synchronized
     fun reconcile(actual: Map<Account, Long>) {
         val before = _state.value
         update(DomainText.t("Reconciled to real balances", "Conciliado con los saldos reales"), adjustment = true) { state ->
@@ -1023,8 +1081,15 @@ class BudgetRepository internal constructor(private val context: Context) {
         state.copy(settings = state.settings.copy(liveNotificationEnabled = enabled))
     }
 
-    fun setSecurityLockEnabled(enabled: Boolean) = update(recordActivity = false) { state ->
-        state.copy(settings = state.settings.copy(securityLockEnabled = enabled))
+    fun setSecurityLockEnabled(enabled: Boolean) {
+        val before = _state.value
+        update(recordActivity = false) { state ->
+            state.copy(settings = state.settings.copy(securityLockEnabled = enabled))
+        }
+        if (enabled && _state.value !== before && _state.value.settings.securityLockEnabled) {
+            runCatching { androidx.core.app.NotificationManagerCompat.from(context).cancelAll() }
+            LiveTonight.sync(context, _state.value)
+        }
     }
 
     /** How long the app may sit in the background before the lock gate returns. 0 is immediately. */
@@ -1094,6 +1159,7 @@ class BudgetRepository internal constructor(private val context: Context) {
     }
 
     /** Records debt, adding cash only when it is not already reflected in Money. */
+    @Synchronized
     fun recordBackupAdvance(platform: Account, depositedTo: Account?, cents: Long): Boolean {
         if (!BackupBalancePrograms.supports(platform) || cents <= 0L) return false
         val before = _state.value
@@ -1131,6 +1197,7 @@ class BudgetRepository internal constructor(private val context: Context) {
     }
 
     /** Records a repayment, optionally reducing a Money balance when the payment is not reflected yet. */
+    @Synchronized
     fun recordBackupRepayment(platform: Account, paidFrom: Account?, cents: Long): Boolean {
         if (!BackupBalancePrograms.supports(platform) || cents <= 0L) return false
         val before = _state.value
@@ -1169,6 +1236,7 @@ class BudgetRepository internal constructor(private val context: Context) {
      * it, never below zero, and the amount is saved so Payout history reconciles the smaller
      * transfer that lands.
      */
+    @Synchronized
     fun recordBackupRepaymentFromPayout(platform: Account, cents: Long): Boolean {
         if (!BackupBalancePrograms.supports(platform) || cents <= 0L) return false
         val before = _state.value
@@ -1355,6 +1423,7 @@ class BudgetRepository internal constructor(private val context: Context) {
      * switched off instead of removed. The move is saved as the last money move, so Undo puts the
      * account and its balance back.
      */
+    @Synchronized
     fun removeAccount(account: Account, moveTo: Account? = null): Boolean {
         val before = _state.value
         if (account.builtIn) return false
@@ -1471,6 +1540,7 @@ class BudgetRepository internal constructor(private val context: Context) {
      * The payout arrived. Platform money that was waiting stops being pending, which is the only
      * thing that releases it back into the unassigned balance.
      */
+    @Synchronized
     fun markPayoutLanded() {
         val before = _state.value
         val rules = before.gigAccounts().flatMap { platform ->
@@ -1515,6 +1585,7 @@ class BudgetRepository internal constructor(private val context: Context) {
     }
 
     /** Records all or part of one weekly platform payout as it actually arrived. */
+    @Synchronized
     fun markPayoutLanded(platform: Account, cents: Long) {
         if (!platform.gig || cents <= 0L) return
         val before = _state.value
@@ -1554,6 +1625,7 @@ class BudgetRepository internal constructor(private val context: Context) {
      * out of the picture must not keep a claim on money the rest of the budget needs, and a hold
      * left behind would be invisible to the reserved total while still blocking the accounts.
      */
+    @Synchronized
     fun setPaused(itemId: String, paused: Boolean) {
         val before = _state.value
         update(recordActivity = false) { state ->
@@ -1582,6 +1654,7 @@ class BudgetRepository internal constructor(private val context: Context) {
      * Moves a repeat past the payment due now without taking or spending anything. A skipped payment
      * still counts against the bill's own limit, so a 12-payment run never turns into 13.
      */
+    @Synchronized
     fun skipOccurrence(itemId: String) {
         val before = _state.value
         var released = 0L
@@ -1656,14 +1729,22 @@ class BudgetRepository internal constructor(private val context: Context) {
 
     /** Replaces the document with sample figures. The previous one is snapshotted first. */
     fun loadDemo(): Boolean {
-        BudgetStore.snapshot(context, _state.value, "before-demo")
-        return commit(Demo.state())
+        val before = _state.value
+        if (BudgetStore.snapshot(context, before, "before-demo") == null) return false
+        return commit(Demo.state().withDeviceAccessFrom(before))
     }
 
     /** Returns the app to an empty install, keeping a restore point of what was there. */
     fun clearAll(): Boolean {
-        BudgetStore.snapshot(context, _state.value, "before-clear")
-        return commit(Blank.state())
+        val before = _state.value
+        if (BudgetStore.snapshot(context, before, "before-clear") == null) {
+            _saveError.value = DomainText.t(
+                "Could not make a restore point. Nothing was reset. Free storage and try again.",
+                "No se pudo crear un punto de restauración. No se reinició nada. Libera espacio e inténtalo de nuevo.",
+            )
+            return false
+        }
+        return commit(Blank.state().withDeviceAccessFrom(before))
     }
 
     fun restoreSnapshot(name: String): Boolean {
@@ -1683,7 +1764,8 @@ class BudgetRepository internal constructor(private val context: Context) {
         )
             return false
         }
-        val committed = commit(restored.copy(settings = restored.settings.copy(onboarded = true)))
+        val committed = commit(restored.copy(settings = restored.settings.copy(onboarded = true))
+            .withDeviceAccessFrom(_state.value))
         if (!committed) BudgetStore.rememberUndo(context, null)
         return committed
     }
@@ -1717,11 +1799,13 @@ class BudgetRepository internal constructor(private val context: Context) {
     fun undoLastRestore(): Boolean {
         val (name, _) = BudgetStore.undoPoint(context) ?: return false
         val previous = BudgetStore.readSnapshot(context, name) ?: return false
-        val restored = commit(previous.copy(settings = previous.settings.copy(onboarded = true)))
+        val restored = commit(previous.copy(settings = previous.settings.copy(onboarded = true))
+            .withDeviceAccessFrom(_state.value))
         if (restored) BudgetStore.rememberUndo(context, null)
         return restored
     }
 
+    @Synchronized
     private fun commit(next: AppState): Boolean {
         lastMoneyMove = null
         val fitted = SetAside.fit(next)
@@ -1798,6 +1882,7 @@ class BudgetRepository internal constructor(private val context: Context) {
      * settled in the same gesture, so the money leaves the account it came from and the week stops
      * asking for something that is gone — which is what a paid cost entered as a bill kept doing.
      */
+    @Synchronized
     fun addExpense(
         name: String,
         cents: Long,
@@ -1823,7 +1908,7 @@ class BudgetRepository internal constructor(private val context: Context) {
         var applied = false
         update(DomainText.t("Expense paid · $label", "Gasto pagado · $label")) { state ->
             // A payment never records money that did not leave an account.
-            if (state.balance(paidFrom) < cents) return@update state
+            if (state.availableIn(paidFrom) < cents) return@update state
             applied = true
             state.copy(
                 balances = state.balances + (paidFrom to state.balance(paidFrom) - cents),
@@ -1869,6 +1954,7 @@ class BudgetRepository internal constructor(private val context: Context) {
     }
 
     /** Reserves unassigned money into an item's virtual envelope. Real balances are untouched. */
+    @Synchronized
     fun reserve(itemId: String, cents: Long) {
         val before = _state.value
         update { state ->
@@ -1900,6 +1986,7 @@ class BudgetRepository internal constructor(private val context: Context) {
      * it is left out. Nothing in the accounts moves: a hold is a label on money that is already
      * there, and releasing it only takes the label back.
      */
+    @Synchronized
     fun releaseReservation(itemId: String, cents: Long = Long.MAX_VALUE) {
         val before = _state.value
         update { state ->
@@ -1926,6 +2013,7 @@ class BudgetRepository internal constructor(private val context: Context) {
      * left an account is recorded, the bill keeps its due date until the whole amount is covered,
      * and the nightly number, the month ahead and the cash flow all read the remainder meanwhile.
      */
+    @Synchronized
     fun markPaid(itemId: String, allocations: Map<Account, Long>, paidOn: LocalDate): Boolean {
         var applied = false
         val before = _state.value
@@ -1948,7 +2036,7 @@ class BudgetRepository internal constructor(private val context: Context) {
             // cover the whole bill — refusing it made the app's own rule stronger than reality.
             val payableNow = item.funded || item.due?.let { !it.isAfter(paidOn) } == true
             if (state.settings.setAsideEnabled && !payableNow) return@update state
-            if (allocations.any { (account, cents) -> cents < 0L || cents > state.balance(account) }) return@update state
+            if (allocations.any { (account, cents) -> cents < 0L || cents > state.availableIn(account) }) return@update state
 
             val balances = state.balances.toMutableMap()
             allocations.forEach { (account, cents) ->
@@ -2040,8 +2128,9 @@ class BudgetRepository internal constructor(private val context: Context) {
         /** Minutes after midnight the fare was earned, or -1 when the time is not recorded. */
         atMinute: Int = -1,
         tipInCash: Boolean = false,
-    ) {
-        if (cents <= 0L && tipCents <= 0L) return
+    ): Boolean {
+        if (cents < 0L || tipCents < 0L || (cents == 0L && tipCents == 0L)) return false
+        val before = _state.value
         // Before the cut-off hour a fare still belongs to the night that started yesterday, unless
         // the driver picked a date on the pad.
         val nightDate = night ?: Dates.nightDateAt(_state.value.settings)
@@ -2101,11 +2190,16 @@ class BudgetRepository internal constructor(private val context: Context) {
                 shifts = classifiedShifts,
             )
         }
+        return _state.value !== before && _saveError.value == null
     }
 
     /** An edit may move a night onto a date that already has a row, so it merges the same way. */
-    fun updateShift(shift: Shift) = update(DomainText.t("Shift corrected · ${shift.date}", "Turno corregido · ${shift.date}")) { state ->
-        val previous = state.shifts.firstOrNull { it.id == shift.id } ?: return@update state
+    fun updateShift(shift: Shift) = update(
+        DomainText.t("Shift corrected · ${shift.date}", "Turno corregido · ${shift.date}"),
+    ) { state -> correctShift(state, shift) }
+
+    private fun correctShift(state: AppState, shift: Shift): AppState {
+        val previous = state.shifts.firstOrNull { it.id == shift.id } ?: return state
         val classified = classifyPendingEarnings(state, previous, shift)
         val merged = Shifts.upsert(state.shifts.filterNot { it.id == shift.id }, classified)
         val sameDate = merged.replaced
@@ -2115,11 +2209,28 @@ class BudgetRepository internal constructor(private val context: Context) {
             balances = applyShift(balances, sameDate, -1)
             pending = applyPending(state, pending, sameDate, -1)
         }
-        state.copy(
+        return state.copy(
             balances = applyShift(balances, classified, 1),
             pending = applyPending(state, pending, classified, 1),
             shifts = merged.shifts,
         )
+    }
+
+    /** Save an import in one write. A failed write leaves every night and balance untouched. */
+    @Synchronized
+    fun importShifts(amends: List<Shift>, additions: List<Shift>): Boolean {
+        val before = _state.value
+        if (amends.isEmpty() && additions.isEmpty()) return false
+        if (amends.map { it.id }.distinct().size != amends.size ||
+            additions.map { it.date }.distinct().size != additions.size ||
+            amends.any { change -> before.shifts.none { it.id == change.id } } ||
+            additions.any { addition -> before.shifts.any { it.date == addition.date } }
+        ) return false
+        val corrected = amends.fold(before, ::correctShift)
+        val next = additions.fold(corrected, ShiftProjection::log)
+        if (next == before) return true
+        update(DomainText.t("Earnings imported", "Ganancias importadas")) { next }
+        return _state.value !== before
     }
 
     /**
@@ -2136,6 +2247,7 @@ class BudgetRepository internal constructor(private val context: Context) {
         // Before the cut-off hour a late dinner still belongs to the night that started yesterday.
         val date = Dates.key(night ?: Dates.nightDateAt(_state.value.settings))
         update(DomainText.t("Food · ${Money.format(cents)}", "Comida · ${Money.format(cents)}")) { state ->
+            if (!canRecordCost(state, account, cents)) return@update state
             val existing = state.shifts.firstOrNull { it.date == date }
             val cost = NightCost(DomainText.t("Food", "Comida"), cents, account)
             val row = existing?.copy(
@@ -2166,6 +2278,11 @@ class BudgetRepository internal constructor(private val context: Context) {
         }
     }
 
+    // Existing real overdrafts can be recorded. Pending payouts must never fund a cost.
+    private fun canRecordCost(state: AppState, account: Account, cents: Long): Boolean =
+        cents > 0L && (state.payoutTiming(account) != PayoutTiming.WEEKLY ||
+            state.pendingBalance(account) <= 0L || cents <= state.availableIn(account))
+
     /**
      * Anything paid for that is neither fuel nor food: a toll, parking, a car wash, a phone top-up.
      * Fuel has its own receipt and food its own pad; without this the only way to record a spend was
@@ -2177,6 +2294,7 @@ class BudgetRepository internal constructor(private val context: Context) {
      * put back with the same one-step Undo as a payment. Returns that move's undo label, or null
      * when nothing was saved, so a snackbar's Undo can name the exact move it offers to put back.
      */
+    @Synchronized
     fun logSpend(
         label: String,
         cents: Long,
@@ -2189,6 +2307,7 @@ class BudgetRepository internal constructor(private val context: Context) {
         val what = label.trim().take(40).ifBlank { DomainText.t("Spend", "Gasto") }
         val date = Dates.key(night ?: Dates.nightDateAt(_state.value.settings))
         update("$what · ${Money.format(cents)}") { state ->
+            if (!canRecordCost(state, account, cents)) return@update state
             val existing = state.shifts.firstOrNull { it.date == date }
             val cost = NightCost(what, cents, account)
             val row = existing?.copy(

@@ -10,6 +10,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -24,7 +25,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.scrollBy
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -37,6 +40,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberTimePickerState
@@ -56,6 +60,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.ui.draw.clip
@@ -93,6 +98,8 @@ import com.steven.nightlybudget.domain.PayoutTiming
 import com.steven.nightlybudget.domain.ProFeature
 import com.steven.nightlybudget.domain.ProPlan
 import com.steven.nightlybudget.domain.SettingsSearch
+import com.steven.nightlybudget.domain.SettingsDestination
+import com.steven.nightlybudget.domain.SettingsNavigation
 import com.steven.nightlybudget.domain.ShiftAttribution
 import com.steven.nightlybudget.domain.ShiftSchedule
 import com.steven.nightlybudget.domain.ShiftWindow
@@ -137,6 +144,8 @@ fun SettingsScreen(
     onUndo: (String, () -> Unit) -> Unit = { text, _ -> onMessage(text) },
     /** Bumped by the app when a locked option asks to open Plan & options. */
     optionsRequest: Int = 0,
+    onOptionsRequestHandled: () -> Unit = {},
+    today: java.time.LocalDate = Dates.nightDateAt(state.settings),
 ) {
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0] ?: Locale.ROOT
@@ -152,6 +161,7 @@ fun SettingsScreen(
     val sealedBackupSavedMessage = stringResource(R.string.ui_settingsscreen_sealed_backup_saved)
     var showWalkthrough by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
+    var confirmErase by remember { mutableStateOf(false) }
     var refresh by remember { mutableStateOf(0) }
     val snapshots = remember(refresh) { BudgetStore.snapshots(context) }
     val logTail = remember(refresh) { AppLog.tail(context, 6) }
@@ -186,23 +196,28 @@ fun SettingsScreen(
 
     // Keep the long settings page folded on entry; the first row still shows the cutoff and default shift.
     var openSection by rememberSaveable { mutableStateOf<String?>(null) }
+    var destination by rememberSaveable { mutableStateOf<String?>(null) }
+    val itemIndices = remember { mutableMapOf<String, Int>() }
 
     // The budget night the cards read: the tax quarter, the service estimate and the cost per mile
     // all agree with what Tonight and Plan call today.
-    val today = remember(state.settings) { Dates.nightDateAt(state.settings) }
 
     // Search over the fold-outs: a match opens its group instead of leaving the driver to scroll.
     var searchQuery by rememberSaveable { mutableStateOf("") }
     val searchResults = remember(searchQuery) { SettingsSearch.find(searchQuery) }
     val listState = rememberLazyListState()
+    BackHandler(enabled = destination != null) {
+        destination = null
+        openSection = null
+        clipboardScope.launch { listState.scrollToItem(0) }
+    }
 
     // The weekly sealed copy's test and write run off the main thread and report back here.
     var backupBusy by remember { mutableStateOf(false) }
     var backupMessage by remember { mutableStateOf<String?>(null) }
 
-    // Play Billing connects only when the options list is opened, and closes when Settings leaves.
-    // Nothing is granted here: the gateway reports what Play owns, and that answer is written
-    // through the one entitlement action.
+    // The storefront loads offers when opened. Foreground ownership is checked separately in
+    // BudgetApp, so access stays current even if Settings is never opened.
     var billingState by remember { mutableStateOf<BillingUiState>(BillingUiState.Loading) }
     val latestState by rememberUpdatedState(state)
     val billingGateway = remember {
@@ -220,23 +235,25 @@ fun SettingsScreen(
     }
     DisposableEffect(Unit) { onDispose { billingGateway.close() } }
 
-    fun jumpToSection(key: String) {
+    fun jumpToSection(key: String, itemKey: String = "$key-header") {
         searchQuery = ""
+        destination = SettingsDestination.forSection(key)?.name
         openSection = key
         clipboardScope.launch {
-            listState.scrollToItem(0)
-            val headerKey = "$key-header"
-            var steps = 0
-            while (steps++ < 80) {
-                if (listState.layoutInfo.visibleItemsInfo.any { it.key == headerKey }) break
-                if (listState.scrollBy(260f) == 0f) break
-            }
+            // Wait for the selected destination and its controls to enter the list.
+            withFrameNanos { }
+            withFrameNanos { }
+            val index = itemIndices[itemKey] ?: itemIndices["$key-header"] ?: 0
+            listState.scrollToItem(index)
         }
     }
 
     // A locked option elsewhere in the app sends the driver straight to the plans.
     LaunchedEffect(optionsRequest) {
-        if (optionsRequest > 0) jumpToSection("options")
+        if (optionsRequest > 0) {
+            jumpToSection("options")
+            onOptionsRequestHandled()
+        }
     }
 
     // Turning an alert on is the moment the driver expects it to work. The permission used to be
@@ -419,6 +436,20 @@ fun SettingsScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        itemIndices.clear()
+        var nextIndex = 0
+        fun settingItem(key: String, content: @Composable LazyItemScope.() -> Unit) {
+            val section = SettingsNavigation.sectionForItem(key)
+            val group = section?.let { SettingsDestination.forSection(it) }
+            if (key !in SettingsNavigation.globalItems && group?.name != destination) return
+            itemIndices[key] = nextIndex++
+            item(key = key) {
+                Box(Modifier.fillMaxWidth().testTag("settings-control-$key"), propagateMinConstraints = true) {
+                    content()
+                }
+            }
+        }
+        itemIndices["settings-search"] = nextIndex++
         item(key = "settings-search") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -432,6 +463,7 @@ fun SettingsScreen(
                     placeholder = { Text(stringResource(R.string.ui_settingsscreen_cutoff_backup_tax_service)) },
                     singleLine = true,
                     modifier = Modifier.weight(1f),
+                    fieldModifier = Modifier.testTag("settings-search"),
                 )
                 if (searchQuery.isNotBlank()) {
                     TextButton(
@@ -442,7 +474,7 @@ fun SettingsScreen(
             }
         }
         if (searchQuery.isNotBlank()) {
-            item(key = "settings-search-results") {
+            settingItem(key = "settings-search-results") {
                 val noSettingMatchesTemplate = stringResource(
                     R.string.ui_settingsscreen_no_setting_matches,
                 )
@@ -464,8 +496,9 @@ fun SettingsScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .heightIn(min = 48.dp)
+                                        .testTag("settings-result-${result.title}")
                                         .clickable(role = Role.Button) {
-                                            jumpToSection(result.sectionKey)
+                                            jumpToSection(result.sectionKey, result.itemKey)
                                         }
                                         .padding(vertical = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -486,7 +519,30 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "shift-header") {
+        settingItem(key = "settings-destination") {
+            if (destination == null) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SettingsDestination.entries.forEach { group ->
+                        OutlinedButton(
+                            onClick = {
+                                destination = group.name
+                                openSection = if (group == SettingsDestination.PRO) "options" else null
+                                clipboardScope.launch { listState.scrollToItem(0) }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text(group.label, modifier = Modifier.fillMaxWidth()) }
+                    }
+                }
+            } else {
+                TextButton(onClick = {
+                    destination = null
+                    openSection = null
+                    clipboardScope.launch { listState.scrollToItem(0) }
+                }) { Text(com.steven.nightlybudget.domain.DomainText.t("All settings", "Todos los ajustes")) }
+            }
+        }
+
+        settingItem(key = "shift-header") {
             CollapsibleHeader(
                 title = stringResource(R.string.ui_settingsscreen_shift_schedule_title),
                 summary = if (state.settings.nightCutoffFollowsShiftEnd) {
@@ -507,7 +563,7 @@ fun SettingsScreen(
         }
         // Shift schedule and cutoff
         if (openSection == "shift") {
-        item(key = "shift") {
+        settingItem(key = "shift") {
             PanelCard(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
                     Text(
@@ -593,6 +649,27 @@ fun SettingsScreen(
                         stringResource(R.string.ui_settingsscreen_cutoff_assigns_note),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text(stringResource(R.string.ui_planscreen_driving_days), style = MaterialTheme.typography.titleMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DayOfWeek.entries.forEach { day ->
+                            FilterChip(
+                                selected = day in state.settings.drivingDays,
+                                onClick = { actions.toggleDrivingDay(day) },
+                                label = { Text(day.getDisplayName(TextStyle.SHORT, locale).take(3)) },
+                            )
+                        }
+                    }
+                    EditableMoneyField(
+                        label = stringResource(R.string.ui_planscreen_gas_per_shift),
+                        cents = state.settings.gasAllowanceCents,
+                        onCommit = { actions.setAllowances(it, state.settings.foodAllowanceCents) },
+                    )
+                    EditableMoneyField(
+                        label = stringResource(R.string.ui_planscreen_food_per_shift),
+                        cents = state.settings.foodAllowanceCents,
+                        onCommit = { actions.setAllowances(state.settings.gasAllowanceCents, it) },
                     )
                     Spacer(Modifier.height(12.dp))
                     FormSection(
@@ -737,7 +814,7 @@ fun SettingsScreen(
 
         }
 
-        item(key = "floor-header") {
+        settingItem(key = "floor-header") {
             CollapsibleHeader(
                 title = stringResource(R.string.ui_settingsscreen_hourly_earning_floor),
                 summary = if (state.settings.nightFloorCents > 0L) {
@@ -753,7 +830,7 @@ fun SettingsScreen(
             )
         }
         if (openSection == "floor") {
-        item(key = "floor") {
+        settingItem(key = "floor") {
             PanelCard(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -790,7 +867,7 @@ fun SettingsScreen(
 
         }
 
-        item(key = "alerts-header") {
+        settingItem(key = "alerts-header") {
             val payoutDayAlert = stringResource(R.string.ui_settingsscreen_payout_day)
             val taxDeadlineAlert = stringResource(R.string.ui_settingsscreen_tax_deadline)
             val billDueAlert = stringResource(R.string.ui_settingsscreen_bill_due)
@@ -820,7 +897,7 @@ fun SettingsScreen(
         }
         if (openSection == "alerts") {
         if (!notificationsAllowed) {
-            item(key = "notification-permission") {
+            settingItem(key = "notification-permission") {
                 PanelCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
                         Text(
@@ -843,7 +920,7 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "reminder") {
+        settingItem(key = "reminder") {
             val shiftReminderLabel = stringResource(R.string.ui_settingsscreen_shift_reminder)
             PanelCard(Modifier.fillMaxWidth()) {
                 Row(
@@ -871,7 +948,7 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "pace") {
+        settingItem(key = "pace") {
             val midShiftWarningLabel = stringResource(R.string.ui_settingsscreen_mid_shift_warning)
             PanelCard(Modifier.fillMaxWidth()) {
                 Row(
@@ -913,7 +990,7 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "live") {
+        settingItem(key = "live") {
             val liveNumberTitle = stringResource(R.string.ui_settingsscreen_live_number_title)
             val liveNumberNotification = stringResource(
                 R.string.ui_settingsscreen_live_number_notification,
@@ -944,7 +1021,7 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "log-nudge") {
+        settingItem(key = "log-nudge") {
             val logMissingNightLabel = stringResource(R.string.ui_settingsscreen_log_missing_night)
             PanelCard(Modifier.fillMaxWidth()) {
                 Row(
@@ -974,7 +1051,7 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "payout-reminder") {
+        settingItem(key = "payout-reminder") {
             val reminderLabel = stringResource(R.string.ui_settingsscreen_payout_day_reminder)
             PanelCard(Modifier.fillMaxWidth()) {
                 Row(
@@ -1004,7 +1081,7 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "tax-reminder") {
+        settingItem(key = "tax-reminder") {
             val reminderLabel = stringResource(R.string.ui_settingsscreen_tax_deadline_reminder)
             PanelCard(Modifier.fillMaxWidth()) {
                 Row(
@@ -1041,7 +1118,7 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "bill-reminder") {
+        settingItem(key = "bill-reminder") {
             val reminderLabel = stringResource(R.string.ui_settingsscreen_bill_due_reminder)
             PanelCard(Modifier.fillMaxWidth()) {
                 Row(
@@ -1071,7 +1148,7 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "weekly-recap") {
+        settingItem(key = "weekly-recap") {
             val reminderLabel = stringResource(R.string.ui_settingsscreen_weekly_summary)
             PanelCard(Modifier.fillMaxWidth()) {
                 Row(
@@ -1105,7 +1182,7 @@ fun SettingsScreen(
             state.settings.payoutReminderEnabled || state.settings.taxReminderEnabled ||
             state.settings.billReminderEnabled || state.settings.weeklyRecapEnabled
         ) {
-            item(key = "battery-hint") {
+            settingItem(key = "battery-hint") {
                 val openBatterySettingsMessage = stringResource(
                     R.string.ui_settingsscreen_open_battery_settings_message,
                 )
@@ -1140,7 +1217,7 @@ fun SettingsScreen(
         }
         }
 
-        item(key = "look-header") {
+        settingItem(key = "look-header") {
             CollapsibleHeader(
                 title = stringResource(R.string.ui_settingsscreen_appearance),
                 summary = when (state.settings.themeMode) {
@@ -1153,7 +1230,7 @@ fun SettingsScreen(
             )
         }
         if (openSection == "look") {
-            item(key = "look") {
+            settingItem(key = "look") {
                 PanelCard(modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -1196,7 +1273,7 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "options-header") {
+        settingItem(key = "options-header") {
             val freeOptionsSummary = stringResource(
                 R.string.ui_settingsscreen_free_options_to_unlock,
                 ProFeature.entries.size,
@@ -1218,7 +1295,7 @@ fun SettingsScreen(
         // Play Billing shows the real plans and Play's own prices; debug builds keep the preview
         // switch, which writes the same tier field the purchase path writes.
         if (openSection == "options") {
-            item(key = "options") {
+            settingItem(key = "options") {
                 val buyProOnPhoneMessage = stringResource(
                     R.string.ui_settingsscreen_open_phone_to_buy_pro,
                 )
@@ -1229,12 +1306,12 @@ fun SettingsScreen(
                     ProStorefront(
                         state = billingState,
                         entitlements = state.settings.entitlements,
-                        onBuy = { plan: ProPlan ->
+                        onBuy = { offer ->
                             val activity = context.findActivity()
                             if (activity == null) {
                                 onMessage(buyProOnPhoneMessage)
                             } else {
-                                billingGateway.buy(activity, plan)
+                                billingGateway.buy(activity, offer)
                             }
                         },
                         onRestore = { billingGateway.restore() },
@@ -1271,7 +1348,7 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "gigs-header") {
+        settingItem(key = "gigs-header") {
             val added = state.settings.customAccounts.size
             val apps = state.platforms()
             val appsSummary = stringResource(
@@ -1304,11 +1381,8 @@ fun SettingsScreen(
         // Accounts and gig apps
         if (openSection == "gigs") {
 
-        item(key = "gigs") {
+        settingItem(key = "gigs") {
             val accountRemovedTemplate = stringResource(R.string.ui_settingsscreen_account_removed)
-            val accountRemovedUndoTemplate = stringResource(
-                R.string.ui_settingsscreen_account_removed_undo,
-            )
             val couldNotRemoveTemplate = stringResource(
                 R.string.ui_settingsscreen_could_not_remove_account,
             )
@@ -1316,9 +1390,6 @@ fun SettingsScreen(
             val accountRenamedTemplate = stringResource(R.string.ui_settingsscreen_account_renamed)
             val accountRemovedMovedTemplate = stringResource(
                 R.string.ui_settingsscreen_account_removed_moved,
-            )
-            val accountRemovedMovedUndoTemplate = stringResource(
-                R.string.ui_settingsscreen_account_removed_moved_undo,
             )
             var addingAccount by remember { mutableStateOf(false) }
             var renamingAccount by remember { mutableStateOf<Account?>(null) }
@@ -1338,15 +1409,8 @@ fun SettingsScreen(
                     blocker != null -> onMessage(blocker)
                     actions.removeAccount(account) -> onUndo(
                         String.format(Locale.getDefault(), accountRemovedTemplate, account.label),
-                    ) {
-                        actions.undoMoneyMove(
-                            String.format(
-                                Locale.getDefault(),
-                                accountRemovedUndoTemplate,
-                                account.label,
-                            ),
-                        )
-                    }
+                        actions.moneyUndoAction(),
+                    )
                     else -> onMessage(
                         String.format(Locale.getDefault(), couldNotRemoveTemplate, account.label),
                     )
@@ -1666,17 +1730,8 @@ fun SettingsScreen(
                                     Money.format(held),
                                     destination.label,
                                 ),
-                            ) {
-                                actions.undoMoneyMove(
-                                    String.format(
-                                        Locale.getDefault(),
-                                        accountRemovedMovedUndoTemplate,
-                                        account.label,
-                                        Money.format(held),
-                                        destination.label,
-                                    ),
-                                )
-                            }
+                                actions.moneyUndoAction(),
+                            )
                         } else {
                             onMessage(
                                 String.format(
@@ -1758,7 +1813,7 @@ fun SettingsScreen(
         }
 
         }
-        item(key = "bills-header") {
+        settingItem(key = "bills-header") {
             CollapsibleHeader(
                 title = stringResource(R.string.ui_settingsscreen_bills_title),
                 summary = stringResource(R.string.ui_settingsscreen_bills_summary),
@@ -1769,7 +1824,7 @@ fun SettingsScreen(
         // Bills
         if (openSection == "bills") {
 
-        item(key = "set-aside") {
+        settingItem(key = "set-aside") {
             val setAsideLabel = stringResource(R.string.ui_settingsscreen_set_aside_first)
             PanelCard(Modifier.fillMaxWidth()) {
                 Row(
@@ -1800,7 +1855,7 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "payout-timing") {
+        settingItem(key = "payout-timing") {
             PanelCard(Modifier.fillMaxWidth()) {
                 Column(
                     Modifier.fillMaxWidth().padding(16.dp),
@@ -1921,7 +1976,7 @@ fun SettingsScreen(
         }
 
         }
-        item(key = "car-header") {
+        settingItem(key = "car-header") {
             CollapsibleHeader(
                 title = stringResource(R.string.ui_settingsscreen_the_car),
                 summary = stringResource(R.string.ui_settingsscreen_the_car_summary),
@@ -1930,19 +1985,19 @@ fun SettingsScreen(
             )
         }
         if (openSection == "car") {
-            item(key = "service-due") {
+            settingItem(key = "service-due") {
                 ServiceDueCard(
                     state = state,
                     today = today,
                     onSave = actions::setServiceTracking,
                 )
             }
-            item(key = "cost-per-mile") {
+            settingItem(key = "cost-per-mile") {
                 CostPerMileCard(state = state, today = today)
             }
         }
 
-        item(key = "security-header") {
+        settingItem(key = "security-header") {
             CollapsibleHeader(
                 title = stringResource(R.string.ui_settingsscreen_privacy_security),
                 summary = stringResource(R.string.ui_settingsscreen_privacy_security_summary),
@@ -1953,7 +2008,7 @@ fun SettingsScreen(
         // Privacy & security
         if (openSection == "security") {
 
-        item(key = "lock") {
+        settingItem(key = "lock") {
             val requireUnlockLabel = stringResource(R.string.ui_settingsscreen_require_phone_unlock)
             val lockOptions = listOf(
                 0 to stringResource(R.string.ui_settingsscreen_lock_immediately),
@@ -2009,7 +2064,7 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "key") {
+        settingItem(key = "key") {
             val geminiKeyRemovedMessage = stringResource(R.string.ui_settingsscreen_gemini_key_removed)
             PanelCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
@@ -2043,7 +2098,7 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "privacy") {
+        settingItem(key = "privacy") {
             val privacyLines = listOf(
                 stringResource(R.string.ui_settingsscreen_privacy_line_storage),
                 stringResource(R.string.ui_settingsscreen_privacy_line_backup),
@@ -2069,7 +2124,7 @@ fun SettingsScreen(
         }
 
         }
-        item(key = "health-header") {
+        settingItem(key = "health-header") {
             CollapsibleHeader(
                 title = stringResource(R.string.ui_settingsscreen_health_check),
                 summary = stringResource(R.string.ui_settingsscreen_health_check_summary),
@@ -2080,12 +2135,12 @@ fun SettingsScreen(
         // Health check
         if (openSection == "health") {
 
-        item(key = "health") {
+        settingItem(key = "health") {
             SelfCheckCard(state = state, onMessage = onMessage)
         }
 
         }
-        item(key = "reports-header") {
+        settingItem(key = "reports-header") {
             CollapsibleHeader(
                 title = stringResource(R.string.ui_settingsscreen_reports),
                 summary = stringResource(R.string.ui_settingsscreen_reports_summary),
@@ -2096,7 +2151,7 @@ fun SettingsScreen(
         // Reports: the spreadsheet export and the quarterly pack for a preparer.
         if (openSection == "reports") {
 
-        item(key = "export") {
+        settingItem(key = "export") {
             PanelCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
                     Text(
@@ -2117,7 +2172,7 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "tax-pack") {
+        settingItem(key = "tax-pack") {
             TaxPackCard(
                 state = state,
                 today = today,
@@ -2129,7 +2184,7 @@ fun SettingsScreen(
 
         }
 
-        item(key = "data-header") {
+        settingItem(key = "data-header") {
             CollapsibleHeader(
                 title = stringResource(R.string.ui_settingsscreen_data_title),
                 summary = stringResource(R.string.ui_settingsscreen_data_summary),
@@ -2140,7 +2195,7 @@ fun SettingsScreen(
         // Data
         if (openSection == "data") {
 
-        item(key = "backup-restore") {
+        settingItem(key = "backup-restore") {
             PanelCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
                     Text(
@@ -2175,7 +2230,7 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "weekly-copy") {
+        settingItem(key = "weekly-copy") {
             ProGate(
                 entitlements = state.settings.entitlements,
                 feature = ProFeature.ENCRYPTED_SYNC,
@@ -2291,7 +2346,7 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "snapshots") {
+        settingItem(key = "snapshots") {
             val budgetPutBackMessage = stringResource(R.string.ui_settingsscreen_budget_put_back)
             val copyReadFailedMessage = stringResource(
                 R.string.ui_settingsscreen_copy_could_not_be_read,
@@ -2391,7 +2446,7 @@ fun SettingsScreen(
         }
 
         if (quarantined.isNotEmpty()) {
-            item(key = "quarantine") {
+            settingItem(key = "quarantine") {
                 val quarantineUnreadableTemplate = stringResource(
                     R.string.ui_settingsscreen_quarantine_unreadable,
                 )
@@ -2474,7 +2529,7 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "demo") {
+        settingItem(key = "demo") {
             val demoLoadedMessage = stringResource(R.string.ui_settingsscreen_demo_week_loaded)
             val demoFailedMessage = stringResource(R.string.ui_settingsscreen_demo_load_failed)
             PanelCard(Modifier.fillMaxWidth()) {
@@ -2520,7 +2575,19 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "walkthrough") {
+        settingItem(key = "erase") {
+            PanelCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                    Text(stringResource(R.string.gigbudget_erase_title), style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.gigbudget_erase_help), style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = { confirmErase = true }) {
+                        Text(stringResource(R.string.gigbudget_erase_title), color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        }
+
+        settingItem(key = "walkthrough") {
             PanelCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
                     Text(
@@ -2542,7 +2609,7 @@ fun SettingsScreen(
         }
 
         }
-        item(key = "widget-header") {
+        settingItem(key = "widget-header") {
             CollapsibleHeader(
                 title = stringResource(R.string.ui_settingsscreen_home_screen),
                 summary = stringResource(R.string.ui_settingsscreen_home_screen_summary),
@@ -2553,7 +2620,7 @@ fun SettingsScreen(
         // Home screen
         if (openSection == "widget") {
 
-        item(key = "widget") {
+        settingItem(key = "widget") {
             val widgetLogLabel = stringResource(R.string.ui_settingsscreen_widget_log)
             val widgetLastDidTemplate = stringResource(R.string.ui_settingsscreen_widget_last_did)
             val widgetNoAttemptMessage = stringResource(R.string.ui_settingsscreen_widget_no_attempt)
@@ -2615,7 +2682,7 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "diagnostics") {
+        settingItem(key = "diagnostics") {
             val problemLogLabel = stringResource(R.string.ui_settingsscreen_problem_log)
             val problemLogNewestTemplate = stringResource(
                 R.string.ui_settingsscreen_problem_log_newest_last,
@@ -2671,7 +2738,7 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "tonight-numbers") {
+        settingItem(key = "tonight-numbers") {
             val tonightsNumbersLabel = stringResource(R.string.ui_settingsscreen_tonights_numbers)
             val tonightsNumbersCopiedMessage = stringResource(
                 R.string.ui_settingsscreen_tonights_numbers_copied,
@@ -2688,6 +2755,12 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(8.dp))
+                    OutlinedButton(onClick = {
+                        clipboardScope.launch {
+                            clipboard.setClipEntry(textEntry("Gig Budget", Diagnostics.redacted(state)))
+                            onMessage(com.steven.nightlybudget.domain.DomainText.t("Redacted diagnostics copied.", "Diagnóstico sin datos privados copiado."))
+                        }
+                    }) { Text(stringResource(R.string.gigbudget_copy_redacted)) }
                     OutlinedButton(
                         onClick = {
                             clipboardScope.launch {
@@ -2712,7 +2785,8 @@ fun SettingsScreen(
         }
 
         }
-        item(key = "release-header") {
+        if (BuildConfig.DEBUG) {
+        settingItem(key = "release-header") {
             CollapsibleHeader(
                 title = stringResource(R.string.ui_settingsscreen_release_readiness),
                 summary = stringResource(R.string.ui_settingsscreen_release_readiness_summary),
@@ -2723,7 +2797,7 @@ fun SettingsScreen(
         // Release readiness
         if (openSection == "release") {
 
-        item(key = "release") {
+        settingItem(key = "release") {
             val targetSdk = context.applicationInfo.targetSdkVersion
             PanelCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
@@ -2767,7 +2841,9 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "version") {
+        }
+
+        settingItem(key = "version") {
             Text(
                 stringResource(R.string.ui_settingsscreen_version_footer, BuildConfig.VERSION_NAME),
                 style = MaterialTheme.typography.labelSmall,
@@ -2893,6 +2969,36 @@ fun SettingsScreen(
         WalkthroughDialog(onDismiss = { showWalkthrough = false })
     }
 
+    if (confirmErase) {
+        var confirmation by remember { mutableStateOf("") }
+        val word = stringResource(R.string.gigbudget_erase_word)
+        val failed = stringResource(R.string.gigbudget_erase_failed)
+        AlertDialog(
+            onDismissRequest = { confirmErase = false },
+            title = { Text(stringResource(R.string.gigbudget_erase_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.gigbudget_erase_help))
+                    Text(stringResource(R.string.gigbudget_erase_confirm, word))
+                    OutlinedTextField(value = confirmation, onValueChange = { confirmation = it }, singleLine = true)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = confirmation.trim().equals(word, ignoreCase = true),
+                    onClick = {
+                        val cleared = runCatching {
+                            context.getSystemService(android.app.ActivityManager::class.java)?.clearApplicationUserData() == true
+                        }.getOrDefault(false)
+                        if (!cleared) onMessage(failed)
+                        confirmErase = false
+                    },
+                ) { Text(stringResource(R.string.gigbudget_erase_title), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmErase = false }) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) } },
+        )
+    }
+
     if (confirmClear) {
         val allDataClearedMessage = stringResource(R.string.ui_settingsscreen_all_data_cleared)
         val couldNotClearDataMessage = stringResource(R.string.ui_settingsscreen_could_not_clear_data)
@@ -2910,7 +3016,7 @@ fun SettingsScreen(
                         confirmClear = false
                         onMessage(couldNotClearDataMessage)
                     }
-                }) { Text(stringResource(R.string.ui_settingsscreen_clear_everything)) }
+                }) { Text(stringResource(R.string.ui_settingsscreen_clear_all)) }
             },
             dismissButton = { TextButton(onClick = { confirmClear = false }) { Text(stringResource(R.string.ui_backupbalancecard_cancel)) } },
         )
@@ -3357,7 +3463,7 @@ private fun restorePreviewText(preview: BudgetStore.SnapshotInfo): String {
 }
 
 @Composable
-private fun importPreviewText(diff: BackupDiff?): String {
+internal fun importPreviewText(diff: BackupDiff?): String {
     val finalNote = stringResource(R.string.ui_settingsscreen_import_final_note)
     if (diff == null) return finalNote
     val billsAfter = if (diff.billsAfter == 1) {
@@ -3642,7 +3748,9 @@ private fun settingsClock(hour: Int): String = when {
 internal fun settingsDateTime(epochMillis: Long): String {
     val local = java.time.Instant.ofEpochMilli(epochMillis)
         .atZone(java.time.ZoneId.systemDefault())
-    return "${Dates.short(local.toLocalDate())} at ${Dates.clockLabel(local.toLocalTime())}"
+    val date = Dates.short(local.toLocalDate())
+    val time = Dates.clockLabel(local.toLocalTime())
+    return com.steven.nightlybudget.domain.DomainText.t("$date at $time", "$date a las $time")
 }
 
 /**

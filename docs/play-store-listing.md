@@ -9,7 +9,7 @@ A working checklist to put Gig Budget on Google Play. Facts here come from this 
 - **App name:** Gig Budget
 - **Application ID:** `com.steven.nightlybudget` (ask before first upload: it can never change)
 - **Category:** Finance
-- **Contact email:** `<owner email>` (the Play Console account email works)
+- **Contact email:** Owner must supply a monitored support email before submission.
 - **Privacy policy URL:** `https://saappleg.github.io/GigBudget/privacy.html` — the page is
   `docs/privacy.html` in this repo, which GitHub Pages serves from `docs/`. **verify** that Pages is
   enabled for `main` → `/docs` before submission.
@@ -22,7 +22,8 @@ A working checklist to put Gig Budget on Google Play. Facts here come from this 
 
 > Gig Budget turns the bills you owe into a target for each shift you drive.
 >
-> Every bill is split across the driving days you have scheduled before it is due. Open the app
+> Bills are planned across eligible driving days before their deadlines. Overdue bills without an
+> active grace period stay due until paid. Open the app
 > and Tonight shows what is still needed, what is covered, what is left and what one hour of the
 > shift has to pay. Start the shift clock and the same figure stays in the notification shade, on
 > the home-screen widget and on a Quick Settings tile.
@@ -104,8 +105,9 @@ Play asks what data the app collects or shares. Answer from the code, not from i
   developer. Not collected.
 - **Purchases**: Pro purchases are processed by Google Play Billing; the app stores only the
   tier, unlocked features and trial end, not payment details. Play handles the purchase data.
-- **Data deletion:** there is no account. All data can be cleared in Settings → Clear all data.
-  No account-deletion URL is needed — **verify**.
+- **Data deletion:** there is no account. Settings → Backup & data offers a reversible budget
+  reset and a separate permanent local erase. External backups and Play purchases remain.
+  Verify the account-deletion declaration in Play Console.
 - **Ads:** no ad SDK. Declare "No ads".
 - **Security practices:** data is encrypted in transit (HTTPS for Plaid Worker and Gemini) and
   at rest only where described above. The developer cannot access budget data.
@@ -142,8 +144,8 @@ Testing notes:
   in both cases.
 - Pending purchases (for example cash payment in a store) grant nothing until Play reports them
   purchased. "Restore purchases" re-queries Play.
-- Billing 7 does not report a trial-end timestamp, so a trial is never inferred; an existing
-  trial end is kept only while a subscription is active.
+- Play purchase records do not report a trial-end timestamp. The app does not infer one and
+  keeps an existing trial end only while a subscription is active.
 
 ## 6. Release steps
 
@@ -160,11 +162,11 @@ Testing notes:
    financial-features declaration (**verify** current Play rules for budgeting apps).
 6. Promote internal → closed → open testing → production once the checks pass.
 
-Current build in this tree: versionName `11.75`, versionCode `144`.
+Current build in this tree: versionName `11.81`, versionCode `150`.
 
 ## 7. Open gaps
 
-- **Done in the repo for 11.69:** the privacy policy page (`docs/privacy.html`), the feature
+- **In the repository:** the privacy policy page (`docs/privacy.html`), the feature
   graphic (`docs/feature-graphic.png`), the listing screenshots (`docs/screenshots/`, composed from
   rendered app screens — replace with device captures when one is available) and the updated
   download page (`docs/index.html`).
@@ -172,9 +174,10 @@ Current build in this tree: versionName `11.75`, versionCode `144`.
   the three products, data safety, content rating, testing track and a licensed test account.
   Publish `docs/` with GitHub Pages first, then paste the privacy policy URL above.
 - **Phone pass and Play internal test:** install the signed AAB on a real phone, check the
-  payout/tax reminders, Spanish locale, Pro gates and the four main tabs, then upload to the
+  payout/tax reminders, Spanish locale, Pro gates and the five main tabs, then upload to the
   internal testing track. Neither can be done from this repository.
-- **Emulator check:** the 14 instrumented tests pass on an API 36 x86_64 emulator, including the account dialogs and the follow-up tax-pack and payout flows; the Spanish locale was also opened on that emulator. A real-phone pass remains open.
+- **Emulator check:** the local audit passed 16 instrumented tests on an API 36 arm64 emulator.
+  Check Spanish and the remaining device flows on a real phone before submission.
 - **Public Plaid launch path:** the bank-link card is hidden in release builds unless a phone
   already saved the private connection. Per-user auth, server-side token ownership, consent
   revocation, Plaid Production approval and monitoring are listed in `docs/bank-balance-sync.md`

@@ -194,7 +194,7 @@ object LiveTonight {
         val notification = builder.build()
 
         runCatching {
-            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
+            PrivateNotifications.post(context, NOTIFICATION_ID, notification)
         }.onFailure { AppLog.record(context, "live notification", it) }
     }
 

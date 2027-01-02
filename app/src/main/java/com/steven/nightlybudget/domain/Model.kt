@@ -1292,6 +1292,12 @@ data class AppState(
         return null
     }
     fun pendingBalance(account: Account): Long = pending[account] ?: 0L
+
+    /** Pending earnings cannot be spent until payout. Advances remain usable in their account. */
+    fun availableIn(account: Account): Long {
+        val held = if (payoutTiming(account) == PayoutTiming.WEEKLY) pendingBalance(account) else 0L
+        return (balance(account) - held.coerceAtLeast(0L)).coerceAtLeast(0L)
+    }
     fun backupBalanceLimit(account: Account): Long =
         if (BackupBalancePrograms.supports(account)) settings.backupBalanceLimits[account] ?: 0L else 0L
     fun backupBalanceOwed(account: Account): Long =
@@ -1333,9 +1339,13 @@ data class AppState(
      * been paid toward it and any money reserved for it. It is the figure the balances screen shows
      * beside the money, so a cost that has already been paid is not still being asked for.
      */
-    fun neededForEverything(): Long = items
+    fun neededForEverything(today: LocalDate = Dates.nightDateAt(settings)): Long = items
         .filter { !it.closed && !it.paused }
-        .sumOf { remainingFor(it) }
+        .sumOf { item ->
+            val end = today.plusDays(TargetEngine.SOON_DAYS.toLong() - 1)
+            val renewals = BillOccurrences.through(item, end.minusDays(TargetEngine.SOON_DAYS.toLong() - 1), end).drop(1)
+            remainingFor(item) + renewals.sumOf { it.cents }
+        }
 
     /** Gas and food that still need protecting across scheduled nights in the visible week. */
     fun scheduledAllowanceNeed(target: TargetResult): Long = target.week
@@ -1344,7 +1354,7 @@ data class AppState(
 
     /** Money left after open bills and near-term gas and food have been protected. */
     fun safeToSpend(target: TargetResult): Long =
-        (unassigned() - neededForEverything() - scheduledAllowanceNeed(target)).coerceAtLeast(0L)
+        (unassigned() - neededForEverything(target.today) - scheduledAllowanceNeed(target)).coerceAtLeast(0L)
 
     /**
      * Gas money spent on one day. A day with a pump receipt is described by the receipt, so a rough

@@ -43,7 +43,7 @@ object PaySuggest {
             )
         }
         val named = item.payingAccount
-        if (named != null && state.balance(named) >= owed) {
+        if (named != null && state.availableIn(named) >= owed) {
             return PaySuggestion(
                 allocations = mapOf(named to owed),
                 owedCents = owed,
@@ -58,7 +58,7 @@ object PaySuggest {
         // suggestion does not spend money another bill is waiting on.
         val committed = committedByAccount(state, today, excluding = item.id)
         val free = state.allAccounts().associateWith { account ->
-            (state.balance(account) - committed[account].orZero()).coerceAtLeast(0L)
+            (state.availableIn(account) - committed[account].orZero()).coerceAtLeast(0L)
         }
         val sole = state.allAccounts().filter { free.getValue(it) >= owed }.minByOrNull { free.getValue(it) }
         if (sole != null) {
@@ -88,7 +88,7 @@ object PaySuggest {
             )
         }
         // The reserved money is not enough. Fall back to the plain balances, and be clear about it.
-        val plain = state.allAccounts().associateWith { state.balance(it) }
+        val plain = state.allAccounts().associateWith { state.availableIn(it) }
         val fallback = split(owed, plain)
         return PaySuggestion(
             allocations = fallback.first,

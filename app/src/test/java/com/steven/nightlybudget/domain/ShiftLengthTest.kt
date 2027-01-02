@@ -53,7 +53,7 @@ class ShiftLengthTest {
         assertEquals(360, number.shiftMinutes)
         assertEquals(300, number.leftMinutes)
         assertEquals("5h left", number.leftLabel)
-        assertEquals(37_171L * 60L / 300L, number.perHourCents)
+        assertEquals((37_171L * 60L + 299L) / 300L, number.perHourCents)
     }
 
     @Test

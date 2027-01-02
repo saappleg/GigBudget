@@ -30,6 +30,7 @@ data class HorizonReading(
     val nightsLeft: Int,
     /** The same total read at the only rate a driver can act on. */
     val perNightCents: Long,
+    val asOf: LocalDate = LocalDate.now(),
 ) {
     val totalCents: Long get() = rows.sumOf { it.cents }
     val isEmpty: Boolean get() = rows.isEmpty()
@@ -54,47 +55,14 @@ object Horizon {
         val rows = state.items
             .filter { !it.closed && !it.paused }
             .flatMap { item ->
-                val scheduled = Repeat.schedule(item, limit = span + 2).mapNotNull { occurrence ->
-                    if (occurrence.date.isBefore(today) || occurrence.date.isAfter(end)) {
-                        null
-                    } else {
-                        HorizonRow(
-                            date = occurrence.date,
-                            name = item.name,
-                            // The occurrence due now carries only what is still owed on it: a bill
-                            // already half paid must not be projected as if nothing had left.
-                            cents = if (occurrence.number == item.repeatPaid + 1) {
-                                item.amountDueCents
-                            } else {
-                                item.currentAmountCents
-                            },
-                            number = occurrence.number,
-                            last = occurrence.last,
-                            runningCents = 0L,
-                            itemId = item.id,
-                        )
-                    }
+                BillOccurrences.through(item, today, end).map { occurrence ->
+                    HorizonRow(
+                        date = occurrence.date, name = item.name, cents = occurrence.cents,
+                        number = occurrence.number,
+                        last = Repeat.nextAfter(occurrence.date, item, occurrence.number) == null,
+                        runningCents = 0L, itemId = item.id,
+                    )
                 }
-                // A one-off bill is still a payment on the books: a single insurance renewal three
-                // weeks out belongs on the month's list even though it never repeats.
-                val once = if (Repeat.isRepeat(item)) {
-                    emptyList()
-                } else {
-                    listOfNotNull(item.due)
-                        .filter { !it.isBefore(today) && !it.isAfter(end) }
-                        .map { date ->
-                            HorizonRow(
-                                date = date,
-                                name = item.name,
-                                cents = item.amountDueCents,
-                                number = item.repeatPaid + 1,
-                                last = true,
-                                runningCents = 0L,
-                                itemId = item.id,
-                            )
-                        }
-                }
-                scheduled + once
             }
             .sortedWith(compareBy({ it.date }, { it.name }))
         var running = 0L
@@ -111,6 +79,7 @@ object Horizon {
         val total = counted.sumOf { it.cents }
         return HorizonReading(
             days = span,
+            asOf = today,
             weeks = grouped,
             rows = counted,
             nightsLeft = nights,

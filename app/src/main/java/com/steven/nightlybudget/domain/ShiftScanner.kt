@@ -53,7 +53,7 @@ object ShiftScanner {
     private const val MIN_CENTS = 100L
     private const val MAX_CENTS = 500_000L
 
-    private val money = Regex("""\$\s?(\d{1,5}(?:\.\d{1,2})?)""")
+    private val money = Regex("""\$\s?(\d{1,5}(?:[.,]\d{1,2})?)(?![\d.,])""")
     private val weekday = Regex(
         """\b(mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)(?:day|sday|nesday|rsday|urday)?\b""",
         RegexOption.IGNORE_CASE,
@@ -208,5 +208,5 @@ object ShiftScanner {
         else -> null
     }
 
-    private fun cents(raw: String): Long? = Money.parseToCents(raw)
+    private fun cents(raw: String): Long? = Money.parseToCents(raw.replace(',', '.'))
 }

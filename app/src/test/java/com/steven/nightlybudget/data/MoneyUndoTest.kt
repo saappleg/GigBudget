@@ -256,6 +256,42 @@ class MoneyUndoTest {
     }
 
     @Test
+    fun `identical moves have different undo tokens`() {
+        val repo = repository()
+        repo.setBalances(mapOf(Account.BANK to 2_000L))
+        repo.logSpend("Toll", 500L, Account.BANK)
+        val first = repo.moneyUndoToken()
+        repo.logSpend("Toll", 500L, Account.BANK)
+        val second = repo.moneyUndoToken()
+        assertNotNull(first)
+        assertNotNull(second)
+        assertTrue(first != second)
+        assertNull(repo.undoMoneyMove(first))
+        assertEquals(1_000L, repo.state.value.balance(Account.BANK))
+        assertNotNull(repo.undoMoneyMove(second))
+        assertEquals(1_500L, repo.state.value.balance(Account.BANK))
+    }
+
+    @Test
+    fun `pending payouts cannot fund recorded costs`() {
+        val repo = repository()
+        repo.replaceAll(repo.state.value.copy(
+            settings = repo.state.value.settings.copy(payoutTimings = mapOf(Account.UBER to PayoutTiming.WEEKLY)),
+            balances = mapOf(Account.UBER to 10_000L),
+            pending = mapOf(Account.UBER to 8_000L),
+        ))
+        val before = repo.state.value
+        assertNull(repo.logSpend("Toll", 2_001L, Account.UBER))
+        repo.logFood(2_001L, Account.UBER)
+        assertNull(repo.logFillUp(com.steven.nightlybudget.domain.FillUp(
+            id = "fuel", date = "2027-01-04", gallonsThousandths = 1_000, costCents = 2_001L, account = Account.UBER,
+        )))
+        assertEquals(before, repo.state.value)
+        assertNotNull(repo.logSpend("Toll", 2_000L, Account.UBER))
+        assertEquals(8_000L, repo.state.value.balance(Account.UBER))
+    }
+
+    @Test
     fun `any other write drops the step`() {
         val repo = repository()
         repo.setBalances(mapOf(Account.BANK to 9_000L))

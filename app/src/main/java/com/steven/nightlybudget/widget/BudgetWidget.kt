@@ -448,6 +448,18 @@ class BudgetWidgetReceiver : AppWidgetProvider() {
                 // The widget follows the same cut-off the screen does, so it cannot call a new night
                 // tonight while the app still shows the one that is running.
                 val state = BudgetStore.load(context)
+                if (state.settings.securityLockEnabled) {
+                    val open = PendingIntent.getActivity(
+                        context, 0, Intent(context, MainActivity::class.java),
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    )
+                    ids.forEach { id ->
+                        val views = RemoteViews(context.packageName, R.layout.budget_widget_locked)
+                        views.setOnClickPendingIntent(R.id.widget_locked, open)
+                        manager.updateAppWidget(id, views)
+                    }
+                    return
+                }
                 val nowMillis = System.currentTimeMillis()
                 val target = widgetDisplayTarget(state, nowMillis)
                 ids.forEach { id ->

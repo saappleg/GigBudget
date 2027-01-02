@@ -19,10 +19,15 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 
 interface AppActions {
+    fun saveAction(action: () -> Unit): Boolean
     fun setBalance(account: Account, cents: Long)
 
     /** Applies all four account balances at once so every tracker recomputes in one step. */
     fun setBalances(balances: Map<Account, Long>): Boolean
+    fun completeSetup(
+        days: Set<DayOfWeek>, gas: Long, food: Long, payoutDay: DayOfWeek, balances: Map<Account, Long>,
+        firstBill: BudgetItem? = null,
+    ): Boolean
     fun transfer(from: Account, to: Account, cents: Long, feeCents: Long = 0L): Boolean
     fun setAllowances(gasCents: Long, foodCents: Long)
     fun setCutoffHour(hour: Int)
@@ -87,6 +92,7 @@ interface AppActions {
 
     fun logShift(shift: Shift)
     fun logShifts(shifts: List<Shift>)
+    fun importShifts(amends: List<Shift>, additions: List<Shift>): Boolean
     fun updateShift(shift: Shift)
     fun deleteShift(id: String)
 
@@ -170,10 +176,11 @@ interface AppActions {
 
     /** What the one-step money undo would put back, or null when there is nothing to undo. */
     fun moneyUndoLabel(): String?
+    fun moneyUndoToken(): String?
 
     /**
-     * Puts the accounts back the way they were before the last money move. Pass the label kept for
-     * one move to put back only that move; null puts back whatever money move is still the last.
+     * Puts the accounts back before the last money move. Pass its token to bind the action to
+     * that move. A null token puts back the current move.
      */
     fun undoMoneyMove(expected: String? = null): String?
 
@@ -327,6 +334,10 @@ interface AppActions {
 }
 
 object NoopActions : AppActions {
+    override fun completeSetup(
+        days: Set<DayOfWeek>, gas: Long, food: Long, payoutDay: DayOfWeek, balances: Map<Account, Long>,
+        firstBill: BudgetItem?,
+    ): Boolean = true
     override fun setBalance(account: Account, cents: Long) = Unit
     override fun setBalances(balances: Map<Account, Long>) = true
     override fun transfer(from: Account, to: Account, cents: Long, feeCents: Long): Boolean = false
@@ -366,8 +377,10 @@ object NoopActions : AppActions {
     override fun reserve(itemId: String, cents: Long) = Unit
     override fun releaseReservation(itemId: String, cents: Long) = Unit
     override fun markPaid(itemId: String, allocations: Map<Account, Long>, paidOn: LocalDate): Boolean = true
+    override fun saveAction(action: () -> Unit) = false
     override fun logShift(shift: Shift) = Unit
     override fun logShifts(shifts: List<Shift>) = Unit
+    override fun importShifts(amends: List<Shift>, additions: List<Shift>) = false
     override fun updateShift(shift: Shift) = Unit
     override fun deleteShift(id: String) = Unit
     override fun logOffer(offer: Offer) = Unit
@@ -401,6 +414,7 @@ object NoopActions : AppActions {
     override fun setOnceAmount(itemId: String, cents: Long?) = Unit
     override fun reconcile(actual: Map<Account, Long>) = Unit
     override fun moneyUndoLabel(): String? = null
+    override fun moneyUndoToken(): String? = null
     override fun undoMoneyMove(expected: String?): String? = null
     override fun setVehicle(
         electric: Boolean,
@@ -458,4 +472,10 @@ object NoopActions : AppActions {
     override fun replaceAll(state: com.steven.nightlybudget.domain.AppState): Boolean = true
     override fun importBackup(state: com.steven.nightlybudget.domain.AppState): Boolean = true
     override fun undoLastRestore(): Boolean = true
+}
+
+/** Capture the current move before showing an Undo action. */
+fun AppActions.moneyUndoAction(): () -> Unit {
+    val token = moneyUndoToken()
+    return { if (token != null) undoMoneyMove(token); Unit }
 }

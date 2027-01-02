@@ -23,6 +23,21 @@ import java.time.ZoneId
  * show on screen: no Gemini key, no notes, no balances beyond the four the driver sees.
  */
 object Diagnostics {
+    /** Safe to share with support. Excludes names, balances, dates, logs and account identifiers. */
+    fun redacted(state: AppState): String {
+        val nowMillis = System.currentTimeMillis()
+        val now = Instant.ofEpochMilli(nowMillis).atZone(ZoneId.systemDefault()).toLocalDateTime()
+        val today = Dates.nightDateAt(state.settings, nowMillis)
+        val target = TargetEngine.compute(state, today, now.toLocalTime(), now, nowMillis)
+        val issues = com.steven.nightlybudget.domain.TargetAudit.problems(state, target, nowMillis)
+        return buildString {
+            appendLine("Gig Budget redacted diagnostics")
+            appendLine("Open bills: ${state.items.count { !it.closed && !it.paused }}")
+            appendLine("Planned dates: ${target.plannedNights.size}")
+            appendLine("Arithmetic checks: ${if (issues.isEmpty()) "passed" else "needs attention"}")
+            issues.forEach { appendLine(it.replace(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}"), "[date]")) }
+        }
+    }
     fun snapshot(
         context: Context,
         state: AppState,
@@ -41,14 +56,12 @@ object Diagnostics {
         // they differ, so a report taken in those hours still says when it was taken.
         val today = Dates.nightDateAt(state.settings, momentMillis)
         val calendar = moment.toLocalDate()
-        val number = Tonight.of(
-            state,
-            today,
-            onBreak = state.activeBreakStartedAt != null,
-            now = momentMillis,
-        )
         val plan = TargetEngine.compute(state, today, moment.toLocalTime(), moment, momentMillis)
-        val next = plan.nextShift
+        val number = Tonight.display(
+            state, today, onBreak = state.activeBreakStartedAt != null,
+            now = momentMillis, calculatedTarget = plan,
+        )
+        val next = number.plan
         val overdueIds = plan.items.filter { it.catchUp }.mapTo(mutableSetOf()) { it.item.id }
         val graceIds = plan.items.filter { it.inGrace }.mapTo(mutableSetOf()) { it.item.id }
         val nudge = Nudges.balanceCheck(state, today)
@@ -143,7 +156,14 @@ object Diagnostics {
                 append(" · ")
                 append(item.dueLabel)
                 append(" · ")
-                append(Money.format(item.currentAmountCents))
+                append("original ${Money.format(item.amountCents)}")
+                if (item.onceAmountCents != null) append(" · override ${Money.format(item.currentAmountCents)}")
+                append(" · owed ${Money.format(item.amountDueCents)}")
+                item.graceUntil?.let { append(" · grace ends ${Dates.short(it)}") }
+                plan.items.firstOrNull { it.item.id == item.id }?.let { pressure ->
+                    append(" · eligible ")
+                    append(pressure.fundingNights.joinToString { Dates.short(it) }.ifEmpty { "none" })
+                }
                 if (item.paidTowardCents > 0L) {
                     append(" · paid toward ${Money.format(item.paidTowardCents)}")
                     append(" · owed ${Money.format(item.amountDueCents)}")
@@ -178,9 +198,14 @@ object Diagnostics {
             appendLine()
             appendLine("— nightly math —")
             val check = NightlyMathCheck.last(context)
-            if (check == null) appendLine("No background check recorded") else {
-                appendLine("budget date ${check.date} · ${if (check.problems.isEmpty()) "passed" else "needs attention"}")
+            if (check == null) appendLine("No check recorded") else {
+                appendLine("budget date ${check.date} · checked ${Instant.ofEpochMilli(check.checkedAtMillis).atZone(ZoneId.systemDefault())} · ${check.source}")
+                appendLine(if (NightlyMathCheck.isCurrent(check, state, momentMillis)) "current" else "cached")
                 check.problems.forEach { appendLine(it) }
+            }
+            for (source in listOf(NightlyMathCheck.Source.SCHEDULED, NightlyMathCheck.Source.ON_DEMAND)) {
+                val at = NightlyMathCheck.lastCheckedAt(context, source)
+                appendLine("${source.name}: ${at?.let { Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()) } ?: "never"}")
             }
             appendLine()
             appendLine("— problem log —")

@@ -179,4 +179,15 @@ class StatsTest {
         assertEquals(null, insights.bestNight)
         assertEquals(0f, insights.uberShare, 0.001f)
     }
+    @Test fun `legacy nights without account activity are marked incomplete`() {
+        val today = LocalDate.of(2026, 3, 30)
+        val state = AppState(shifts = listOf(Shift("legacy", Dates.key(today), uberCents = 10_000L)))
+        assertTrue(Kept.read(state, today).historyIncomplete)
+        val event = MoneyActivity(
+            "logged", today.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli(),
+            "Shift", mapOf(Account.UBER to 10_000L),
+        )
+        assertFalse(Kept.read(state.copy(activity = listOf(event)), today).historyIncomplete)
+    }
+
 }

@@ -7,6 +7,7 @@ data class SettingsSearchResult(
     val title: String,
     val sectionKey: String,
     val sectionTitle: String,
+    val itemKey: String = sectionKey,
 )
 
 /**
@@ -51,7 +52,7 @@ object SettingsSearch {
             "shift",
             listOf(
                 "shift", "start", "end", "cutoff", "cut-off", "budget day", "hours",
-                "per-night", "copy times", "window", "default shift", "quick shift length",
+                "per-night", "copy times", "window", "default shift", "quick shift length", "driving days", "gas allowance", "food allowance",
                 "turno", "horario", "inicio", "fin", "corte", "día de presupuesto", "horas",
                 "por noche", "copiar horas", "ventana", "turno predeterminado", "duración",
             ),
@@ -153,7 +154,7 @@ object SettingsSearch {
             "options",
             listOf(
                 "pro", "plan", "options", "billing", "subscription", "purchase", "upgrade",
-                "buy", "trial", "unlock",
+                "buy", "trial", "unlock", "manage subscription",
                 "opciones", "facturación", "suscripción", "compra", "mejorar", "comprar",
                 "prueba", "desbloquear",
             ),
@@ -203,7 +204,7 @@ object SettingsSearch {
             "Horario de pago por app",
             "bills",
             listOf(
-                "payout", "instant", "weekly", "pending", "timing", "bills",
+                "payout", "instant", "instant fee", "weekly", "pending", "timing", "bills",
                 "pago", "instantáneo", "semanal", "pendiente", "horario", "facturas",
             ),
         ),
@@ -223,7 +224,7 @@ object SettingsSearch {
             "car",
             listOf(
                 "cost per mile", "wear", "upkeep", "repairs", "tyres", "insurance",
-                "vehicle", "car", "mileage",
+                "vehicle", "car", "mileage", "mileage deduction",
                 "costo por milla", "desgaste", "mantenimiento", "reparaciones", "llantas",
                 "seguro", "vehículo", "auto", "millaje", "millas",
             ),
@@ -314,11 +315,17 @@ object SettingsSearch {
             ),
         ),
         Entry(
+            "Erase local app data",
+            "Eliminar datos locales",
+            "data",
+            listOf("erase", "wipe", "delete", "permanent", "clear app data", "borrar", "eliminar", "permanente"),
+        ),
+        Entry(
             "Demonstration data",
             "Datos de demostración",
             "data",
             listOf(
-                "demo", "clear", "wipe", "erase", "reset",
+                "demo", "clear", "clear all", "reset",
                 "demostración", "borrar", "limpiar", "reiniciar", "eliminar",
             ),
         ),
@@ -356,13 +363,22 @@ object SettingsSearch {
             ),
         ),
         Entry(
-            "Release readiness",
-            "Preparación para publicación",
-            "release",
-            listOf(
-                "version", "release", "build", "signed", "target sdk",
-                "versión", "lanzamiento", "compilación", "firmado", "sdk objetivo", "publicar",
-            ),
+            "Tax reminder",
+            "Recordatorio de impuestos",
+            "alerts",
+            listOf("tax reminder", "tax deadline", "notification", "impuestos", "recordatorio", "notificación"),
+        ),
+        Entry(
+            "Payout reminder",
+            "Recordatorio de pago",
+            "alerts",
+            listOf("payout reminder", "weekly payout", "notification", "pago", "recordatorio", "notificación"),
+        ),
+        Entry(
+            "Restore purchases",
+            "Restaurar compras",
+            "options",
+            listOf("restore purchases", "google play", "restaurar compras", "compras"),
         ),
     )
 
@@ -383,13 +399,51 @@ object SettingsSearch {
                 entry to haystack
             }
             .filter { (_, haystack) -> tokens.all { token -> haystack.contains(token) } }
-            .map { (entry, _) ->
-                SettingsSearchResult(
-                    title = if (DomainText.isSpanish) entry.titleEs else entry.title,
-                    sectionKey = entry.sectionKey,
-                    sectionTitle = sectionTitles[entry.sectionKey].orEmpty(),
-                )
-            }
+            .map { (entry, _) -> entry.result() }
             .toList()
     }
+
+    /** The same destinations used by search, for navigation checks and discoverability. */
+    fun all(): List<SettingsSearchResult> = entries.map { it.result() }
+
+    private fun Entry.result(): SettingsSearchResult =
+        SettingsSearchResult(
+            title = if (DomainText.isSpanish) titleEs else title,
+            sectionKey = sectionKey,
+            sectionTitle = sections[sectionKey].orEmpty(),
+            itemKey = when (title) {
+                "Per-night hours", "Shift schedule" -> "shift"
+                "Hourly earning floor" -> "floor"
+                "Shift reminder" -> "reminder"
+                "Mid-shift warning" -> "pace"
+                "Tonight's number notification" -> "live"
+                "Remind me to log a missing night" -> "log-nudge"
+                "Bill due reminder" -> "bill-reminder"
+                "Tax reminder" -> "tax-reminder"
+                "Payout reminder" -> "payout-reminder"
+                "Restore purchases" -> "options"
+                "Weekly summary" -> "weekly-recap"
+                "Battery optimisation" -> "battery-hint"
+                "Set money aside first" -> "set-aside"
+                "Payout timing by app" -> "payout-timing"
+                "Service due" -> "service-due"
+                "Measured cost per mile" -> "cost-per-mile"
+                "Require phone unlock" -> "lock"
+                "Gemini key" -> "key"
+                "What leaves this phone" -> "privacy"
+                "Health check" -> "health"
+                "CSV export" -> "export"
+                "Quarterly tax pack" -> "tax-pack"
+                "Backup & restore" -> "backup-restore"
+                "Weekly sealed copy" -> "weekly-copy"
+                "Restore points" -> "snapshots"
+                "Demonstration data" -> "demo"
+                "Erase local app data" -> "erase"
+                "Setup walkthrough" -> "walkthrough"
+                "Widget" -> "widget"
+                "Problem log" -> "diagnostics"
+                "Tonight's numbers" -> "tonight-numbers"
+                else -> sectionKey
+            },
+        )
 }

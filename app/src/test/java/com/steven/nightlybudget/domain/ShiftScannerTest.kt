@@ -108,4 +108,9 @@ class ShiftScannerTest {
         assertEquals(2, nights.size)
         assertEquals(9_000L, nights.sumOf { it.cents })
     }
+    @Test fun `decimal commas are read as cents without truncation`() {
+        assertEquals(1250L, ShiftScanner.parse("Mon $12,50", today).single().cents)
+        assertTrue(ShiftScanner.parse("Mon $1,23.45", today).isEmpty())
+    }
+
 }

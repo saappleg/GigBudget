@@ -51,21 +51,25 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.steven.nightlybudget.data.BudgetStore
+import com.steven.nightlybudget.data.PlayBillingGateway
 import com.steven.nightlybudget.domain.Account
 import com.steven.nightlybudget.domain.AppState
 import com.steven.nightlybudget.domain.Dates
@@ -193,6 +197,29 @@ fun BudgetApp(
     if (!state.settings.onboarded) {
         OnboardingScreen(state = state, actions = actions, modifier = modifier.fillMaxSize())
         return
+    }
+
+    if (todayOverride == null) {
+        // Recheck ownership whenever the app returns to the foreground, even if
+        // the storefront has never been opened. Offline failures keep the last answer.
+        val context = LocalContext.current
+        val lifecycle = LocalLifecycleOwner.current
+        val latestState by rememberUpdatedState(state)
+        val latestActions by rememberUpdatedState(actions)
+        DisposableEffect(context, lifecycle) {
+            val gateway = PlayBillingGateway(
+                context, { latestState.settings.entitlements }, {},
+                { grant -> latestActions.applyEntitlements(grant.tier, grant.permanent, grant.trialEndsAtMillis) },
+            )
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) runCatching { gateway.start(ownershipOnly = true) }
+            }
+            lifecycle.lifecycle.addObserver(observer)
+            onDispose {
+                lifecycle.lifecycle.removeObserver(observer)
+                gateway.close()
+            }
+        }
     }
 
     if (todayOverride == null) {
@@ -366,14 +393,14 @@ fun BudgetApp(
     // A tab tap is a placement, not a press: the system's segment tick confirms it without a
     // second sound, and nothing buzzes when the tap lands on the tab already showing.
     val taps = rememberTaps()
-    val nextShiftLine = if (target.nextShift == null) {
-        stringResource(R.string.ui_budgetapp_no_night_planned)
-    } else {
-        stringResource(
-            R.string.ui_budgetapp_next_shift,
-            Dates.relative(target.nextShift.date, today),
-        )
-    }
+    val nextShiftLine = target.nextShift?.let { shift ->
+        val date = Dates.short(shift.date)
+        if (shift.date == today) {
+            com.steven.nightlybudget.domain.DomainText.t("Work night · $date", "Noche de trabajo · $date")
+        } else {
+            stringResource(R.string.ui_budgetapp_next_shift, date)
+        }
+    } ?: stringResource(R.string.ui_budgetapp_no_night_planned)
 
     // The page's own cool surface wash gives the tonal cards a quiet, consistent backdrop.
     // Drawn behind the whole Scaffold so the centred column on a wide screen has surface to its left
@@ -497,7 +524,13 @@ fun BudgetApp(
                                     icon = {
                                         Icon(imageVector = entry.icon, contentDescription = null)
                                     },
-                                    label = { Text(stringResource(entry.labelRes), maxLines = 1) },
+                                    label = {
+                                        Text(
+                                            stringResource(entry.labelRes), maxLines = 2,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis,
+                                        )
+                                    },
                                 )
                             }
                     }
@@ -627,6 +660,8 @@ fun BudgetApp(
                             onMessage = message,
                             onUndo = undo,
                             optionsRequest = settingsOptionsRequest,
+                            onOptionsRequestHandled = { settingsOptionsRequest = 0 },
+                            today = today,
                         )
 
                         Tab.COACH -> CoachScreen(

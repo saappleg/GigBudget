@@ -25,11 +25,11 @@ MUTED = (170, 175, 185)
 BORDER = (46, 52, 61)
 
 SHOTS = [
-    ("01-tonight", "tonight-light", "TONIGHT", "Tonight's target, what is covered, and the pace"),
-    ("02-plan", "plan-light", "PLAN", "Every bill split across the nights before it is due"),
+    ("01-tonight", "tonight-light", "TONIGHT", "See what is covered and what to earn next"),
+    ("02-plan", "plan-light", "PLAN", "See how bills are funded across the week"),
     ("03-money", "balances-dark", "MONEY", "Balances, pending payouts and safe to spend"),
     ("04-weeks", "history-light", "WEEKS", "What the last weeks paid, night by night"),
-    ("05-coach", "coach-dark", "COACH", "Offer floor, week forecast and a second opinion"),
+    ("05-coach", "coach-dark", "COACH", "Check an offer against your earning floor"),
 ]
 
 
@@ -81,8 +81,8 @@ def screen_frame(source):
 
 def main():
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    src_dir = os.path.join(root, "app", "build", "screenshots")
-    out_dir = os.path.join(root, "docs", "screenshots")
+    src_dir = os.environ.get("GIGBUDGET_SCREENSHOT_DIR", os.path.join(root, "app", "build", "screenshots"))
+    out_dir = os.environ.get("GIGBUDGET_LISTING_DIR", os.path.join(root, "docs", "screenshots"))
     os.makedirs(out_dir, exist_ok=True)
 
     base = canvas()

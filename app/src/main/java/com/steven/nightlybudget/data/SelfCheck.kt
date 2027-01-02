@@ -62,7 +62,7 @@ object SelfCheck {
      * re-schedule the alarms, refresh the tile, and keep a restore point of the state as it was
      * repaired. Permissions still have to be granted by the driver, so this reports what is left.
      */
-    fun repair(context: Context, state: AppState): String {
+    fun repair(context: Context, state: AppState, requestedByUser: Boolean = true): String {
         val before = run(context, state).count { it.state == SelfCheckItem.State.ATTENTION }
         runCatching {
             WidgetUpdater.request(context)
@@ -74,7 +74,10 @@ object SelfCheck {
             WeeklyRecapAlarm.sync(context, state.settings)
             ShiftEndAlarm.sync(context, state)
             TargetBoundaryAlarm.sync(context, state)
-            NightlyMathCheck.run(context, state, force = true)
+            NightlyMathCheck.run(
+                context, state, force = true,
+                source = if (requestedByUser) NightlyMathCheck.Source.ON_DEMAND else NightlyMathCheck.Source.AUTOMATIC,
+            )
             TonightTileService.refresh(context)
             BudgetStore.snapshot(context, state, "health-repair")
         }.onFailure { AppLog.record(context, "health repair", it) }
@@ -98,7 +101,7 @@ object SelfCheck {
 
     private fun nightlyMath(context: Context, state: AppState): SelfCheckItem {
         val last = NightlyMathCheck.last(context)
-        val current = last?.date == Dates.nightDateAt(state.settings)
+        val current = last != null && NightlyMathCheck.isCurrent(last, state)
         val passed = last != null && current && last.problems.isEmpty()
         return SelfCheckItem(
             name = DomainText.t("Nightly math", "Cálculo nocturno"),

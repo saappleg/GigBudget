@@ -227,7 +227,7 @@
     <string name="ui_settingsscreen_restore_this_point">¿Restaurar este punto?</string>
     <string name="ui_settingsscreen_replace_this_budget_with_the">¿Reemplazar este presupuesto con el archivo?</string>
     <string name="ui_settingsscreen_import">Importar</string>
-    <string name="ui_settingsscreen_clear_all_data">¿Borrar todos los datos?</string>
+    <string name="ui_settingsscreen_clear_all_data">¿Reiniciar presupuesto?</string>
     <string name="ui_settingsscreen_clear_everything">Borrar todo</string>
     <string name="ui_settingsscreen_budget_day_changes">Cambios del día del presupuesto</string>
     <string name="ui_settingsscreen_preview_change">Vista previa del cambio</string>
@@ -497,7 +497,7 @@
     <string name="ui_settingsscreen_demo_week_loaded">Semana de demostración cargada</string>
     <string name="ui_settingsscreen_demo_load_failed">No se pudo cargar la demostración</string>
     <string name="ui_settingsscreen_load_demo">Cargar demostración</string>
-    <string name="ui_settingsscreen_clear_all">Borrar todo</string>
+    <string name="ui_settingsscreen_clear_all">Reiniciar presupuesto</string>
     <string name="ui_settingsscreen_setup_walkthrough">Tutorial de configuración</string>
     <string name="ui_settingsscreen_setup_walkthrough_help">Un recorrido corto por los seis pasos desde una instalación vacía hasta la cifra de esta noche.</string>
     <string name="ui_settingsscreen_home_screen">Pantalla de inicio</string>
@@ -567,7 +567,7 @@
     <string name="ui_settingsscreen_passphrase_does_not_open">Esa frase de contraseña no abre este archivo.</string>
     <string name="ui_settingsscreen_file_opened_not_backup">El archivo se abrió pero no es una copia de seguridad de Gig Budget.</string>
     <string name="ui_settingsscreen_clear_all_data_help">Se quitan las facturas, turnos, combustible y saldos y la app vuelve a la configuración inicial. Se conserva un punto de restauración: elige Restaurar una copia de seguridad en la pantalla de configuración, o Puntos de restauración en Ajustes, para recuperarlo. Los enlaces bancarios de Plaid se guardan por separado; desconéctalos primero desde Dinero o seguirán conectados.</string>
-    <string name="ui_settingsscreen_all_data_cleared">Todos los datos borrados</string>
+    <string name="ui_settingsscreen_all_data_cleared">Presupuesto reiniciado. Se guardó un punto de restauración.</string>
     <string name="ui_settingsscreen_could_not_clear_data">No se pudieron borrar los datos</string>
     <string name="ui_settingsscreen_shift_starts">Empieza el turno</string>
     <string name="ui_settingsscreen_shift_ends">Termina el turno</string>
@@ -880,13 +880,13 @@
     <string name="ui_balancesscreen_available_for_bill_targets">Disponible para metas de facturas</string>
     <string name="ui_balancesscreen_total_from">De %1$s en cuentas · noche del presupuesto %2$s · cierra %3$s</string>
     <string name="ui_balancesscreen_reserved_for_bills">Reservado para facturas · %1$s</string>
-    <string name="ui_balancesscreen_still_to_earn">Falta por ganar para facturas abiertas · %1$s</string>
+    <string name="ui_balancesscreen_still_to_earn">Facturas abiertas y renovaciones · %1$s</string>
     <string name="ui_balancesscreen_gas_food_next_7">Gasolina y comida para las próximas 7 noches · %1$s</string>
     <string name="ui_balancesscreen_pending_payouts_not_in_hand">Pagos pendientes · %1$s aún no disponibles</string>
     <string name="ui_balancesscreen_backup_advances_owed">Adelantos de reserva adeudados · %1$s</string>
     <string name="ui_balancesscreen_set_aside_note">Lo reservado nunca supera lo que tienen las cuentas: si sacas dinero de una, el monto reservado baja con él y lo que falta por ganar vuelve a subir.</string>
     <string name="ui_balancesscreen_safe_to_spend">Seguro para gastar ahora · %1$s</string>
-    <string name="ui_balancesscreen_safe_to_spend_note">Después de las metas de facturas abiertas, la gasolina y comida de la próxima semana, lo reservado, los pagos pendientes y los adelantos de reserva.</string>
+    <string name="ui_balancesscreen_safe_to_spend_note">Después de las facturas abiertas, la gasolina y comida de los próximos 7 días, lo reservado, los pagos pendientes y los adelantos de reserva. Las metas de ahorro separadas y los impuestos estimados no se descuentan.</string>
     <string name="ui_balancesscreen_uber_cash_cut">Comisión de Uber en viajes en efectivo hasta ahora · %1$s</string>
     <string name="ui_balancesscreen_account_balances">Saldos de cuentas</string>
     <string name="ui_balancesscreen_account_balances_note">Los pagos pendientes y los adelantos de reserva aparecen por separado abajo; no se suman a este total.</string>
@@ -1685,6 +1685,8 @@
     <string name="ui_tonightscreen_left_to_earn_for">Falta por ganar para %1$s.</string>
     <string name="ui_tonightscreen_left_to_earn_tonight">Falta por ganar esta noche.</string>
     <string name="ui_tonightscreen_coverage_line">%1$s de %2$s cubiertos · %3$s ganados %4$s · actualizado %5$s</string>
+    <string name="ui_tonightscreen_future_coverage_line">%1$s de %2$s cubiertos para %3$s · actualizado %4$s</string>
+    <string name="ui_tonightscreen_earned_on_date">%1$s ganados el %2$s</string>
     <string name="ui_tonightscreen_on_date">el %1$s</string>
     <string name="ui_tonightscreen_tonight_word">esta noche</string>
     <string name="ui_tonightscreen_carried_earlier">Incluye %1$s arrastrado de noches anteriores.</string>
@@ -1845,7 +1847,7 @@
     <!-- ItemsScreen -->
     <string name="ui_itemsscreen_set_aside">Reservado</string>
     <string name="ui_itemsscreen_unassigned">Sin asignar</string>
-    <string name="ui_itemsscreen_still_to_earn">Todo lo que falta por ganar · %1$s</string>
+    <string name="ui_itemsscreen_still_to_earn">Facturas abiertas y renovaciones · %1$s</string>
     <string name="ui_itemsscreen_open_bills">Facturas abiertas</string>
     <string name="ui_itemsscreen_open_count">%1$d abiertas</string>
     <string name="ui_itemsscreen_pay_hint_set_aside">Pagar se desbloquea cuando un elemento está totalmente financiado.</string>
@@ -1971,7 +1973,7 @@
     <string name="ui_budgetapp_tab_weeks">Semanas</string>
     <string name="ui_budgetapp_tab_settings">Ajustes</string>
     <string name="ui_budgetapp_no_night_planned">Ninguna noche planificada</string>
-    <string name="ui_budgetapp_next_shift">Próximo turno %1$s</string>
+    <string name="ui_budgetapp_next_shift">Próximo turno · %1$s</string>
     <string name="ui_budgetapp_moved_to">Cambió a %1$s · actualizado</string>
     <string name="ui_budgetapp_tonight_refreshed">Total de esta noche actualizado</string>
     <!-- Explanations.kt -->
@@ -2088,7 +2090,7 @@
     <string name="ui_prostorefront_included">Incluido</string>
     <string name="ui_prostorefront_pro_badge">Pro</string>
     <string name="ui_prostorefront_reading_plans">Leyendo planes de Google Play…</string>
-    <string name="ui_prostorefront_not_configured">Google Play aún no tiene productos Pro para esta app, así que Pro no se puede comprar hasta que se publiquen en Play Console.</string>
+    <string name="ui_prostorefront_not_configured">No hay planes Pro disponibles para esta cuenta. Revisa Google Play e inténtalo de nuevo.</string>
     <string name="ui_prostorefront_price_google">Precio mostrado por Google Play</string>
     <string name="ui_prostorefront_buy_description">Comprar %1$s</string>
     <!-- PassphraseDialog.kt -->
@@ -2312,4 +2314,27 @@
     <string name="ui_dialogs_odometer_photo_hint">Lee el kilometraje de una foto del tablero. Revisa el número antes de guardar.</string>
     <string name="ui_dialogs_odometer_photo_unreadable">No se pudo leer esa foto. Inténtalo de nuevo o escribe el kilometraje.</string>
     <string name="ui_dialogs_odometer_photo_no_reading">No se encontró una lectura del odómetro en esa foto. Escríbela o intenta con una foto más cercana.</string>
+    <string name="gigbudget_setup_failed">No se pudo guardar la configuración. Tus datos siguen aquí. Libera espacio e inténtalo de nuevo.</string>
+    <string name="gigbudget_save_failed">No se pudo guardar. Abre Gig Budget e inténtalo de nuevo.</string>
+    <string name="gigbudget_private_notification">Abre Gig Budget para ver este recordatorio.</string>
+    <string name="gigbudget_unlock_to_view">Desbloquea para ver Gig Budget</string>
+    <string name="gigbudget_copy_redacted">Copiar diagnóstico sin datos privados</string>
+    <string name="gigbudget_erase_title">Eliminar datos locales</string>
+    <string name="gigbudget_erase_word">BORRAR</string>
+    <string name="gigbudget_erase_help">Elimina permanentemente presupuestos locales, puntos de restauración, registros, ajustes y conexiones guardadas. Desconecta los bancos desde Dinero para revocar el acceso. Las copias externas y las compras de Play se conservan. Android cerrará la app.</string>
+    <string name="gigbudget_erase_confirm">Escribe %1$s para confirmar.</string>
+    <string name="gigbudget_erase_failed">Android no pudo eliminar los datos. Inténtalo de nuevo.</string>
+    <string name="gigbudget_setup_import">Restaurar desde un archivo</string>
+    <string name="gigbudget_setup_first_bill">Añadir una primera factura única</string>
+    <string name="gigbudget_setup_bill_name">Nombre de factura</string>
+    <string name="gigbudget_setup_bill_amount">Importe de factura</string>
+    <string name="gigbudget_setup_bill_due">Vence %1$s</string>
+    <string name="gigbudget_setup_preview">Vista previa · falta por ganar</string>
+    <string name="gigbudget_setup_preview_amount">%1$s para %2$s</string>
+    <string name="gigbudget_lifetime_active">Pro de por vida está activo en este dispositivo.</string>
+    <string name="gigbudget_manage_subscription">Administrar suscripciones de Google Play</string>
+    <string name="gigbudget_manage_failed">No se pudo abrir Google Play. Abre Suscripciones en Play Store.</string>
+    <string name="ui_history_account_history_incomplete">El historial de cuentas está incompleto</string>
+    <string name="ui_history_logged_earnings">Ganancias registradas · %1$s</string>
+    <string name="ui_history_account_activity_note">Los totales usan la actividad registrada. Pueden faltar noches anteriores.</string>
 </resources>

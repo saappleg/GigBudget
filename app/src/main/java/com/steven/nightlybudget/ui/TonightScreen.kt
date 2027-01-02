@@ -40,7 +40,6 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -65,6 +64,8 @@ import com.steven.nightlybudget.domain.Account
 import com.steven.nightlybudget.domain.AppState
 import com.steven.nightlybudget.domain.BalanceNudge
 import com.steven.nightlybudget.domain.BudgetItem
+import com.steven.nightlybudget.domain.BillPhase
+import com.steven.nightlybudget.domain.statusAt
 import com.steven.nightlybudget.domain.Nudges
 import com.steven.nightlybudget.domain.Coach
 import com.steven.nightlybudget.domain.Dates
@@ -164,6 +165,7 @@ fun TonightScreen(
     var recentExpanded by rememberSaveable { mutableStateOf(false) }
     var editingShift by remember { mutableStateOf<Shift?>(null) }
     var reserving by remember { mutableStateOf<BudgetItem?>(null) }
+    var payingBill by remember { mutableStateOf<BudgetItem?>(null) }
     var shiftDraft by remember { mutableStateOf<Shift?>(null) }
     var mountedShiftDraft by remember { mutableStateOf<CloseOutDraft?>(null) }
     var startShiftDialogRequested by remember { mutableStateOf(false) }
@@ -318,9 +320,7 @@ fun TonightScreen(
             // rather than a band the list cannot reach: items scroll beneath the blur instead of
             // stopping short of it.
             top = 4.dp + chromePadding.calculateTopPadding(),
-            // Clear the Quick log button at the end of the list so it never covers the last
-            // card's Edit and Delete actions.
-            bottom = 80.dp + chromePadding.calculateBottomPadding(),
+            bottom = 24.dp + chromePadding.calculateBottomPadding(),
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -391,6 +391,49 @@ fun TonightScreen(
                     closingOut = true
                 },
             )
+        }
+
+        item(key = "quick-log") {
+            Box {
+                val quickLogLabel = stringResource(R.string.ui_tonightscreen_quick_log)
+                OutlinedButton(onClick = { quickActionsOpen = true }) {
+                    Icon(Icons.Filled.Add, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(quickLogLabel)
+                }
+                DropdownMenu(
+                    expanded = quickActionsOpen,
+                    onDismissRequest = { quickActionsOpen = false },
+                ) {
+                    Text(
+                        quickLogLabel,
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                    if (state.activeShiftStartedAt == null) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.ui_tonightscreen_log_shift)) },
+                            onClick = { quickActionsOpen = false; loggingShift = true },
+                        )
+                    }
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.ui_dialogs_log_food)) },
+                        onClick = { quickActionsOpen = false; loggingFood = true },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.ui_balancesscreen_log_a_spend)) },
+                        onClick = { quickActionsOpen = false; loggingSpend = true },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.ui_tonightscreen_log_cash_ride)) },
+                        onClick = { quickActionsOpen = false; loggingCashRide = true },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.ui_dialogs_add_a_tip)) },
+                        onClick = { quickActionsOpen = false; tipping = true },
+                    )
+                }
+            }
         }
 
         item(key = "math") {
@@ -598,6 +641,35 @@ fun TonightScreen(
                     loggedCents = tonight.earnedCents,
                     timeToTarget = timeToTarget,
                 )
+            }
+        }
+
+        item(key = "due-unpaid") {
+            val dueBill = state.items.asSequence().filter { !it.closed && !it.paused && it.amountDueCents > 0L }
+                .filter { it.statusAt(targetNowMillis, state.settings.setAsideEnabled).phase in
+                    setOf(BillPhase.GRACE, BillPhase.OVERDUE) }
+                .minByOrNull { it.dueAt ?: java.time.LocalDateTime.MAX }
+            if (dueBill != null) {
+                val status = dueBill.statusAt(targetNowMillis, state.settings.setAsideEnabled)
+                PanelCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            com.steven.nightlybudget.domain.DomainText.t("Unpaid bill", "Factura pendiente"),
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                        Text(dueBill.name, style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            com.steven.nightlybudget.domain.DomainText.t(
+                                "${Money.format(status.owedCents)} still due · ${Money.format(status.fundedCents)} set aside",
+                                "Quedan ${Money.format(status.owedCents)} · ${Money.format(status.fundedCents)} reservado",
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        TextButton(onClick = { payingBill = dueBill }) {
+                            Text(com.steven.nightlybudget.domain.DomainText.t("Pay or record partial payment", "Pagar o registrar un pago parcial"))
+                        }
+                    }
+                }
             }
         }
 
@@ -884,50 +956,6 @@ fun TonightScreen(
         }
     }
 
-    // A Material menu, not a hand-drawn overlay: it opens in its own focus window, so a screen
-    // reader reads only the items, Back closes it, and a tap outside dismisses it.
-    Box(
-        modifier = Modifier
-            .align(Alignment.BottomEnd)
-            .padding(end = 16.dp, bottom = chromePadding.calculateBottomPadding() + 16.dp),
-    ) {
-        val quickLogLabel = stringResource(R.string.ui_tonightscreen_quick_log)
-        SmallFloatingActionButton(onClick = { quickActionsOpen = true }) {
-            Icon(Icons.Filled.Add, contentDescription = quickLogLabel)
-        }
-        DropdownMenu(
-            expanded = quickActionsOpen,
-            onDismissRequest = { quickActionsOpen = false },
-        ) {
-            Text(
-                quickLogLabel,
-                style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            )
-            if (state.activeShiftStartedAt == null) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.ui_tonightscreen_log_shift)) },
-                    onClick = { quickActionsOpen = false; loggingShift = true },
-                )
-            }
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.ui_dialogs_log_food)) },
-                onClick = { quickActionsOpen = false; loggingFood = true },
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.ui_balancesscreen_log_a_spend)) },
-                onClick = { quickActionsOpen = false; loggingSpend = true },
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.ui_tonightscreen_log_cash_ride)) },
-                onClick = { quickActionsOpen = false; loggingCashRide = true },
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.ui_dialogs_add_a_tip)) },
-                onClick = { quickActionsOpen = false; tipping = true },
-            )
-        }
-    }
     }
 
     if (importingEarnings) {
@@ -941,10 +969,16 @@ fun TonightScreen(
                 importingEarnings = false
                 earningsText = ""
             },
-            onImport = { plan ->
-                plan.amends.forEach(actions::updateShift)
-                if (plan.additions.isNotEmpty()) {
-                    actions.logShifts(plan.additions.map { it.toShift(newShiftId()) })
+            onImport = saveImport@ { plan ->
+                val saved = actions.importShifts(
+                    plan.amends, plan.additions.map { it.toShift(newShiftId()) },
+                )
+                if (!saved) {
+                    onMessage(com.steven.nightlybudget.domain.DomainText.t(
+                        "Could not save the import. Check the nights and try again.",
+                        "No se pudo guardar la importación. Revisa las noches e inténtalo de nuevo.",
+                    ))
+                    return@saveImport
                 }
                 importingEarnings = false
                 earningsText = ""
@@ -991,7 +1025,7 @@ fun TonightScreen(
             state = state,
             onDismiss = { tipping = false },
             onSubmit = { platform, cents ->
-                actions.addTip(platform, cents)
+                if (!actions.saveAction { actions.addTip(platform, cents) }) return@TipDialog false
                 onMessage(
                     String.format(
                         Locale.getDefault(),
@@ -1000,6 +1034,7 @@ fun TonightScreen(
                         platform.label,
                     ),
                 )
+                true
             },
         )
     }
@@ -1009,7 +1044,7 @@ fun TonightScreen(
             state = state,
             onDismiss = { loggingFood = false },
             onSubmit = { cents, account ->
-                actions.logFood(cents, account)
+                if (!actions.saveAction { actions.logFood(cents, account) }) return@FoodDialog false
                 onMessage(
                     String.format(
                         Locale.getDefault(),
@@ -1018,6 +1053,7 @@ fun TonightScreen(
                         account.label,
                     ),
                 )
+                true
             },
         )
     }
@@ -1029,6 +1065,7 @@ fun TonightScreen(
             onSubmit = { what, cents, account ->
                 val move = actions.logSpend(what, cents, account)
                 if (move != null) {
+                    val undo = actions.moneyUndoAction()
                     onUndo(
                         String.format(
                             Locale.getDefault(),
@@ -1038,9 +1075,10 @@ fun TonightScreen(
                             account.label,
                         ),
                     ) {
-                        actions.undoMoneyMove(move)
+                        undo()
                     }
                 }
+                move != null
             },
         )
     }
@@ -1049,7 +1087,7 @@ fun TonightScreen(
         CashRideDialog(
             onDismiss = { loggingCashRide = false },
             onSubmit = { cash, fare, uber ->
-                actions.logCashRide(cash, fare, uber)
+                if (!actions.saveAction { actions.logCashRide(cash, fare, uber) }) return@CashRideDialog false
                 onMessage(
                     if (uber > 0L) {
                         String.format(
@@ -1066,6 +1104,7 @@ fun TonightScreen(
                         )
                     },
                 )
+                true
             },
         )
     }
@@ -1099,7 +1138,7 @@ fun TonightScreen(
                 val closeOutDraft = mountedShiftDraft
                 val splitRows = closeOutDraft?.let { closeOutAdditionalShifts(state, it) }.orEmpty()
                 val rows = (listOf(shift) + splitRows).distinctBy { it.date }
-                actions.logShifts(rows)
+                if (!actions.saveAction { actions.logShifts(rows) }) return@ShiftDialog
                 loggingShift = false
                 shiftDraft = null
                 mountedShiftDraft = null
@@ -1137,7 +1176,7 @@ fun TonightScreen(
                 onCloseOutDismissed()
             },
             onSubmit = { shifts ->
-                actions.logShifts(shifts)
+                if (!actions.saveAction { actions.logShifts(shifts) }) return@CloseOutDialog
                 closingOut = false
                 onMessage(
                     String.format(
@@ -1165,9 +1204,26 @@ fun TonightScreen(
             state = state,
             onDismiss = { editingShift = null },
             onSubmit = { updated ->
-                actions.updateShift(updated)
+                if (!actions.saveAction { actions.updateShift(updated) }) return@ShiftDialog
                 editingShift = null
                 onMessage(shiftUpdatedLabel)
+            },
+        )
+    }
+
+    payingBill?.let { item ->
+        PaymentDialog(
+            item = item, state = state, onDismiss = { payingBill = null },
+            onSubmit = { allocations ->
+                if (actions.markPaid(item.id, allocations, today)) {
+                    payingBill = null
+                    onMessage(com.steven.nightlybudget.domain.DomainText.t("Payment recorded.", "Pago registrado."))
+                } else {
+                    onMessage(com.steven.nightlybudget.domain.DomainText.t(
+                        "Payment could not be saved. Check available balances and try again.",
+                        "No se pudo guardar el pago. Revisa los saldos disponibles e inténtalo de nuevo.",
+                    ))
+                }
             },
         )
     }
@@ -1239,11 +1295,6 @@ private fun TargetHero(
                 Column(Modifier.weight(1f)) {
                     Text(
                         text = when {
-                            lookingAhead && activeNightCovered ->
-                                stringResource(
-                                    R.string.ui_tonightscreen_date_covered,
-                                    Dates.short(today),
-                                )
                             lookingAhead -> stringResource(
                                 R.string.ui_tonightscreen_next_target,
                                 Dates.short(night.targetDate),
@@ -1298,29 +1349,45 @@ private fun TargetHero(
                 style = MaterialTheme.typography.bodyMedium,
                 color = hero.muted,
             )
+            if (lookingAhead && activeNightCovered) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = stringResource(R.string.ui_tonightscreen_date_covered, Dates.short(today)),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = hero.content,
+                )
+            }
             if (total > 0L) {
                 Spacer(Modifier.height(12.dp))
                 CoverageTrack(share = share, hero = hero)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = stringResource(
-                        R.string.ui_tonightscreen_coverage_line,
-                        Money.format(covered),
-                        Money.format(total),
-                        Money.format(night.earnedCents),
-                        if (lookingAhead) {
-                            stringResource(
-                                R.string.ui_tonightscreen_on_date,
-                                Dates.short(today),
-                            )
-                        } else {
-                            stringResource(R.string.ui_tonightscreen_tonight_word)
-                        },
-                        Dates.clockLabel(computedAt),
-                    ),
+                    text = if (lookingAhead) {
+                        stringResource(
+                            R.string.ui_tonightscreen_future_coverage_line,
+                            Money.format(covered), Money.format(total),
+                            Dates.short(night.targetDate), Dates.clockLabel(computedAt),
+                        )
+                    } else {
+                        stringResource(
+                            R.string.ui_tonightscreen_coverage_line,
+                            Money.format(covered), Money.format(total), Money.format(night.earnedCents),
+                            stringResource(R.string.ui_tonightscreen_tonight_word), Dates.clockLabel(computedAt),
+                        )
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = hero.muted,
                 )
+                if (lookingAhead && night.earnedCents > 0L) {
+                    Text(
+                        text = stringResource(
+                            R.string.ui_tonightscreen_earned_on_date,
+                            Money.format(night.earnedCents), Dates.short(today),
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = hero.muted,
+                    )
+                }
             }
             val carriedCents = night.plan?.rolledCents ?: 0L
             if (carriedCents > 0L) {
@@ -1745,7 +1812,12 @@ private fun UpcomingCard(
                     val dueText = if (due != null) {
                         val days = java.time.temporal.ChronoUnit.DAYS.between(today, due)
                         val graceUntil = item.graceUntil
+                        val status = item.statusAt(System.currentTimeMillis(), setAsideEnabled)
                         val dueState = when {
+                            status.phase == BillPhase.GRACE && graceUntil != null ->
+                                " · " + stringResource(R.string.ui_tonightscreen_grace_to, Dates.short(graceUntil))
+                            status.phase == BillPhase.OVERDUE ->
+                                " · " + stringResource(R.string.ui_tonightscreen_overdue)
                             days > 0L -> " · " + stringResource(
                                 if (days == 1L) R.string.ui_tonightscreen_in_days_one
                                 else R.string.ui_tonightscreen_in_days_many,

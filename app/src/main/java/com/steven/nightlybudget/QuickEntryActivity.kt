@@ -60,6 +60,15 @@ class QuickEntryActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val tipOnly = intent?.getStringExtra(EXTRA_MODE) == MODE_TIP
         val state = BudgetRepository.get(this).state.value
+        if (state.settings.securityLockEnabled) {
+            startActivity(Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(if (tipOnly) MainActivity.EXTRA_LOG_TIP else MainActivity.EXTRA_QUICK_FARE, true)
+                intent?.getStringExtra(EXTRA_PLATFORM)?.let { putExtra(MainActivity.EXTRA_FARE_PLATFORM, it) }
+            })
+            finish()
+            return
+        }
         // The apps the driver keeps switched on, not a fixed pair, with the one used most recently
         // first: the card may name Uber while Settings has it turned off, and the pad has to open
         // on an app that is actually worked.
@@ -80,8 +89,8 @@ class QuickEntryActivity : ComponentActivity() {
                     initialPlatform = tapped,
                     onDismiss = { finish() },
                     onSubmit = { account, fareCents, tipCents, tipInCash ->
-                        log(account, fareCents, tipCents, tipInCash)
-                        finish()
+                        if (log(account, fareCents, tipCents, tipInCash)) finish()
+                        else Toast.makeText(this, R.string.gigbudget_save_failed, Toast.LENGTH_LONG).show()
                     },
                     onOpenPad = { account ->
                         // A fare from an earlier hour, or a date that is not tonight, still needs the
@@ -106,10 +115,10 @@ class QuickEntryActivity : ComponentActivity() {
      * toast that repeats tonight's total so the driver sees the night adding up without opening
      * anything.
      */
-    private fun log(account: Account, fareCents: Long, tipCents: Long, tipInCash: Boolean) {
-        runCatching {
+    private fun log(account: Account, fareCents: Long, tipCents: Long, tipInCash: Boolean): Boolean {
+        return runCatching {
             val repository = BudgetRepository.get(this)
-            repository.quickLog(account, fareCents, tipCents, tipInCash = tipInCash)
+            if (!repository.quickLog(account, fareCents, tipCents, tipInCash = tipInCash)) return false
             val state = repository.state.value
             val today = Dates.key(Dates.nightDateAt(state.settings))
             val tonight = state.shifts.filter { it.date == today }
@@ -158,7 +167,8 @@ class QuickEntryActivity : ComponentActivity() {
                 )
             }
             Toast.makeText(this, line, Toast.LENGTH_SHORT).show()
-        }
+            true
+        }.getOrDefault(false)
     }
 
     companion object {

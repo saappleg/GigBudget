@@ -89,7 +89,7 @@ class ShadeTextTest {
 
         assertEquals("$40.05 to go tonight", shade.title)
         assertEquals("Uber $24.88 · Lyft $3.41", shade.subtext)
-        assertEquals("$3.33/hr over 12h · $28.29 in hand", shade.body)
+        assertEquals("$3.34/hr over 12h · $28.29 in hand", shade.body)
     }
 
     @Test

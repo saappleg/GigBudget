@@ -16,8 +16,13 @@ import com.android.billingclient.api.PurchasesUpdatedListener
 import com.android.billingclient.api.QueryProductDetailsParams
 import com.android.billingclient.api.QueryPurchasesParams
 import com.steven.nightlybudget.domain.BillingEntitlements
+import com.steven.nightlybudget.domain.BillingOwnershipQueries
+import com.steven.nightlybudget.domain.BillingProductGroup
+import com.steven.nightlybudget.domain.OwnershipAnswer
+import com.steven.nightlybudget.domain.OwnershipPart
 import com.steven.nightlybudget.domain.BillingUiState
 import com.steven.nightlybudget.domain.EntitlementGrant
+import com.steven.nightlybudget.domain.DomainText
 import com.steven.nightlybudget.domain.Entitlements
 import com.steven.nightlybudget.domain.OwnedPurchase
 import com.steven.nightlybudget.domain.PlanOffer
@@ -72,18 +77,24 @@ class PlayBillingGateway(
     private var plans: List<PlanOffer> = emptyList()
     private var busyPlan: ProPlan? = null
     private var closed = false
+    private var connectionGeneration = 0L
+    private val ownershipQueries = BillingOwnershipQueries<Purchase, BillingResult>()
+
+    private fun localized(english: String, spanish: String) = DomainText.t(english, spanish)
 
     /** Connects to Play, reads the plans and refreshes the entitlement from owned purchases. */
-    fun start() {
+    fun start(ownershipOnly: Boolean = false) {
         if (closed) return
         teardown()
         emit(BillingUiState.Loading)
+        val generation = connectionGeneration
         val listener = PurchasesUpdatedListener { result, purchases ->
-            onMain { handlePurchaseUpdate(result, purchases) }
+            onMain { if (generation == connectionGeneration) handlePurchaseUpdate(result, purchases) }
         }
         val billing = try {
             BillingClient.newBuilder(appContext)
                 .setListener(listener)
+                .enableAutoServiceReconnection()
                 .enablePendingPurchases(
                     PendingPurchasesParams.newBuilder()
                         .enableOneTimeProducts()
@@ -92,16 +103,18 @@ class PlayBillingGateway(
                 )
                 .build()
         } catch (e: Exception) {
-            emit(BillingUiState.Unavailable("Google Play Billing is not available on this phone."))
+            emit(BillingUiState.Unavailable(localized("Google Play Billing is not available on this phone.", "Google Play Billing no está disponible en este teléfono.")))
             return
         }
         client = billing
-        billing.startConnection(object : BillingClientStateListener {
+        try {
+            billing.startConnection(object : BillingClientStateListener {
             override fun onBillingSetupFinished(billingResult: BillingResult) {
                 onMain {
                     if (closed || client !== billing) return@onMain
                     if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
-                        loadProducts { queryOwnedPurchases(fromRestore = false) }
+                        queryOwnedPurchases(fromRestore = false)
+                        if (!ownershipOnly) loadProducts {}
                     } else {
                         emit(setupFailure(billingResult))
                     }
@@ -112,32 +125,45 @@ class PlayBillingGateway(
                 onMain {
                     if (closed || client !== billing) return@onMain
                     busyPlan = null
-                    emit(BillingUiState.Unavailable("Google Play disconnected. Tap Try again to reconnect."))
+                    emit(BillingUiState.Unavailable(localized("Google Play disconnected. Tap Try again to reconnect.", "Google Play se desconectó. Pulsa Reintentar para conectar.")))
                 }
             }
-        })
+            })
+        } catch (_: RuntimeException) {
+            teardown()
+            emit(BillingUiState.Unavailable(localized(
+                "Could not connect to Google Play. Try again.",
+                "No se pudo conectar con Google Play. Inténtalo de nuevo.",
+            )))
+        }
     }
 
     /** Opens Play's purchase sheet for [plan]. Call from the main thread with the live Activity. */
-    fun buy(activity: Activity, plan: ProPlan) {
+    fun buy(activity: Activity, offer: PlanOffer) {
         if (closed) return
+        val plan = offer.plan
+        if (offer !in plans) {
+            ready(localized("This offer changed. Refresh the plans and try again.", "Esta oferta cambió. Actualiza los planes e inténtalo de nuevo."))
+            return
+        }
         val billing = client
         if (billing == null || !billing.isReady) {
-            emit(BillingUiState.Unavailable("Google Play is not connected yet. Tap Try again."))
+            emit(BillingUiState.Unavailable(localized("Google Play is not connected yet. Tap Try again.", "Google Play aún no está conectado. Pulsa Reintentar.")))
             return
         }
         val detail = details[plan.productId]
         if (detail == null) {
-            ready("This plan is not for sale on this account right now.")
+            ready(localized("This plan is not for sale on this account right now.", "Este plan no está a la venta para esta cuenta."))
             return
         }
-        val offerToken = if (plan.isSubscription) {
-            detail.subscriptionOfferDetails?.firstOrNull()?.offerToken
-        } else {
-            null
-        }
-        if (plan.isSubscription && offerToken.isNullOrBlank()) {
-            emit(BillingUiState.Error("Google Play did not return an offer for ${plan.title}. Try again."))
+        val currentToken = if (plan.isSubscription) subscriptionOffer(detail)?.offerToken
+            else detail.oneTimePurchaseOfferDetails?.offerToken?.takeIf { it.isNotBlank() }
+        val offerToken = offer.offerToken
+        if (currentToken != offerToken || plan.isSubscription && offerToken.isNullOrBlank()) {
+            emit(BillingUiState.Error(localized(
+                "This offer changed. Refresh the plans and try again.",
+                "Esta oferta cambió. Actualiza los planes e inténtalo de nuevo.",
+            )))
             return
         }
         val productParams = BillingFlowParams.ProductDetailsParams.newBuilder()
@@ -149,10 +175,13 @@ class PlayBillingGateway(
             .build()
         busyPlan = plan
         ready()
-        val launched = billing.launchBillingFlow(activity, flow)
-        if (launched.responseCode != BillingClient.BillingResponseCode.OK) {
+        val launched = runCatching { billing.launchBillingFlow(activity, flow) }.getOrNull()
+        if (launched == null) {
             busyPlan = null
-            emit(failureState("Play could not open the purchase sheet", launched))
+            emit(BillingUiState.Error(localized("Could not open Google Play. Try again.", "No se pudo abrir Google Play. Inténtalo de nuevo.")))
+        } else if (launched.responseCode != BillingClient.BillingResponseCode.OK) {
+            busyPlan = null
+            emit(failureState(localized("Play could not open the purchase sheet", "Play no pudo abrir la pantalla de compra"), launched))
         }
     }
 
@@ -165,7 +194,7 @@ class PlayBillingGateway(
             return
         }
         busyPlan = null
-        ready("Checking Google Play…")
+        ready(localized("Checking Google Play…", "Comprobando Google Play…"))
         queryOwnedPurchases(fromRestore = true)
     }
 
@@ -179,94 +208,117 @@ class PlayBillingGateway(
     private fun teardown() {
         val old = client
         client = null
+        connectionGeneration++
+        details.clear()
+        plans = emptyList()
         busyPlan = null
         runCatching { old?.endConnection() }
     }
 
     private fun loadProducts(onLoaded: () -> Unit) {
         val billing = client ?: return
-        val catalog = ProPlan.entries.map { plan ->
-            QueryProductDetailsParams.Product.newBuilder()
-                .setProductId(plan.productId)
-                .setProductType(
-                    if (plan.isSubscription) BillingClient.ProductType.SUBS else BillingClient.ProductType.INAPP,
-                )
-                .build()
+        val groups = ProPlan.entries.groupBy {
+            if (it.isSubscription) BillingClient.ProductType.SUBS else BillingClient.ProductType.INAPP
         }
-        val params = QueryProductDetailsParams.newBuilder().setProductList(catalog).build()
-        billing.queryProductDetailsAsync(params) { result, detailsList ->
-            onMain {
-                if (closed) return@onMain
-                when (result.responseCode) {
-                    BillingClient.BillingResponseCode.OK -> {
-                        val list: List<ProductDetails> = detailsList ?: emptyList()
-                        details.clear()
-                        list.forEach { detail ->
-                            if (ProPlan.forProductId(detail.productId) != null) {
-                                details[detail.productId] = detail
-                            }
+        var remaining = groups.size
+        var error: BillingResult? = null
+        var requestFailed = false
+        val fetched = mutableMapOf<String, ProductDetails>()
+        fun finishGroup() {
+            remaining--
+            if (remaining != 0 || closed || client !== billing) return
+            details.clear()
+            details.putAll(fetched)
+            plans = ProPlan.entries.mapNotNull { plan ->
+                details[plan.productId]?.let { detail ->
+                    val price = priceLabel(detail)
+                    val offer = if (plan.isSubscription) subscriptionOffer(detail) else null
+                    val hasOffer = !plan.isSubscription || offer != null
+                    val terms = offer?.pricingPhases?.pricingPhaseList?.map { phase ->
+                        com.steven.nightlybudget.domain.BillingPhase(
+                            phase.formattedPrice, phase.billingPeriod, phase.billingCycleCount,
+                            phase.priceAmountMicros == 0L,
+                            phase.recurrenceMode == ProductDetails.RecurrenceMode.INFINITE_RECURRING,
+                        )
+                    }?.let { com.steven.nightlybudget.domain.BillingTerms.describe(it) }
+                    if (price != null && hasOffer && (!plan.isSubscription || terms != null)) {
+                        val token = if (plan.isSubscription) offer?.offerToken else detail.oneTimePurchaseOfferDetails?.offerToken?.takeIf { it.isNotBlank() }
+                        PlanOffer(plan, price, terms, token)
+                    } else null
+                }
+            }
+            busyPlan = null
+            when {
+                requestFailed -> emit(BillingUiState.Unavailable(localized("Could not read Google Play plans. Try again.", "No se pudieron leer los planes de Google Play. Inténtalo de nuevo.")))
+                error != null -> emit(failureState(localized("Could not read the Pro plans from Google Play", "No se pudieron leer los planes Pro de Google Play"), error!!))
+                plans.isEmpty() -> emit(BillingUiState.NotConfigured)
+                else -> emit(BillingUiState.Ready(plans))
+            }
+            onLoaded()
+        }
+        groups.forEach { (type, group) ->
+            val catalog = group.map { plan ->
+                QueryProductDetailsParams.Product.newBuilder()
+                    .setProductId(plan.productId).setProductType(type).build()
+            }
+            val params = QueryProductDetailsParams.newBuilder().setProductList(catalog).build()
+            try {
+                billing.queryProductDetailsAsync(params) { result, response ->
+                    onMain {
+                        if (closed || client !== billing) return@onMain
+                        if (result.responseCode == BillingClient.BillingResponseCode.OK) {
+                            response.productDetailsList.forEach { fetched[it.productId] = it }
+                        } else if (result.responseCode != BillingClient.BillingResponseCode.ITEM_UNAVAILABLE) {
+                            error = result
                         }
-                        plans = ProPlan.entries.mapNotNull { plan ->
-                            details[plan.productId]?.let { detail -> PlanOffer(plan, priceLabel(detail)) }
-                        }
-                        busyPlan = null
-                        if (plans.isEmpty()) emit(BillingUiState.NotConfigured) else emit(BillingUiState.Ready(plans))
-                        onLoaded()
-                    }
-                    // Play answered but none of the products are listed for sale: not an error the
-                    // driver caused, and nothing can be bought until Play Console has them.
-                    BillingClient.BillingResponseCode.ITEM_UNAVAILABLE -> {
-                        details.clear()
-                        plans = emptyList()
-                        busyPlan = null
-                        emit(BillingUiState.NotConfigured)
-                        onLoaded()
-                    }
-                    else -> {
-                        busyPlan = null
-                        emit(failureState("Could not read the Pro plans from Google Play", result))
+                        finishGroup()
                     }
                 }
+            } catch (failure: RuntimeException) {
+                requestFailed = true
+                finishGroup()
             }
         }
     }
 
     private fun queryOwnedPurchases(fromRestore: Boolean) {
         val billing = client ?: return
-        val subscriptions = mutableListOf<Purchase>()
-        val inApps = mutableListOf<Purchase>()
-        var failure: BillingResult? = null
-        var remaining = 2
+        val generation = ownershipQueries.begin()
 
-        fun finished() {
-            remaining--
-            if (remaining > 0) return
-            val error = failure
-            if (error != null) {
-                busyPlan = null
-                // Keep the stored entitlement when Play could not be read.
-                if (fromRestore) emit(failureState("Could not restore purchases", error)) else ready()
-                return
+        fun receive(group: BillingProductGroup, part: OwnershipPart<Purchase, BillingResult>) {
+            if (closed || client !== billing) return
+            when (val answer = ownershipQueries.accept(generation, group, part)) {
+                null -> Unit
+                is OwnershipAnswer.Complete -> applyPurchases(answer.values, fromRestore)
+                is OwnershipAnswer.Failed -> {
+                    busyPlan = null
+                    // A failed or partial query leaves the last verified access unchanged.
+                    if (fromRestore) emit(failureState(localized("Could not restore purchases", "No se pudieron restaurar las compras"), answer.error))
+                    else ready()
+                }
             }
-            applyPurchases(subscriptions + inApps, fromRestore)
         }
 
-        val queries = listOf(
-            BillingClient.ProductType.SUBS to subscriptions,
-            BillingClient.ProductType.INAPP to inApps,
+        val groups = listOf(
+            BillingProductGroup.SUBSCRIPTIONS to BillingClient.ProductType.SUBS,
+            BillingProductGroup.ONE_TIME to BillingClient.ProductType.INAPP,
         )
-        queries.forEach { (type, out) ->
+        groups.forEach { (group, type) ->
             val params = QueryPurchasesParams.newBuilder().setProductType(type).build()
-            billing.queryPurchasesAsync(params) { result, purchases ->
-                onMain {
-                    if (closed) return@onMain
-                    if (result.responseCode == BillingClient.BillingResponseCode.OK) {
-                        out += purchases ?: emptyList()
-                    } else if (failure == null) {
-                        failure = result
+            try {
+                billing.queryPurchasesAsync(params) { result, purchases ->
+                    onMain {
+                        val part = if (result.responseCode == BillingClient.BillingResponseCode.OK) {
+                            OwnershipPart.Success(purchases)
+                        } else {
+                            OwnershipPart.Failure(result)
+                        }
+                        receive(group, part)
                     }
-                    finished()
                 }
+            } catch (_: RuntimeException) {
+                receive(group, OwnershipPart.Failure(BillingResult.newBuilder()
+                    .setResponseCode(BillingClient.BillingResponseCode.ERROR).build()))
             }
         }
     }
@@ -276,15 +328,13 @@ class PlayBillingGateway(
         when (result.responseCode) {
             BillingClient.BillingResponseCode.OK -> {
                 val list = purchases ?: emptyList()
-                if (list.isEmpty()) {
-                    queryOwnedPurchases(fromRestore = false)
-                } else {
-                    applyPurchases(list, fromRestore = false)
-                }
+                // A purchase callback contains only changed purchases. Read the complete
+                // ownership set before deciding whether a previous entitlement has expired.
+                queryOwnedPurchases(fromRestore = false)
             }
             BillingClient.BillingResponseCode.USER_CANCELED -> {
                 busyPlan = null
-                ready("Purchase cancelled. Nothing was charged.")
+                ready(localized("Purchase cancelled. Nothing was charged.", "Compra cancelada. No se hizo ningún cargo."))
             }
             BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED -> {
                 // The account already owns this plan: read what Play holds and grant from that.
@@ -293,7 +343,7 @@ class PlayBillingGateway(
             }
             else -> {
                 busyPlan = null
-                emit(failureState("Play could not finish the purchase", result))
+                emit(failureState(localized("Play could not finish the purchase", "Play no pudo completar la compra"), result))
             }
         }
     }
@@ -327,10 +377,10 @@ class PlayBillingGateway(
         if (grant != null) onGrant(grant)
         val pending = owned.any { it.state == PurchaseState.PENDING && ProPlan.forProductId(it.productId) != null }
         val message = when {
-            fromRestore && grant?.tier == Tier.PRO -> "Restored from Google Play."
-            fromRestore -> "No active Pro purchase was found on this account."
-            grant?.tier == Tier.PRO -> "Pro is active on this account."
-            pending -> "Payment is pending in Google Play. Pro turns on when it clears."
+            fromRestore && grant?.tier == Tier.PRO -> localized("Restored from Google Play.", "Restaurado desde Google Play.")
+            fromRestore -> localized("No active Pro purchase was found on this account.", "No se encontró una compra Pro activa en esta cuenta.")
+            grant?.tier == Tier.PRO -> localized("Pro is active on this account.", "Pro está activo en esta cuenta.")
+            pending -> localized("Payment is pending in Google Play. Pro turns on when it clears.", "El pago está pendiente en Google Play. Pro se activará cuando se complete.")
             else -> null
         }
         ready(message)
@@ -339,21 +389,31 @@ class PlayBillingGateway(
     private fun acknowledge(purchaseToken: String) {
         val billing = client ?: return
         val params = AcknowledgePurchaseParams.newBuilder().setPurchaseToken(purchaseToken).build()
-        billing.acknowledgePurchase(params) { _ ->
-            // Kept quiet on purpose; see applyPurchases.
+        try {
+            billing.acknowledgePurchase(params) { result ->
+                if (result.responseCode != BillingClient.BillingResponseCode.OK) {
+                    AppLog.record(appContext, "billing acknowledgement", "Play code ${result.responseCode}")
+                }
+            }
+        } catch (_: RuntimeException) {
+            AppLog.record(appContext, "billing acknowledgement", "Request failed")
         }
     }
 
-    /** The recurring price for a subscription (the last phase) or the one-time price. */
+    /** Choose the same complete offer for its displayed terms and its purchase token. */
+    private fun subscriptionOffer(detail: ProductDetails): ProductDetails.SubscriptionOfferDetails? =
+        detail.subscriptionOfferDetails?.firstOrNull {
+            it.offerToken.isNotBlank() && it.pricingPhases.pricingPhaseList.isNotEmpty()
+        }
+
     private fun priceLabel(detail: ProductDetails): String? =
         detail.oneTimePurchaseOfferDetails?.formattedPrice
-            ?: detail.subscriptionOfferDetails?.firstOrNull()
-                ?.pricingPhases?.pricingPhaseList?.lastOrNull()?.formattedPrice
+            ?: subscriptionOffer(detail)?.pricingPhases?.pricingPhaseList?.lastOrNull()?.formattedPrice
 
     private fun setupFailure(result: BillingResult): BillingUiState = when (result.responseCode) {
         BillingClient.BillingResponseCode.BILLING_UNAVAILABLE ->
             BillingUiState.Unavailable(
-                "Google Play Billing is not available on this phone. Install or update Google Play, then try again.",
+                localized("Google Play Billing is not available on this phone. Install or update Google Play, then try again.", "Google Play Billing no está disponible en este teléfono. Instala o actualiza Google Play e inténtalo de nuevo."),
             )
         BillingClient.BillingResponseCode.SERVICE_UNAVAILABLE,
         BillingClient.BillingResponseCode.SERVICE_TIMEOUT,
@@ -361,7 +421,7 @@ class PlayBillingGateway(
         BillingClient.BillingResponseCode.NETWORK_ERROR,
         ->
             BillingUiState.Unavailable(
-                "Google Play is not reachable right now. Check the connection and try again.",
+                localized("Google Play is not reachable right now. Check the connection and try again.", "No se puede conectar con Google Play. Comprueba la conexión e inténtalo de nuevo."),
             )
         else ->
             BillingUiState.Error("Google Play Billing could not start (code ${result.responseCode}). Try again.")
@@ -370,7 +430,7 @@ class PlayBillingGateway(
     private fun failureState(prefix: String, result: BillingResult): BillingUiState = when (result.responseCode) {
         BillingClient.BillingResponseCode.BILLING_UNAVAILABLE ->
             BillingUiState.Unavailable(
-                "Google Play Billing is not available on this phone. Install or update Google Play, then try again.",
+                localized("Google Play Billing is not available on this phone. Install or update Google Play, then try again.", "Google Play Billing no está disponible en este teléfono. Instala o actualiza Google Play e inténtalo de nuevo."),
             )
         BillingClient.BillingResponseCode.SERVICE_UNAVAILABLE,
         BillingClient.BillingResponseCode.SERVICE_TIMEOUT,
@@ -378,16 +438,19 @@ class PlayBillingGateway(
         BillingClient.BillingResponseCode.NETWORK_ERROR,
         ->
             BillingUiState.Unavailable(
-                "Google Play is not reachable right now. Check the connection and try again.",
+                localized("Google Play is not reachable right now. Check the connection and try again.", "No se puede conectar con Google Play. Comprueba la conexión e inténtalo de nuevo."),
             )
         BillingClient.BillingResponseCode.FEATURE_NOT_SUPPORTED ->
             BillingUiState.Unavailable(
-                "This version of Google Play does not support this purchase. Update the Play Store, then try again.",
+                localized("This version of Google Play does not support this purchase. Update the Play Store, then try again.", "Esta versión de Google Play no admite la compra. Actualiza Play Store e inténtalo de nuevo."),
             )
         BillingClient.BillingResponseCode.ITEM_UNAVAILABLE ->
             BillingUiState.Error("$prefix: this plan is not for sale on this account right now.")
         BillingClient.BillingResponseCode.DEVELOPER_ERROR ->
-            BillingUiState.Error("$prefix: Google Play rejected the request. Check the Pro products in Play Console.")
+            BillingUiState.Error(localized(
+                "$prefix. Google Play rejected the request. Try again later.",
+                "$prefix. Google Play rechazó la solicitud. Inténtalo más tarde.",
+            ))
         else ->
             BillingUiState.Error("$prefix (Google Play code ${result.responseCode}). Try again.")
     }
@@ -395,7 +458,7 @@ class PlayBillingGateway(
     private fun ready(message: String? = null) {
         val offers = plans
         emit(
-            if (offers.isEmpty()) {
+            if (offers.isEmpty() && message == null) {
                 BillingUiState.NotConfigured
             } else {
                 BillingUiState.Ready(plans = offers, busyPlan = busyPlan, message = message)

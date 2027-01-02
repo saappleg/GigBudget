@@ -76,7 +76,7 @@ object Fuel {
 
     fun parseOdometer(input: String): Int? = scaled(input, odometerPattern, 1)
 
-    fun parseGallons(input: String): Int? = scaled(input, gallonsPattern, 3)
+    fun parseGallons(input: String): Int? = if (',' in input) null else scaled(input, gallonsPattern, 3)
 
     /** 1,482,305 tenths of a mile as "148230.5". */
     fun odometerText(tenths: Int): String = "${tenths / 10}.${tenths % 10}"
@@ -94,11 +94,15 @@ object Fuel {
     }
 
     private fun scaled(input: String, pattern: Regex, decimals: Int): Int? {
-        val cleaned = input.trim().removePrefix("$").replace(",", "").trim()
+        val raw = input.trim().removePrefix("$").trim()
+        if (',' in raw && !Regex("""\d{1,3}(,\d{3})+(\.\d{0,3})?""").matches(raw)) return null
+        val cleaned = raw.replace(",", "")
         if (cleaned.isEmpty() || cleaned == "." || !pattern.matches(cleaned)) return null
         return try {
-            BigDecimal(cleaned).movePointRight(decimals).setScale(0, RoundingMode.HALF_UP).toInt()
+            BigDecimal(cleaned).movePointRight(decimals).setScale(0, RoundingMode.HALF_UP).intValueExact()
         } catch (e: NumberFormatException) {
+            null
+        } catch (e: ArithmeticException) {
             null
         }
     }

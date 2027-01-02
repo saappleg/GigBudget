@@ -248,7 +248,7 @@ fun MountedScreen(
             state = state,
             onDismiss = { closingOut = false },
             onSubmit = { shifts ->
-                actions.logShifts(shifts)
+                if (!actions.saveAction { actions.logShifts(shifts) }) return@CloseOutDialog
                 closingOut = false
                 onMessage(
                     String.format(
@@ -507,7 +507,7 @@ private fun OfferBlock(
         val payoutCents = cents ?: return
         val tenths = miles ?: return
         val span = minutes ?: return
-        actions.logOffer(
+        if (!actions.saveAction { actions.logOffer(
             Offer(
                 id = UUID.randomUUID().toString(),
                 date = Dates.key(today),
@@ -518,7 +518,7 @@ private fun OfferBlock(
                 pickupMinutes = pickup,
                 accepted = accepted,
             ),
-        )
+        ) }) return
         val logged = String.format(
             Locale.getDefault(),
             offerLoggedTemplate,
@@ -778,8 +778,8 @@ private fun CostsBlock(
             state = state,
             onDismiss = { loggingFillUp = false },
             onSubmit = { fillUp ->
-                loggingFillUp = false
                 val move = actions.logFillUp(fillUp)
+                if (move != null) loggingFillUp = false
                 onMessage(
                     if (move != null) {
                         String.format(
@@ -815,6 +815,7 @@ private fun CostsBlock(
                         costNotSavedLabel
                     },
                 )
+                move != null
             },
         )
     }

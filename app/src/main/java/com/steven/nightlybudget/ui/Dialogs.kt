@@ -982,7 +982,7 @@ fun FillUpDialog(
     val odometer = Fuel.parseOdometer(odometerText)
     val gallons = Fuel.parseGallons(gallonsText)
     val cost = costText.toCentsOrZero()
-    val available = state.balance(account)
+    val available = state.availableIn(account)
 
     val costTooBig = cost != null && cost > available
     // The odometer is optional: the log only needs what you pumped and what it cost.
@@ -1740,7 +1740,7 @@ fun PaymentDialog(
     val amountDue = item.amountDueCents
     val parsed = accounts.associateWith { drafts[it]?.toCentsOrZero() }
     val allocated = parsed.values.sumOf { it ?: 0L }
-    val overBalance = parsed.any { (account, value) -> value != null && value > state.balance(account) }
+    val overBalance = parsed.any { (account, value) -> value != null && value > state.availableIn(account) }
     // Any part of what is still owed may be paid; the bill keeps asking for the rest.
     val valid = parsed.values.all { it != null } &&
         allocated <= amountDue &&
@@ -1763,7 +1763,7 @@ fun PaymentDialog(
         var need = amountDue
         val values = mutableMapOf<Account, Long>()
         accounts.forEach { account ->
-            val take = minOf(need, state.balance(account))
+            val take = minOf(need, state.availableIn(account))
             if (take > 0L) values[account] = take
             need -= take
         }
@@ -1804,7 +1804,7 @@ fun PaymentDialog(
                 // Most bills come out of one account, so that is one tap instead of four typos.
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     accounts.forEach { account ->
-                        val balance = state.balance(account)
+                        val balance = state.availableIn(account)
                         FilterChip(
                             selected = parsed[account] == amountDue && allocated == amountDue,
                             enabled = balance >= amountDue,
@@ -1826,7 +1826,7 @@ fun PaymentDialog(
                                 label = stringResource(
                                     R.string.ui_dialogs_account_balance_label,
                                     account.label,
-                                    Money.format(state.balance(account)),
+                                    Money.format(state.availableIn(account)),
                                 ),
                                 value = drafts[account].orEmpty(),
                                 onValueChange = { drafts = drafts + (account to it) },
@@ -2450,7 +2450,7 @@ fun BlockDialog(
 fun TipDialog(
     state: AppState,
     onDismiss: () -> Unit,
-    onSubmit: (Account, Long) -> Unit,
+    onSubmit: (Account, Long) -> Boolean,
 ) {
     val locale = LocalConfiguration.current.locales[0] ?: Locale.ROOT
     val platforms = state.platforms()
@@ -2535,14 +2535,15 @@ fun TipDialog(
                 enabled = valid,
                 onClick = {
                     val amount = cents ?: return@TextButton
-                    onSubmit(platform, amount)
-                    lastAdded = String.format(
-                        locale,
-                        tipAddedTemplate,
-                        platform.label,
-                        Money.format(amount),
-                    )
-                    amountText = ""
+                    if (onSubmit(platform, amount)) {
+                        lastAdded = String.format(
+                            locale,
+                            tipAddedTemplate,
+                            platform.label,
+                            Money.format(amount),
+                        )
+                        amountText = ""
+                    }
                 },
             ) { Text(stringResource(R.string.ui_dialogs_add_tip)) }
         },
@@ -2562,14 +2563,14 @@ fun TipDialog(
 fun FoodDialog(
     state: AppState,
     onDismiss: () -> Unit,
-    onSubmit: (Long, Account) -> Unit,
+    onSubmit: (Long, Account) -> Boolean,
 ) {
     var amountText by remember { mutableStateOf("") }
     var account by remember { mutableStateOf(Account.BANK) }
     val cents = amountText.toCentsOrZero()
     val tonight = Dates.nightDateAt(state.settings)
     val row = state.shifts.firstOrNull { it.date == Dates.key(tonight) }
-    val available = state.balance(account)
+    val available = state.availableIn(account)
     val tooBig = cents != null && cents > available
     val valid = cents != null && cents > 0L && !tooBig
 
@@ -2619,8 +2620,7 @@ fun FoodDialog(
                 enabled = valid,
                 onClick = {
                     val amount = cents ?: return@TextButton
-                    onSubmit(amount, account)
-                    onDismiss()
+                    if (onSubmit(amount, account)) onDismiss()
                 },
             ) { Text(stringResource(R.string.ui_dialogs_log_it)) }
         },
@@ -2638,13 +2638,13 @@ fun FoodDialog(
 fun SpendDialog(
     state: AppState,
     onDismiss: () -> Unit,
-    onSubmit: (String, Long, Account) -> Unit,
+    onSubmit: (String, Long, Account) -> Boolean,
 ) {
     var what by remember { mutableStateOf("") }
     var amountText by remember { mutableStateOf("") }
     var account by remember { mutableStateOf(Account.BANK) }
     val cents = amountText.toCentsOrZero()
-    val available = state.balance(account)
+    val available = state.availableIn(account)
     val tooBig = cents != null && cents > available
     val valid = cents != null && cents > 0L && what.isNotBlank() && !tooBig
     val tonight = Dates.nightDateAt(state.settings)
@@ -2704,8 +2704,7 @@ fun SpendDialog(
                 enabled = valid,
                 onClick = {
                     val amount = cents ?: return@TextButton
-                    onSubmit(what.trim(), amount, account)
-                    onDismiss()
+                    if (onSubmit(what.trim(), amount, account)) onDismiss()
                 },
             ) { Text(stringResource(R.string.ui_dialogs_log_it)) }
         },
@@ -2725,7 +2724,7 @@ fun ExpenseDialog(
     state: AppState,
     today: LocalDate,
     onDismiss: () -> Unit,
-    onSubmit: (String, Long, LocalDate, Account?) -> Unit,
+    onSubmit: (String, Long, LocalDate, Account?) -> Boolean,
 ) {
     var what by remember { mutableStateOf("") }
     var amountText by remember { mutableStateOf("") }
@@ -2735,7 +2734,7 @@ fun ExpenseDialog(
     // can be given a date later from the plan if it turns out to be due beyond it.
     val due = Dates.payWeekStart(today, state.settings.payoutDay).plusDays(6)
     val account = paidFrom
-    val tooBig = account != null && cents != null && cents > state.balance(account)
+    val tooBig = account != null && cents != null && cents > state.availableIn(account)
     val valid = cents != null && cents > 0L && what.isNotBlank() && !tooBig
 
     AlertDialog(
@@ -2797,7 +2796,7 @@ fun ExpenseDialog(
                         stringResource(
                             R.string.ui_dialogs_account_holds,
                             account.label,
-                            Money.format(state.balance(account)),
+                            Money.format(state.availableIn(account)),
                         ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
@@ -2810,8 +2809,7 @@ fun ExpenseDialog(
                 enabled = valid,
                 onClick = {
                     val amount = cents ?: return@TextButton
-                    onSubmit(what.trim(), amount, due, account)
-                    onDismiss()
+                    if (onSubmit(what.trim(), amount, due, account)) onDismiss()
                 },
             ) { Text(stringResource(R.string.ui_dialogs_add_it)) }
         },
@@ -2895,7 +2893,7 @@ fun StartShiftDialog(
 @Composable
 fun CashRideDialog(
     onDismiss: () -> Unit,
-    onSubmit: (cashCents: Long, fareCents: Long, uberCents: Long) -> Unit,
+    onSubmit: (cashCents: Long, fareCents: Long, uberCents: Long) -> Boolean,
 ) {
     val locale = LocalConfiguration.current.locales[0] ?: Locale.ROOT
     var cashText by remember { mutableStateOf("") }
@@ -2976,8 +2974,7 @@ fun CashRideDialog(
                 enabled = valid,
                 onClick = {
                     val handed = cash ?: return@TextButton
-                    onSubmit(handed, fare ?: 0L, uber ?: 0L)
-                    onDismiss()
+                    if (onSubmit(handed, fare ?: 0L, uber ?: 0L)) onDismiss()
                 },
             ) { Text(stringResource(R.string.ui_dialogs_log_it)) }
         },

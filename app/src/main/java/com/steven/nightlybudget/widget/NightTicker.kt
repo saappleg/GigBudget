@@ -23,7 +23,7 @@ class NightWidgetWorker(context: Context, params: WorkerParameters) : Worker(con
         val repository = BudgetRepository.get(applicationContext)
         repository.reconcileExpiredShift()
         val state = repository.state.value
-        NightlyMathCheck.run(applicationContext, state)
+        NightlyMathCheck.run(applicationContext, state, force = true, source = NightlyMathCheck.Source.SCHEDULED)
         if (state.settings.onboarded) {
             WidgetUpdater.request(applicationContext)
             LiveTonight.sync(applicationContext, state)

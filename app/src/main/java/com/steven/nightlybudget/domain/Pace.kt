@@ -138,7 +138,7 @@ object Pace {
             remainingCents = remaining,
             stage = stage,
             minutesLeft = minutesLeft,
-            neededPerHourCents = if (minutesLeft <= 0) 0L else remaining * 60L / minutesLeft,
+            neededPerHourCents = if (minutesLeft <= 0) 0L else (remaining * 60L + minutesLeft - 1L) / minutesLeft,
             expectedByNowCents = expected,
             aheadCents = earnedCents - expected,
             measuredPerHourCents = measuredPerHourCents,

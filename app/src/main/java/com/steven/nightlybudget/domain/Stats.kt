@@ -126,6 +126,7 @@ data class KeptReading(
     val weeks: Int,
     val broughtInCents: Long,
     val wentOutCents: Long,
+    val historyIncomplete: Boolean = false,
 ) {
     val keptCents: Long get() = broughtInCents - wentOutCents
 }
@@ -139,6 +140,7 @@ object Kept {
         val zone = ZoneId.systemDefault()
         var broughtIn = 0L
         var wentOut = 0L
+        var hasActivity = false
         state.activity.forEach { event ->
             if (event.adjustment) return@forEach
             val day = Instant.ofEpochMilli(event.recordedAtMillis).atZone(zone).toLocalDate()
@@ -146,6 +148,7 @@ object Kept {
             val delta = event.changes.values.sum()
             // A transfer moves money between the driver's own accounts and changes nothing.
             if (delta == 0L) return@forEach
+            hasActivity = true
             if (delta > 0L) {
                 // A night that earned more than it cost brings its gross in and its costs out.
                 event.changes.values.forEach { cents ->
@@ -164,7 +167,11 @@ object Kept {
             }
             .sumOf { shift -> shift.pendingEarnings?.values?.sum() ?: 0L }
         broughtIn = (broughtIn - pendingHere).coerceAtLeast(0L)
-        return KeptReading(weeks = span, broughtInCents = broughtIn, wentOutCents = wentOut)
+        val loggedNights = state.shifts.any { shift ->
+            val date = Dates.parse(shift.date)
+            date != null && !date.isBefore(start) && !date.isAfter(end) && shift.earningsCents > 0L
+        }
+        return KeptReading(span, broughtIn, wentOut, historyIncomplete = loggedNights && !hasActivity)
     }
 }
 

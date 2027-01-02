@@ -64,11 +64,15 @@ object BillReminder {
      * bills are left to the target and the bill card; this reminder is about the date coming up.
      */
     fun dueSoon(state: AppState, today: LocalDate, lastHandled: String? = null): DueReminderBill? {
+        return dueSoonExcluding(state, today, setOfNotNull(lastHandled))
+    }
+
+    fun dueSoonExcluding(state: AppState, today: LocalDate, handled: Set<String>): DueReminderBill? {
         if (!state.settings.billReminderEnabled) return null
         return openBills(state)
             .asSequence()
             .map { (item, due) -> reminder(item, due, today) }
-            .firstOrNull { it.days in 0..DAYS_BEFORE.toLong() && it.key != lastHandled }
+            .firstOrNull { it.days in 0..DAYS_BEFORE.toLong() && it.key !in handled }
     }
 
     /**
@@ -83,12 +87,18 @@ object BillReminder {
         lastHandled: String?,
         zone: ZoneId = ZoneId.systemDefault(),
     ): Long? {
+        return nextExcluding(state, nowMillis, setOfNotNull(lastHandled), zone)
+    }
+
+    fun nextExcluding(
+        state: AppState, nowMillis: Long, handled: Set<String>, zone: ZoneId = ZoneId.systemDefault(),
+    ): Long? {
         if (!state.settings.billReminderEnabled) return null
         val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
         var soon: Long? = null
         var scheduled: Long? = null
         openBills(state).forEach { (item, due) ->
-            if (DueReminderBill.key(item, due) == lastHandled) return@forEach
+            if (DueReminderBill.key(item, due) in handled) return@forEach
             val remindAt = due.minusDays(DAYS_BEFORE.toLong()).atTime(HOUR, 0)
                 .atZone(zone).toInstant().toEpochMilli()
             if (remindAt > nowMillis) {

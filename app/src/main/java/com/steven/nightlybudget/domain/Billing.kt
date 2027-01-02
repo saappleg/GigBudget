@@ -84,7 +84,7 @@ data class EntitlementGrant(
  * long as Play reports it active. The lifetime product grants [Tier.PRO] and also unlocks every
  * [ProFeature] outright, so those options stay on even if the tier field is later reset.
  *
- * Play Billing 7's Purchase carries no trial-end timestamp (only an auto-renewing flag and the
+ * Play's Purchase carries no trial-end timestamp (only an auto-renewing flag and the
  * purchase time), so a trial is never inferred from purchase data. An existing trial end in
  * [current] is kept only while a subscription is active and cleared when no purchase is active.
  * A promo unlock that did not come from Play is not stored in [Entitlements.permanent] here:
@@ -122,6 +122,10 @@ object BillingEntitlements {
 data class PlanOffer(
     val plan: ProPlan,
     val priceLabel: String?,
+    /** Terms from the exact offer whose token is sent to Play. */
+    val termsLabel: String? = null,
+    /** The store offer token selected when these terms were read. */
+    val offerToken: String? = null,
 )
 
 /**

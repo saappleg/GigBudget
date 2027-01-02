@@ -35,6 +35,26 @@ class NightRolloverTest {
         ), at)
     }
 
+    @Test fun graceDoesNotInheritAnImmediateDueSnapshot() {
+        val due = monday.minusDays(2)
+        val bill = item.copy(dueDate = due.toString(), graceDays = 5)
+        val oldNight = monday.minusDays(1)
+        val snapshot = NightTargetShare(
+            bill.id, bill.dueDate, bill.repeatPaid, bill.lastPaidDate,
+            targetCents = 45_000L, outstandingCents = 45_000L,
+            nextDate = monday.toString(), targetGrossCents = 45_000L, availableBeforeCents = 0L,
+        )
+        val state = initial.copy(
+            items = listOf(bill),
+            nightTargets = mapOf(oldNight.toString() to listOf(snapshot)),
+            completedNightTargets = setOf(oldNight.toString()),
+        )
+        val result = TargetEngine.compute(state, monday, LocalTime.NOON)
+        assertTrue(result.items.single().inGrace)
+        assertEquals(15_000L, result.week.first().dueCents)
+        assertEquals(45_000L, result.week.sumOf { it.dueCents })
+    }
+
     @Test fun hundredOfHundredFiftyMovesFiftyWithoutAddingToBill() {
         assertEquals(15_000L, TargetEngine.compute(initial, monday, LocalTime.NOON).nextShift!!.dueCents)
         val logged = log(initial, monday, 10_000L)

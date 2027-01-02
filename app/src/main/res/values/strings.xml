@@ -1723,7 +1723,6 @@
     <string name="ui_tonightscreen_risk_pinned">%1$s was pinned to %2$s and is still short %3$s. It is carried on %4$s.</string>
     <string name="ui_tonightscreen_risk_overdue">%1$s was due %2$s. The full unpaid %3$s goes on your next scheduled night.</string>
     <string name="ui_tonightscreen_risk_grace_ran_out">Grace ran out %1$s.</string>
-    <string name="ui_tonightscreen_risk_grace_until">Grace lasts until %1$s.</string>
     <string name="ui_tonightscreen_risk_no_night">%1$s is due %2$s with no scheduled night before it.</string>
     <string name="ui_tonightscreen_risk_moved_to">%1$s moved to %2$s.</string>
     <string name="ui_tonightscreen_add_driving_night">Add a driving night in Plan.</string>

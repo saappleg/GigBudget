@@ -140,9 +140,9 @@ data class TargetResult(
  *  - remaining cents are split as evenly as possible, the extra cents going to the nights furthest
  *    out so the first night is never the heaviest;
  *  - a passed deadline puts the full unpaid amount on the next scheduled night until it is paid.
- *    A bill due tonight at 9:30 PM is late after 9:30 PM, while "any time" keeps its whole day;
+ *    Grace days extend that deadline and allow the unpaid amount to spread over the nights left;
  *  - a pinned bill is earned whole on one chosen night, so a renewal never smears across the week;
- *  - grace can extend advance funding, but an unpaid bill counts in full after its due time;
+ *  - a date without a time lasts the whole day, and a timed bill uses its saved local time;
  *  - skipped nights are removed and everything is recalculated over the nights that remain;
  *  - with no eligible night left the full remainder moves to the next scheduled night and is flagged urgent;
  *  - a night's target is its due shares plus the gas/food allowance left for that shift;
@@ -352,15 +352,16 @@ object TargetEngine {
                 continue
             }
             // Compare real instants even when the budget date is still the previous day.
-            // Grace can extend advance funding, but an unpaid bill is due in full once its
-            // original due time passes. A date without a time lasts the whole day.
+            // Grace extends the funding deadline. Once it expires, the full remainder is due.
             val deadlineMillis = ShiftSchedule.localDateTimeAtMillis(
                 payByAt.toLocalDate(), payByAt.toLocalTime(), zone,
             )
+            val dueDate = requireNotNull(due)
             val dueMillis = ShiftSchedule.localDateTimeAtMillis(
-                requireNotNull(due), item.dueClock ?: LocalTime.MAX, zone,
+                dueDate, item.dueClock ?: LocalTime.MAX, zone,
             )
-            val late = nowMillis > dueMillis
+            val late = nowMillis > deadlineMillis
+            val inGrace = item.graceDays > 0 && nowMillis > dueMillis && !late
             if (late && (item.recurrence != Recurrence.DAILY || item.pinned != null)) {
                 // An overdue payment is still owed in full. A future pin must not defer it.
                 // The next occurrence can itself already be overdue on the day the previous
@@ -375,13 +376,24 @@ object TargetEngine {
                     urgent = true,
                     assignedDate = night,
                     catchUp = true,
-                    inGrace = item.graceDays > 0 && nowMillis <= deadlineMillis,
                     fundingNights = listOfNotNull(night),
                 )
                 continue
             }
+            fun eligibleNights(from: LocalDate): List<LocalDate> = buildList {
+                var night = from
+                while (night.isBefore(payBy)) {
+                    val endAt = ShiftSchedule.nightEndAtMillis(night, state.settings, zone)
+                    // Keep the active budget date visible until its cutoff.
+                    val isOpenBudgetNight = night == today || endAt > nowMillis
+                    if (Schedule.isNight(state, night) && isOpenBudgetNight && endAt < deadlineMillis) {
+                        add(night)
+                    }
+                    night = night.plusDays(1)
+                }
+            }
             val pinned = item.pinned
-            if (pinned != null) {
+            if (pinned != null && !inGrace) {
                 // A pinned bill is earned whole on one night, so a renewal never smears across the
                 // week. A pin on a rest day rolls forward to the next planned night.
                 // The one schedule rule decides what a night is, so a pin is never earned on a date
@@ -403,10 +415,9 @@ object TargetEngine {
                 }
                 continue
             }
-            if (payBy.isAfter(cutoff) && !item.countNow) {
-                // More than a week out: it joins the nightly number a week before it is due, so a
-                // bill due in three weeks never turns one night into a $600 night. A bill the driver
-                // asked to count now skips this gate and is spread over every night until it is due.
+            if (dueDate.isAfter(cutoff) && !item.countNow) {
+                // Start funding a week before the original due date. Grace extends the nights
+                // available for funding once the bill enters the plan.
                 pressures += ItemPressure(
                     item = item,
                     remainingCents = remaining,
@@ -414,7 +425,7 @@ object TargetEngine {
                     perNightCents = 0L,
                     urgent = false,
                     assignedDate = null,
-                    startsOn = payBy.minusDays(SOON_DAYS.toLong()),
+                    startsOn = dueDate.minusDays(SOON_DAYS.toLong()),
                 )
                 continue
             }
@@ -429,8 +440,28 @@ object TargetEngine {
                 val nights = Schedule.nightsThrough(state, today, lastNight)
                 // A count limit is a number of payments, and a daily bill makes one a night.
                 val charged = allowed?.let { nights.take(it.coerceAtLeast(0)) } ?: nights
-                if (charged.isEmpty()) {
-                    pressures += ItemPressure(item, remaining, 0, 0L, late, null, catchUp = late)
+                if (inGrace) {
+                    // Spread the unpaid occurrence over the grace nights left. Later daily
+                    // renewals remain separate charges in the projected nightly totals.
+                    val currentNights = eligibleNights(today).ifEmpty {
+                        listOfNotNull(nextNightEndingAfter(today))
+                    }
+                    val amounts = charged.drop(1).associateWith { item.amountCents.coerceAtLeast(0L) }.toMutableMap()
+                    split(remaining, currentNights).forEach { (night, cents) ->
+                        amounts[night] = (amounts[night] ?: 0L) + cents
+                    }
+                    val funding = amounts.filterValues { it > 0L }.keys.sorted()
+                    funding.forEach { night -> addShare(night, item, amounts.getValue(night)) }
+                    pressures += ItemPressure(
+                        item, remaining, funding.size, amounts.values.maxOrNull() ?: 0L, false, null,
+                        inGrace = true, fundingNights = funding,
+                    )
+                } else if (charged.isEmpty()) {
+                    val fallback = if (late) nextNightEndingAfter(today) else null
+                    if (fallback != null) addShare(fallback, item, remaining)
+                    pressures += ItemPressure(item, remaining, if (fallback == null) 0 else 1,
+                        if (fallback == null) 0L else remaining, late, fallback, catchUp = late,
+                        fundingNights = listOfNotNull(fallback))
                 } else {
                     charged.forEachIndexed { index, night ->
                         // The payment due now may carry a one-off amount; the days after it do not.
@@ -444,39 +475,25 @@ object TargetEngine {
                         urgent = late,
                         assignedDate = null,
                         catchUp = late,
-                        inGrace = late && item.graceDays > 0 && nowMillis <= deadlineMillis,
+                        inGrace = false,
                         fundingNights = charged,
                     )
                 }
                 continue
             }
 
-            // The due date itself is never an earning night. A custom time can remove an earlier
-            // night too when that shift ends at or after the payment moment.
-            val nights = buildList {
-                var night = firstNight
-                while (night.isBefore(payBy)) {
-                    val endAt = ShiftSchedule.nightEndAtMillis(night, state.settings, zone)
-                    val availableBeforeDeadline = endAt < deadlineMillis
-                    // Keep the active budget date visible until its configured cutoff. Its shift
-                    // may have ended earlier; when the cutoff advances, that date falls out and
-                    // the unpaid amount is split among the remaining scheduled nights.
-                    val isOpenBudgetNight = night == today || endAt > nowMillis
-                    if (Schedule.isNight(state, night) && isOpenBudgetNight && availableBeforeDeadline) {
-                        add(night)
-                    }
-                    night = night.plusDays(1)
-                }
-            }
+            // The final deadline date is excluded; a shift must also finish before the deadline.
+            val firstFundingNight = if (inGrace) today else firstNight
+            val nights = eligibleNights(firstFundingNight)
 
             if (nights.isEmpty()) {
-                val fallback = nextNightEndingAfter(firstNight)
+                val fallback = nextNightEndingAfter(firstFundingNight)
                 if (fallback != null) addShare(fallback, item, remaining)
                 // A bill due today stays visible on today's budget night if no earlier night is
                 // left. If it would have to wait for a later date, it is urgent because the payment
                 // deadline arrives before that shift can contribute.
                 val dueToday = !late && fallback == payBy
-                pressures += ItemPressure(item, remaining, 0, remaining, !dueToday, fallback)
+                pressures += ItemPressure(item, remaining, 0, remaining, !dueToday, fallback, inGrace = inGrace)
             } else {
                 val share = split(remaining, nights)
                 share.forEach { (date, cents) -> addShare(date, item, cents) }
@@ -487,7 +504,7 @@ object TargetEngine {
                     perNightCents = share.values.maxOrNull() ?: 0L,
                     urgent = late,
                     assignedDate = null,
-                    inGrace = due.isBefore(today),
+                    inGrace = inGrace,
                     fundingNights = nights,
                     droppedNights = droppedNights(firstNight, payByAt.toLocalDate()),
                 )
@@ -524,6 +541,13 @@ object TargetEngine {
                     val pressureIndex = pressures.indexOfFirst { it.item.id == itemId }
                     if (pressureIndex < 0) return@forEach
                     val pressure = pressures[pressureIndex]
+                    if (pressure.inGrace) {
+                        // The remaining balance is already split over the grace nights left.
+                        // Older snapshots may have treated it as immediately due.
+                        unassigned -= minOf(current.cents, unassigned)
+                        openingBalance = openingBalance?.let { (it - current.cents).coerceAtLeast(0L) }
+                        return@forEach
+                    }
                     val applicable = minOf(gap.cents, pressure.remainingCents)
                     val savedAllocation = gap.nextDate == destinationKey &&
                         gap.targetGrossCents != null && gap.nextTargetCents != null &&
@@ -837,7 +861,7 @@ object TargetEngine {
 
         val stillOwed = state.items
             .filter { !it.closed }
-            .filter { item -> item.due?.let { !it.isAfter(lastEnd) } ?: false }
+            .filter { item -> item.graceUntil?.let { !it.isAfter(lastEnd) } ?: false }
             .sumOf { state.remainingFor(it) }
         return (gap - stillOwed).coerceAtLeast(0L)
     }

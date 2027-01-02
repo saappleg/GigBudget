@@ -50,6 +50,7 @@ object Diagnostics {
         val plan = TargetEngine.compute(state, today, moment.toLocalTime(), moment, momentMillis)
         val next = plan.nextShift
         val overdueIds = plan.items.filter { it.catchUp }.mapTo(mutableSetOf()) { it.item.id }
+        val graceIds = plan.items.filter { it.inGrace }.mapTo(mutableSetOf()) { it.item.id }
         val nudge = Nudges.balanceCheck(state, today)
 
         return buildString {
@@ -125,6 +126,7 @@ object Diagnostics {
                         share.dueTime?.let { clock -> append(" at ${Dates.clockLabel(clock)}") }
                     }
                     if (share.itemId in overdueIds) append(" · overdue")
+                    else if (share.itemId in graceIds) append(" · in grace")
                     if (share.coveredCents > 0L) {
                         append(" · ${Money.format(share.coveredCents)} covered")
                     }

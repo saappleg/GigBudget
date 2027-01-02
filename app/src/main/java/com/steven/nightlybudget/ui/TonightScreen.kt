@@ -1671,8 +1671,7 @@ private fun RiskCard(target: TargetResult) {
                             val graceText = item.graceUntil?.let { Dates.short(it) }
                                 ?: stringResource(R.string.ui_tonightscreen_recently)
                             " " + stringResource(
-                                if (pressure.inGrace) R.string.ui_tonightscreen_risk_grace_until
-                                else R.string.ui_tonightscreen_risk_grace_ran_out,
+                                R.string.ui_tonightscreen_risk_grace_ran_out,
                                 graceText,
                             )
                         } else {

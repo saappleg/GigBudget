@@ -1723,7 +1723,6 @@
     <string name="ui_tonightscreen_risk_pinned">%1$s se fijó al %2$s y aún le faltan %3$s. Se arrastra al %4$s.</string>
     <string name="ui_tonightscreen_risk_overdue">%1$s venció el %2$s. Los %3$s pendientes se incluyen en tu próxima noche programada.</string>
     <string name="ui_tonightscreen_risk_grace_ran_out">La gracia terminó el %1$s.</string>
-    <string name="ui_tonightscreen_risk_grace_until">La gracia dura hasta el %1$s.</string>
     <string name="ui_tonightscreen_risk_no_night">%1$s vence el %2$s y no tiene ninguna noche programada antes.</string>
     <string name="ui_tonightscreen_risk_moved_to">%1$s movido al %2$s.</string>
     <string name="ui_tonightscreen_add_driving_night">Agrega una noche de manejo en Plan.</string>

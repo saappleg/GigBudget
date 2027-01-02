@@ -546,7 +546,7 @@ class TargetEngineTest {
     }
 
     @Test
-    fun `a bill past its due date counts in full even inside its grace period`() {
+    fun `a bill inside its grace period spreads over the remaining nights`() {
         val overdue = BudgetItem(
             id = "insurance",
             name = "Insurance",
@@ -559,11 +559,11 @@ class TargetEngineTest {
         val pressure = result.items.single()
 
         assertTrue(pressure.inGrace)
-        assertTrue(pressure.catchUp)
-        assertTrue(pressure.urgent)
-        assertTrue(result.atRisk)
-        assertEquals(4_200L, result.week.first { it.date == monday }.dueCents)
-        assertEquals(1, pressure.nightsBeforeDue)
+        assertFalse(pressure.catchUp)
+        assertFalse(pressure.urgent)
+        assertFalse(result.atRisk)
+        assertEquals(1_400L, result.week.first { it.date == monday }.dueCents)
+        assertEquals(3, pressure.nightsBeforeDue)
         assertEquals(4_200L, result.week.sumOf { it.dueCents })
     }
 
@@ -585,7 +585,7 @@ class TargetEngineTest {
     }
 
     @Test
-    fun `a timed bill becomes due immediately during its grace period`() {
+    fun `a timed bill spreads during its grace period`() {
         val item = BudgetItem(
             "timed", "Timed bill", 4_200L, Dates.key(monday),
             dueTime = "10:00", graceDays = 3,
@@ -595,10 +595,39 @@ class TargetEngineTest {
         val after = TargetEngine.compute(state, monday, LocalTime.of(10, 1))
 
         assertFalse(before.items.single().catchUp)
-        assertTrue(after.items.single().catchUp)
+        assertFalse(after.items.single().catchUp)
         assertTrue(after.items.single().inGrace)
-        assertEquals(4_200L, after.week.first().dueCents)
-        assertEquals(0L, after.week.drop(1).sumOf { it.dueCents })
+        assertEquals(1_400L, after.week.first().dueCents)
+        assertEquals(2_800L, after.week.drop(1).sumOf { it.dueCents })
+    }
+
+    @Test
+    fun graceOverridesAnOldPinAndStartsFundingEvenWhenGraceIsLong() {
+        val item = BudgetItem(
+            "grace", "Grace bill", 4_200L, Dates.key(monday.minusDays(2)),
+            graceDays = 10, pinnedNight = Dates.key(monday.minusDays(1)),
+        )
+        val result = TargetEngine.compute(stateOf(listOf(item)), monday, LocalTime.NOON)
+        val pressure = result.items.single()
+        assertTrue(pressure.inGrace)
+        assertFalse(pressure.catchUp)
+        assertNull(pressure.pinnedDate)
+        assertTrue(pressure.nightsBeforeDue > 1)
+        assertTrue(result.week.first().dueCents in 1L until 4_200L)
+        assertTrue(TargetAudit.problems(result).isEmpty())
+    }
+
+    @Test
+    fun dailyFinalOccurrenceSpreadsDuringGrace() {
+        val item = BudgetItem(
+            "daily", "Daily bill", 4_200L, Dates.key(monday.minusDays(2)),
+            Recurrence.DAILY, graceDays = 5, repeatCount = 1,
+        )
+        val result = TargetEngine.compute(stateOf(listOf(item)), monday, LocalTime.NOON)
+        assertTrue(result.items.single().inGrace)
+        assertFalse(result.items.single().catchUp)
+        assertEquals(1_400L, result.week.first().dueCents)
+        assertEquals(4_200L, result.week.sumOf { it.dueCents })
     }
 
     @Test

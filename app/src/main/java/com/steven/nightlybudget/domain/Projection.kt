@@ -133,7 +133,7 @@ object Projection {
             if (own.isEmpty() && waitingHere.isEmpty() && !(anyNamed && state.balance(account) > 0L)) {
                 return@accountLoop null
             }
-            val ownByDate = own.groupBy { it.date }
+            val ownByDate = own.groupBy { maxOf(it.date, today) }
             val accountOpening = state.balance(account) - (if (state.payoutTiming(account) == PayoutTiming.WEEKLY) state.pendingBalance(account) else 0L) - state.backupBalanceOwed(account)
             var balance = accountOpening
             val accountDates = (ownByDate.keys + waitingHere.map { it.date }).distinct().sorted()

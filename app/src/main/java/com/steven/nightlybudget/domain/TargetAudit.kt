@@ -27,7 +27,7 @@ object TargetAudit {
         val bills = open.sumOf { item ->
             val reserve = if (state.settings.setAsideEnabled) item.setAsideCents else 0L
             (item.amountDueCents - reserve).coerceAtLeast(0L) +
-                BillOccurrences.through(item, target.today, end).drop(1).sumOf { it.cents }
+                BillOccurrences.through(item, end).drop(1).sumOf { it.cents }
         }
         val allowances = Schedule.nightsThrough(state, target.today, end).sumOf { date ->
             val key = Dates.key(date)
@@ -44,6 +44,17 @@ object TargetAudit {
             if (pressure.inGrace && status.phase != BillPhase.GRACE) add("$label has an incorrect grace status")
             if (status.phase == BillPhase.OVERDUE && pressure.remainingCents > 0L && !pressure.catchUp) {
                 add("$label is overdue without a catch-up allocation")
+            }
+            if (status.phase == BillPhase.OVERDUE || status.phase == BillPhase.GRACE) {
+                val through = if (item.recurrence == Recurrence.DAILY) target.today else
+                    java.time.Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+                val overdueRenewals = BillOccurrences.through(item, through).drop(1).filter { occurrence ->
+                    item.copy(dueDate = Dates.key(occurrence.date))
+                        .statusAt(nowMillis, false, zone).phase == BillPhase.OVERDUE
+                }.sumOf { it.cents }
+                if (pressure.additionalOverdueCents != overdueRenewals) {
+                    add("$label is missing an overdue recurring installment")
+                }
             }
             val due = item.due
             if (item.recurrence == Recurrence.DAILY && item.pinned == null && due != null && due.isAfter(target.today)) {
@@ -98,11 +109,12 @@ object TargetAudit {
         val scheduledByItem = plans.flatMap { it.funded }.groupBy { it.itemId }
         target.items.filter { it.item.recurrence != Recurrence.DAILY }.forEach { pressure ->
             val allocated = scheduledByItem[pressure.item.id].orEmpty().sumOf { it.cents }
-            if (allocated > pressure.remainingCents) {
+            val scheduledAmount = pressure.remainingCents + pressure.additionalCents
+            if (allocated > scheduledAmount) {
                 add("A bill is allocated more than its remaining amount")
             }
             if (pressure.catchUp && pressure.fundingNights.any { date -> plans.any { it.date == date } } &&
-                allocated != pressure.remainingCents
+                allocated != scheduledAmount
             ) add("An overdue bill is missing part of its unpaid amount")
         }
         val nights = target.week.filter { it.isNight }

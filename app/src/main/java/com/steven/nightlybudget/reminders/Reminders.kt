@@ -226,7 +226,7 @@ object Reminders {
                 Money.format(remaining),
             )
         }
-        val bills = next?.funded?.size ?: 0
+        val bills = next?.funded.orEmpty().distinctBy { it.itemId }.size
         // A due date is the one thing the nightly number cannot say out loud: it catches a shortfall
         // up over the following week, so a bill can pass its date while every figure still looks
         // right. The nearest bill is named here, ahead of the night's detail when it is overdue.
@@ -508,7 +508,7 @@ object RolloverAlert {
                 Money.format(remaining),
             )
         }
-        val bills = plan.funded.size
+        val bills = plan.funded.distinctBy { it.itemId }.size
         val body = buildString {
             if (bills > 0) {
                 append(

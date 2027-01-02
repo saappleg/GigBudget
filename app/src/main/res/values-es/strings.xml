@@ -2337,4 +2337,5 @@
     <string name="ui_history_account_history_incomplete">El historial de cuentas está incompleto</string>
     <string name="ui_history_logged_earnings">Ganancias registradas · %1$s</string>
     <string name="ui_history_account_activity_note">Los totales usan la actividad registrada. Pueden faltar noches anteriores.</string>
+    <string name="ui_bill_later_installments">Otras cuotas programadas: %1$d por un total de %2$s.</string>
 </resources>

@@ -459,8 +459,11 @@ class TargetEngineTest {
         )
         val result = TargetEngine.compute(stateOf(listOf(next)), monday, LocalTime.NOON)
 
-        assertEquals(4_200L, result.week.first().dueCents)
-        assertEquals(listOf(monday), result.items.single().fundingNights)
+        // The overdue payment is due in full. The next weekly payment also starts
+        // funding over the six scheduled nights before its deadline.
+        assertEquals(4_900L, result.week.first().dueCents)
+        assertEquals(4_200L, result.items.single().additionalCents)
+        assertEquals(6, result.items.single().fundingNights.size)
         assertTrue(result.items.single().catchUp)
     }
 
@@ -1086,7 +1089,8 @@ class TargetEngineTest {
         )
         val result = TargetEngine.compute(stateOf(listOf(rental)), monday, LocalTime.NOON)
 
-        assertEquals(3_000L, result.week.first().dueCents)
+        // Yesterday's remainder and today's renewal are both due.
+        assertEquals(7_000L, result.week.first().dueCents)
         assertEquals(4_000L, result.week[1].dueCents)
         assertTrue(result.items.single().catchUp)
         assertTrue(result.items.single().urgent)

@@ -1771,6 +1771,17 @@ private fun RiskCard(target: TargetResult) {
                         color = MaterialTheme.colorScheme.onErrorContainer,
                         modifier = Modifier.padding(vertical = 2.dp),
                     )
+                    if (pressure.additionalInstallments > 0) {
+                        Text(
+                            text = stringResource(
+                                R.string.ui_bill_later_installments,
+                                pressure.additionalInstallments,
+                                Money.format(pressure.additionalCents),
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                    }
                 }
             }
         }

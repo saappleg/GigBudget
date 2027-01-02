@@ -222,6 +222,8 @@ fun ItemsScreen(
                 perNight = pressure?.perNightCents ?: 0L,
                 nightsBeforeDue = pressure?.nightsBeforeDue ?: 0,
                 fundingNights = pressure?.fundingNights ?: emptyList(),
+                additionalInstallments = pressure?.additionalInstallments ?: 0,
+                additionalCents = pressure?.additionalCents ?: 0L,
                 droppedNights = pressure?.droppedNights ?: emptyList(),
                 urgent = pressure?.urgent == true,
                 startsOn = pressure?.startsOn,
@@ -470,6 +472,8 @@ private fun ItemCard(
     nightsBeforeDue: Int,
     /** The nights themselves, so the card can say which ones instead of only how many. */
     fundingNights: List<java.time.LocalDate>,
+    additionalInstallments: Int,
+    additionalCents: Long,
     /** Usual nights before the due date that a skip or a night off has removed. */
     droppedNights: List<java.time.LocalDate>,
     urgent: Boolean,
@@ -531,6 +535,15 @@ private fun ItemCard(
                 Text(
                     Money.format(item.currentAmountCents),
                     style = MaterialTheme.typography.titleMedium,
+                )
+            }
+
+            if (additionalInstallments > 0) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.ui_bill_later_installments, additionalInstallments, Money.format(additionalCents)),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
                 )
             }
 

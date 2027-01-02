@@ -74,6 +74,10 @@ data class ItemPressure(
      * ends up carrying a whole payment.
      */
     val droppedNights: List<LocalDate> = emptyList(),
+    /** Other installments in the funding window while the first remains open. */
+    val additionalCents: Long = 0L,
+    val additionalOverdueCents: Long = 0L,
+    val additionalInstallments: Int = 0,
 )
 
 /** What this pay week still has to earn, and how much of it is already earned. */
@@ -245,10 +249,15 @@ object TargetEngine {
         val shares = mutableMapOf<LocalDate, MutableList<FundedShare>>()
         val pressures = mutableListOf<ItemPressure>()
 
-        fun addShare(date: LocalDate, item: BudgetItem, cents: Long) {
+        fun addShare(date: LocalDate, item: BudgetItem, cents: Long, due: LocalDate? = item.due) {
             if (cents <= 0L) return
-            shares.getOrPut(date) { mutableListOf() } +=
-                FundedShare(item.id, item.name, cents, item.due, item.dueClock)
+            val rows = shares.getOrPut(date) { mutableListOf() }
+            val index = rows.indexOfFirst { it.itemId == item.id && it.dueDate == due }
+            if (index < 0) rows += FundedShare(item.id, item.name, cents, due, item.dueClock)
+            else rows[index] = rows[index].copy(
+                cents = rows[index].cents + cents,
+                originalCents = rows[index].originalCents + cents,
+            )
         }
 
         /**
@@ -311,18 +320,33 @@ object TargetEngine {
         val weekStart = Dates.payWeekStart(today, state.settings.payoutDay)
         val weekEnd = weekStart.plusDays(6)
 
+        val activeRenewals = mutableMapOf<String, List<Pair<BillOccurrence, BillPhase>>>()
+        val calendarDate = java.time.Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
         for (item in state.items) {
             // A closed bill is settled and a paused one is held back on purpose: neither may put a
             // share on a night while it is out of the picture.
             if (item.closed || item.paused) continue
             val remaining = state.remainingFor(item)
-            // A bill paid today is settled for tonight: the money already left the account, so its
-            // next cycle cannot land a share on the same night the driver paid it. Funding picks up
-            // again tomorrow, which is what keeps tonight's number honest after a payment.
-            val paidOn = item.lastPaidDate?.let { Dates.parse(it) }
-            val firstNight = paidOn?.plusDays(1)?.takeIf { it.isAfter(today) } ?: today
+            val status = item.statusAt(nowMillis, state.settings.setAsideEnabled, zone)
+            if (status.phase in setOf(BillPhase.OVERDUE, BillPhase.GRACE) && item.recurrence != Recurrence.ONE_TIME) {
+                // Daily targets already include future driving nights. Only add earlier
+                // installments through the active budget date to avoid charging those nights twice.
+                val through = if (item.recurrence == Recurrence.DAILY) today else maxOf(
+                    calendarDate, today.plusDays(SOON_DAYS.toLong()),
+                )
+                activeRenewals[item.id] = BillOccurrences.activeRenewals(item, nowMillis, zone, through).toList()
+            }
+            // After a normal payment, the next cycle starts tomorrow. A late payment must
+            // preserve funding already assigned to the next cycle.
             val due = item.due
-            if (remaining <= 0L) {
+            val paidOn = item.lastPaidDate?.let { Dates.parse(it) }
+            // Paying an old installment today must not postpone the next installment's
+            // funding when that next date is already inside the current cycle.
+            val catchingUp = paidOn?.let { Dates.advance(it, item.recurrence) }
+                ?.let { next -> due != null && due.isBefore(next) } == true
+            val firstNight = if (catchingUp) today else
+                paidOn?.plusDays(1)?.takeIf { it.isAfter(today) } ?: today
+            if (remaining <= 0L && (item.recurrence != Recurrence.DAILY || item.due == null)) {
                 pressures += ItemPressure(item, 0L, 0, 0L, false, null)
                 continue
             }
@@ -361,7 +385,6 @@ object TargetEngine {
                 payByAt.toLocalDate(), payByAt.toLocalTime(), zone,
             )
             val dueDate = requireNotNull(due)
-            val status = item.statusAt(nowMillis, state.settings.setAsideEnabled, zone)
             val late = status.phase == BillPhase.OVERDUE
             val inGrace = status.phase == BillPhase.GRACE
             if (late && (item.recurrence != Recurrence.DAILY || item.pinned != null)) {
@@ -437,7 +460,9 @@ object TargetEngine {
                 // before the first due date, so tomorrow's renewal can be funded tonight without
                 // charging a new bill several nights before it starts.
                 val lastNight = listOfNotNull(windowEnd, Repeat.endsOn(item)).minOrNull() ?: windowEnd
-                val allowed = Repeat.remaining(item)
+                val allowed = Repeat.remaining(item)?.let {
+                    (it - activeRenewals[item.id].orEmpty().size).coerceAtLeast(1)
+                }
                 val firstChargeNight = if (dueDate.isAfter(today)) {
                     if (dueDate.isAfter(windowEnd.plusDays(1))) dueDate
                     else Schedule.nightsBetween(state, today, dueDate).lastOrNull() ?: dueDate
@@ -516,6 +541,67 @@ object TargetEngine {
             }
         }
 
+        // A repeating bill can have several unpaid installments. Each expired deadline is
+        // immediately due. An installment still in grace can use its own remaining nights.
+        for (index in pressures.indices) {
+            val pressure = pressures[index]
+            val item = pressure.item
+            val renewals = activeRenewals[item.id].orEmpty()
+            if (renewals.isEmpty()) continue
+            val extraNights = mutableSetOf<LocalDate>()
+            var extraOverdue = 0L
+            var extraTotal = 0L
+            for ((occurrence, phase) in renewals) {
+                val cents = occurrence.cents
+                if (cents <= 0L) continue
+                extraTotal += cents
+                if (phase == BillPhase.OVERDUE) {
+                    extraOverdue += cents
+                    nextNightEndingAfter(today)?.let { night ->
+                        addShare(night, item, cents, occurrence.date)
+                        extraNights += night
+                    }
+                    continue
+                }
+                if (phase == BillPhase.UPCOMING && item.pinned != null) {
+                    nextNightEndingAfter(maxOf(today, requireNotNull(item.pinned)))?.let { night ->
+                        addShare(night, item, cents, occurrence.date)
+                        extraNights += night
+                    }
+                    continue
+                }
+                val payBy = occurrence.date.plusDays(item.graceDays.coerceAtLeast(0).toLong())
+                val deadline = ShiftSchedule.localDateTimeAtMillis(payBy, item.dueClock ?: LocalTime.MAX, zone)
+                val nights = buildList {
+                    var night = today
+                    while (night.isBefore(payBy)) {
+                        if (Schedule.isNight(state, night) &&
+                            (night == today || ShiftSchedule.nightEndAtMillis(night, state.settings, zone) > nowMillis) &&
+                            ShiftSchedule.nightEndAtMillis(night, state.settings, zone) < deadline
+                        ) add(night)
+                        night = night.plusDays(1)
+                    }
+                }.ifEmpty { listOfNotNull(nextNightEndingAfter(today)) }
+                split(cents, nights).forEach { (night, share) ->
+                    addShare(night, item, share, occurrence.date)
+                    if (share > 0L) extraNights += night
+                }
+            }
+            val funding = (pressure.fundingNights + extraNights).distinct().sorted()
+            pressures[index] = pressure.copy(
+                nightsBeforeDue = funding.size,
+                perNightCents = funding.maxOfOrNull { night ->
+                    shares[night].orEmpty().filter { it.itemId == item.id }.sumOf { it.cents }
+                } ?: 0L,
+                urgent = pressure.urgent || extraOverdue > 0L,
+                catchUp = pressure.catchUp || extraOverdue > 0L,
+                fundingNights = funding,
+                additionalCents = extraTotal,
+                additionalOverdueCents = extraOverdue,
+                additionalInstallments = renewals.size,
+            )
+        }
+
         // Pull the unfunded share into the next eligible night without creating a second bill.
         // Re-split what is left over the same dates. Daily bills and pinned bills are already
         // assigned by occurrence/date: show the overlap, but don't take money from a later charge.
@@ -546,9 +632,8 @@ object TargetEngine {
                     val pressureIndex = pressures.indexOfFirst { it.item.id == itemId }
                     if (pressureIndex < 0) return@forEach
                     val pressure = pressures[pressureIndex]
-                    if (pressure.inGrace) {
-                        // The remaining balance is already split over the grace nights left.
-                        // Older snapshots may have treated it as immediately due.
+                    if (pressure.inGrace || pressure.additionalCents > 0L) {
+                        // Grace and multiple installments already have separate dated allocations.
                         unassigned -= minOf(current.cents, unassigned)
                         openingBalance = openingBalance?.let { (it - current.cents).coerceAtLeast(0L) }
                         return@forEach

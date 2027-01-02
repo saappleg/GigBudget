@@ -67,12 +67,14 @@ object NightRollover {
         val projected = TargetEngine.compute(before, date, scheduledTime, actualNow = at, actualNowMillis = atMillis)
         val plan = projected.nextShift?.takeIf { it.date == date } ?: return after
         val nextPlan = projected.week.firstOrNull { it.isNight && it.date.isAfter(date) }
-        val nextShares = nextPlan?.funded.orEmpty().associateBy { it.itemId }
+        val nextShares = nextPlan?.funded.orEmpty().groupBy { it.itemId }
         val items = before.items.associateBy { it.id }
-        val targets = plan.funded.mapNotNull { share ->
-            val item = items[share.itemId] ?: return@mapNotNull null
-            val uncovered = share.cents - share.coveredCents
+        val targets = plan.funded.groupBy { it.itemId }.mapNotNull { (id, shares) ->
+            val item = items[id] ?: return@mapNotNull null
+            val gross = shares.sumOf { it.cents }
+            val uncovered = gross - shares.sumOf { it.coveredCents }
             if (uncovered <= 0L) return@mapNotNull null
+            val next = nextShares[id].orEmpty().takeIf { it.isNotEmpty() }
             NightTargetShare(
                 itemId = item.id,
                 dueDate = item.dueDate,
@@ -81,9 +83,9 @@ object NightRollover {
                 targetCents = uncovered,
                 outstandingCents = before.remainingFor(item),
                 nextDate = nextPlan?.date?.let(Dates::key),
-                nextUncoveredCents = nextShares[item.id]?.let { it.cents - it.coveredCents },
-                targetGrossCents = share.cents,
-                nextTargetCents = nextShares[item.id]?.cents,
+                nextUncoveredCents = next?.sumOf { it.cents - it.coveredCents },
+                targetGrossCents = gross,
+                nextTargetCents = next?.sumOf { it.cents },
                 availableBeforeCents = before.unassigned(),
             )
         }

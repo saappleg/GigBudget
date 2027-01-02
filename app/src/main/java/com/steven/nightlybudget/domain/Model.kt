@@ -1343,7 +1343,7 @@ data class AppState(
         .filter { !it.closed && !it.paused }
         .sumOf { item ->
             val end = today.plusDays(TargetEngine.SOON_DAYS.toLong() - 1)
-            val renewals = BillOccurrences.through(item, end.minusDays(TargetEngine.SOON_DAYS.toLong() - 1), end).drop(1)
+            val renewals = BillOccurrences.through(item, end).drop(1)
             remainingFor(item) + renewals.sumOf { it.cents }
         }
 

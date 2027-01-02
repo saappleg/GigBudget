@@ -75,7 +75,8 @@ object TargetBoundaryAlarm {
             Thread {
                 try {
                     val repository = BudgetRepository.get(context)
-                    repository.reconcileExpiredShift()
+                    runCatching { repository.reconcileExpiredShift() }
+                        .onFailure { AppLog.record(context, "reconcile at target boundary", it) }
                     val state = repository.state.value
                     TargetBoundaryAlarm.sync(context, state)
                     NightlyMathCheck.run(context, state, force = true, source = NightlyMathCheck.Source.SCHEDULED)

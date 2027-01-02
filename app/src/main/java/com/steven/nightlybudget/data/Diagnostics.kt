@@ -3,6 +3,7 @@ package com.steven.nightlybudget.data
 import android.content.Context
 import com.steven.nightlybudget.domain.Account
 import com.steven.nightlybudget.domain.AppState
+import com.steven.nightlybudget.domain.BillPhase
 import com.steven.nightlybudget.domain.Dates
 import com.steven.nightlybudget.domain.Money
 import com.steven.nightlybudget.domain.SetAside
@@ -10,6 +11,7 @@ import com.steven.nightlybudget.domain.Nudges
 import com.steven.nightlybudget.domain.TargetEngine
 import com.steven.nightlybudget.domain.Tonight
 import com.steven.nightlybudget.domain.ShiftSchedule
+import com.steven.nightlybudget.domain.statusAt
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -62,8 +64,7 @@ object Diagnostics {
             now = momentMillis, calculatedTarget = plan,
         )
         val next = number.plan
-        val overdueIds = plan.items.filter { it.catchUp }.mapTo(mutableSetOf()) { it.item.id }
-        val graceIds = plan.items.filter { it.inGrace }.mapTo(mutableSetOf()) { it.item.id }
+        val itemsById = state.items.associateBy { it.id }
         val nudge = Nudges.balanceCheck(state, today)
 
         return buildString {
@@ -138,8 +139,13 @@ object Diagnostics {
                         append(" · due ${Dates.short(due)}")
                         share.dueTime?.let { clock -> append(" at ${Dates.clockLabel(clock)}") }
                     }
-                    if (share.itemId in overdueIds) append(" · overdue")
-                    else if (share.itemId in graceIds) append(" · in grace")
+                    val phase = itemsById[share.itemId]?.let { item ->
+                        val due = share.dueDate ?: return@let null
+                        item.copy(dueDate = Dates.key(due))
+                            .statusAt(momentMillis, state.settings.setAsideEnabled).phase
+                    }
+                    if (phase == BillPhase.OVERDUE) append(" · overdue")
+                    else if (phase == BillPhase.GRACE) append(" · in grace")
                     if (share.coveredCents > 0L) {
                         append(" · ${Money.format(share.coveredCents)} covered")
                     }
@@ -161,6 +167,11 @@ object Diagnostics {
                 append(" · owed ${Money.format(item.amountDueCents)}")
                 item.graceUntil?.let { append(" · grace ends ${Dates.short(it)}") }
                 plan.items.firstOrNull { it.item.id == item.id }?.let { pressure ->
+                    if (pressure.additionalInstallments > 0) {
+                        append(" · " + pressure.additionalInstallments + " later due installments ")
+                        append(Money.format(pressure.additionalCents))
+                        append(" (" + Money.format(pressure.additionalOverdueCents) + " overdue)")
+                    }
                     append(" · eligible ")
                     append(pressure.fundingNights.joinToString { Dates.short(it) }.ifEmpty { "none" })
                 }

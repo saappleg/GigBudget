@@ -55,7 +55,7 @@ object Horizon {
         val rows = state.items
             .filter { !it.closed && !it.paused }
             .flatMap { item ->
-                BillOccurrences.through(item, today, end).map { occurrence ->
+                BillOccurrences.through(item, end).map { occurrence ->
                     HorizonRow(
                         date = occurrence.date, name = item.name, cents = occurrence.cents,
                         number = occurrence.number,

@@ -42,7 +42,7 @@ object BillCalendar {
             .asSequence()
             .filter { !it.closed && !it.paused && it.amountDueCents > 0L }
             .flatMap { item ->
-                BillOccurrences.through(item, today, lastDay).asSequence()
+                BillOccurrences.through(item, lastDay)
                     .filter { !it.date.isBefore(today) }
                     .map { CalendarBill(item, it.date, it.cents) }
             }

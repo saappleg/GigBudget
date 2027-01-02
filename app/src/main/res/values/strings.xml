@@ -2337,4 +2337,5 @@
     <string name="ui_history_account_history_incomplete">Account history is incomplete</string>
     <string name="ui_history_logged_earnings">Logged earnings · %1$s</string>
     <string name="ui_history_account_activity_note">Account totals use recorded activity. Older nights may be missing.</string>
+    <string name="ui_bill_later_installments">Other scheduled installments: %1$d totaling %2$s.</string>
 </resources>

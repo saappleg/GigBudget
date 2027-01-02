@@ -7,10 +7,11 @@ import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 import com.steven.nightlybudget.data.AppLog
-import com.steven.nightlybudget.data.BudgetStore
 import com.steven.nightlybudget.data.BudgetRepository
 import com.steven.nightlybudget.data.NightlyMathCheck
 import com.steven.nightlybudget.reminders.LiveTonight
+import com.steven.nightlybudget.reminders.TargetBoundaryAlarm
+import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
 
 /**
@@ -19,8 +20,9 @@ import java.util.concurrent.TimeUnit
  * that works both out again from the saved document and writes nothing.
  */
 class NightWidgetWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
-    override fun doWork(): Result {
+    override fun doWork(): Result = try {
         val repository = BudgetRepository.get(applicationContext)
+        TargetBoundaryAlarm.sync(applicationContext, repository.state.value)
         repository.reconcileExpiredShift()
         val state = repository.state.value
         NightlyMathCheck.run(applicationContext, state, force = true, source = NightlyMathCheck.Source.SCHEDULED)
@@ -28,7 +30,10 @@ class NightWidgetWorker(context: Context, params: WorkerParameters) : Worker(con
             WidgetUpdater.request(applicationContext)
             LiveTonight.sync(applicationContext, state)
         }
-        return Result.success()
+        Result.success()
+    } catch (failure: Exception) {
+        AppLog.record(applicationContext, "scheduled nightly check", failure)
+        Result.retry()
     }
 }
 
@@ -39,11 +44,17 @@ object NightTicker {
     fun sync(context: Context) {
         runCatching {
             val request = PeriodicWorkRequestBuilder<NightWidgetWorker>(1, TimeUnit.HOURS).build()
-            WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+            val operation = WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                 WORK_NAME,
                 ExistingPeriodicWorkPolicy.KEEP,
                 request,
             )
+            val result = operation.result
+            result.addListener({
+                runCatching { result.get() }.onFailure {
+                    AppLog.record(context.applicationContext, "schedule nightly check", it)
+                }
+            }, Executor { it.run() })
         }.onFailure { AppLog.record(context, "widget tick", it) }
     }
 }

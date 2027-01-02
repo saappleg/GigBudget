@@ -12,6 +12,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.time.LocalDateTime
+import java.time.DayOfWeek
 
 /**
  * The report is compared against what the shade says, so it has to describe the same night.
@@ -64,5 +65,19 @@ class DiagnosticsReportTest {
         val on = Diagnostics.snapshot(context, state(setAside = true), LocalDateTime.of(2026, 11, 29, 14, 0))
         assertTrue(on, on.contains("reserved $128.34"))
         assertFalse(on, on.contains("kept (set-aside off)"))
+    }
+
+    @Test
+    fun `a partially paid overdue bill shows its unpaid and unfunded amounts`() {
+        val document = state(setAside = true).copy(
+            items = listOf(BudgetItem(
+                "late", "Bill", 10_000L, "2026-11-28", setAsideCents = 2_000L, paidTowardCents = 1_200L,
+            )),
+            settings = Settings(setAsideEnabled = true, drivingDays = DayOfWeek.entries.toSet()),
+        )
+        val report = Diagnostics.snapshot(context, document, LocalDateTime.of(2026, 11, 29, 14, 0))
+        assertTrue(report, report.contains("· overdue"))
+        assertTrue(report, report.contains("paid toward $12.00 · owed $88.00"))
+        assertTrue(report, report.contains("reserved $20.00 · to fund $68.00"))
     }
 }

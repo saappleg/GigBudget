@@ -49,6 +49,14 @@ class TargetAuditTest {
         assertTrue(problems.any { "more than its remaining amount" in it })
     }
 
+    @Test fun detectsAnUnderfundedOverdueBill() {
+        val target = TargetEngine.compute(state, date, LocalTime.NOON)
+        val first = target.week.first()
+        val missing = first.copy(funded = first.funded.filterNot { it.itemId == "late" })
+        val problems = TargetAudit.problems(target.copy(week = listOf(missing) + target.week.drop(1)))
+        assertTrue(problems.any { "missing part of its unpaid amount" in it })
+    }
+
     @Test fun variedSchedulesAndLongBillsReconcile() {
         val random = Random(412)
         repeat(120) { case ->

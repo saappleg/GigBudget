@@ -16,7 +16,10 @@ compileSdk 37 (minor 2), targetSdk 36. Install id `com.steven.nightlybudget`.
 
 The target engine allocates integer cents in date order and uses the configured budget cutoff.
 Earnings cover the existing allocation as they arrive. An unfinished bill share carries forward
-without adding to the bill. The rolling week covers seven dates, including nights off.
+without adding to the bill. Once the original due date or time has passed, the full unpaid
+balance is assigned to the next scheduled night until the bill is marked paid, even during a
+grace period. The rolling week
+covers seven dates, including nights off.
 
 The boundary alarm checks the dated targets and available balances each budget night. The hourly
 worker checks again if Android delays the alarm, and opening the app also checks the current night.

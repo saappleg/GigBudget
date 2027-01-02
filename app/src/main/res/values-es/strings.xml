@@ -1721,9 +1721,9 @@
     <string name="ui_tonightscreen_deadline_at_risk">Fecha límite en riesgo</string>
     <string name="ui_tonightscreen_no_nights_planned">No hay nada planeado antes de algunas fechas de vencimiento, así que no se puede cumplir la meta de la noche.</string>
     <string name="ui_tonightscreen_risk_pinned">%1$s se fijó al %2$s y aún le faltan %3$s. Se arrastra al %4$s.</string>
-    <string name="ui_tonightscreen_risk_catchup_one">%1$s venció el %2$s y aún le faltan %3$s. Se recupera en tu próxima %4$d noche.</string>
-    <string name="ui_tonightscreen_risk_catchup_many">%1$s venció el %2$s y aún le faltan %3$s. Se recupera en tus próximas %4$d noches.</string>
+    <string name="ui_tonightscreen_risk_overdue">%1$s venció el %2$s. Los %3$s pendientes se incluyen en tu próxima noche programada.</string>
     <string name="ui_tonightscreen_risk_grace_ran_out">La gracia terminó el %1$s.</string>
+    <string name="ui_tonightscreen_risk_grace_until">La gracia dura hasta el %1$s.</string>
     <string name="ui_tonightscreen_risk_no_night">%1$s vence el %2$s y no tiene ninguna noche programada antes.</string>
     <string name="ui_tonightscreen_risk_moved_to">%1$s movido al %2$s.</string>
     <string name="ui_tonightscreen_add_driving_night">Agrega una noche de manejo en Plan.</string>

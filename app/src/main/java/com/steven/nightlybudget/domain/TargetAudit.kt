@@ -24,9 +24,13 @@ object TargetAudit {
         }
         val scheduledByItem = plans.flatMap { it.funded }.groupBy { it.itemId }
         target.items.filter { it.item.recurrence != Recurrence.DAILY }.forEach { pressure ->
-            if (scheduledByItem[pressure.item.id].orEmpty().sumOf { it.cents } > pressure.remainingCents) {
+            val allocated = scheduledByItem[pressure.item.id].orEmpty().sumOf { it.cents }
+            if (allocated > pressure.remainingCents) {
                 add("A bill is allocated more than its remaining amount")
             }
+            if (pressure.catchUp && pressure.fundingNights.any { date -> plans.any { it.date == date } } &&
+                allocated != pressure.remainingCents
+            ) add("An overdue bill is missing part of its unpaid amount")
         }
         val nights = target.week.filter { it.isNight }
         if (target.nextSeven.nightsLeft != nights.size ||

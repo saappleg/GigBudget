@@ -49,6 +49,7 @@ object Diagnostics {
         )
         val plan = TargetEngine.compute(state, today, moment.toLocalTime(), moment, momentMillis)
         val next = plan.nextShift
+        val overdueIds = plan.items.filter { it.catchUp }.mapTo(mutableSetOf()) { it.item.id }
         val nudge = Nudges.balanceCheck(state, today)
 
         return buildString {
@@ -123,6 +124,7 @@ object Diagnostics {
                         append(" · due ${Dates.short(due)}")
                         share.dueTime?.let { clock -> append(" at ${Dates.clockLabel(clock)}") }
                     }
+                    if (share.itemId in overdueIds) append(" · overdue")
                     if (share.coveredCents > 0L) {
                         append(" · ${Money.format(share.coveredCents)} covered")
                     }
@@ -140,6 +142,10 @@ object Diagnostics {
                 append(item.dueLabel)
                 append(" · ")
                 append(Money.format(item.currentAmountCents))
+                if (item.paidTowardCents > 0L) {
+                    append(" · paid toward ${Money.format(item.paidTowardCents)}")
+                    append(" · owed ${Money.format(item.amountDueCents)}")
+                }
                 if (item.paused) append(" · paused")
                 if (item.onceAmountCents != null) append(" · one time")
                 if (item.setAsideCents > 0L) {
@@ -149,6 +155,7 @@ object Diagnostics {
                     // was; say what the figure is instead of contradicting the total.
                     append(if (state.settings.setAsideEnabled) " · reserved " else " · kept (set-aside off) ")
                     append(Money.format(item.setAsideCents))
+                    if (state.settings.setAsideEnabled) append(" · to fund ${Money.format(state.remainingFor(item))}")
                 }
                 appendLine()
             }

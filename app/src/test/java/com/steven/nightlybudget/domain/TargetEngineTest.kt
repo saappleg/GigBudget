@@ -246,7 +246,7 @@ class TargetEngineTest {
     }
 
     @Test
-    fun `a late Sunday payment stays a seven-night share until the four am budget cutoff`() {
+    fun `a late Sunday payment stays whole on Sunday until the four am budget cutoff`() {
         val sunday = LocalDate.of(2026, 12, 13)
         val state = AppState(
             balances = Account.entries.associateWith { 0L },
@@ -285,10 +285,10 @@ class TargetEngineTest {
             val budgetDate = Dates.nightDateAt(4 * 60, moment)
             val result = TargetEngine.compute(state, budgetDate, moment.toLocalTime(), moment)
             assertEquals(sunday, result.today)
-            assertEquals(20_000L, result.nextShift?.totalCents)
+            assertEquals(28_400L, result.nextShift?.totalCents)
             val lateBill = result.items.single { it.item.id == "late" }
-            assertEquals(1_400L, lateBill.perNightCents)
-            assertEquals(7, lateBill.fundingNights.size)
+            assertEquals(9_800L, lateBill.perNightCents)
+            assertEquals(listOf(sunday), lateBill.fundingNights)
         }
 
         val atCutoff = LocalDateTime.of(2026, 12, 14, 4, 0)
@@ -354,8 +354,8 @@ class TargetEngineTest {
         }
 
         assertEquals(9_800L, totalAt(LocalDateTime.of(2026, 12, 13, 21, 30)))
-        assertEquals(1_400L, totalAt(LocalDateTime.of(2026, 12, 13, 21, 30, 0, 1_000_000)))
-        assertEquals(1_400L, totalAt(LocalDateTime.of(2026, 12, 14, 0, 0)))
+        assertEquals(9_800L, totalAt(LocalDateTime.of(2026, 12, 13, 21, 30, 0, 1_000_000)))
+        assertEquals(9_800L, totalAt(LocalDateTime.of(2026, 12, 14, 0, 0)))
     }
 
     @Test
@@ -379,8 +379,8 @@ class TargetEngineTest {
         assertFalse(at("2026-11-01T06:00:00Z").items.single().urgent)
         val late = at("2026-11-01T06:31:00Z")
         assertTrue(late.items.single().urgent)
-        assertEquals(1_400L, late.nextShift!!.dueCents)
-        assertEquals(1_400L, at("2026-11-01T06:45:00Z").nextShift!!.dueCents)
+        assertEquals(9_800L, late.nextShift!!.dueCents)
+        assertEquals(9_800L, at("2026-11-01T06:45:00Z").nextShift!!.dueCents)
     }
 
     @Test
@@ -399,22 +399,85 @@ class TargetEngineTest {
     }
 
     @Test
-    fun `a passed due date is caught up across the week instead of landing on one night`() {
+    fun `a passed due date puts the whole unpaid amount on the next night`() {
         val late = BudgetItem("late", "Rental", 4_200L, Dates.key(monday.minusDays(1)), Recurrence.ONE_TIME)
         val result = TargetEngine.compute(stateOf(listOf(late)), monday)
         val shares = result.week.filter { it.isNight }.associate { it.date to it.dueCents }
 
-        // Six driving nights in the window: 700 a night, never 4,200 dropped on tonight.
-        assertEquals(700L, shares.getValue(monday))
-        assertEquals(700L, shares.getValue(monday.plusDays(5)))
+        assertEquals(4_200L, shares.getValue(monday))
+        assertEquals(0L, shares.getValue(monday.plusDays(5)))
         assertEquals(4_200L, shares.values.sum())
-        assertEquals(700L, shares.values.max())
+        assertEquals(4_200L, shares.values.max())
 
         assertTrue(result.atRisk)
         val risk = result.riskItems.single()
         assertTrue(risk.catchUp)
-        assertEquals(6, risk.nightsBeforeDue)
-        assertEquals(700L, risk.perNightCents)
+        assertEquals(1, risk.nightsBeforeDue)
+        assertEquals(4_200L, risk.perNightCents)
+    }
+
+    @Test
+    fun `overdue bills use their unpaid balances alongside the normal future shares`() {
+        val overdue = BudgetItem(
+            "late", "Late bill", 4_200L, Dates.key(monday.minusDays(4)),
+            paidTowardCents = 1_200L, pinnedNight = Dates.key(monday.plusDays(3)),
+        )
+        val future = BudgetItem("future", "Future bill", 3_000L, Dates.key(monday.plusDays(3)))
+        val state = stateOf(
+            listOf(overdue, future), balances = mapOf(Account.CASH to 3_500L), gas = 0L, food = 0L,
+        )
+        val result = TargetEngine.compute(state, monday, LocalTime.NOON)
+        val tonight = result.week.first()
+
+        assertEquals(4_000L, tonight.dueCents)
+        assertEquals(500L, tonight.shortfallCents)
+        assertEquals(3_000L, tonight.funded.single { it.itemId == "late" }.cents)
+        assertEquals(1_000L, tonight.funded.single { it.itemId == "future" }.cents)
+        assertEquals(1_000L, result.week[1].dueCents)
+        assertTrue(result.items.single { it.item.id == "late" }.catchUp)
+        assertTrue(TargetAudit.problems(result).isEmpty())
+    }
+
+    @Test
+    fun `an overdue bill on a day off moves whole to the next scheduled night`() {
+        val sunday = monday.minusDays(1)
+        val late = bill(4_200L, sunday.minusDays(2))
+        val state = stateOf(listOf(late), gas = 0L, food = 0L)
+        val result = TargetEngine.compute(state, sunday, LocalTime.NOON)
+
+        assertEquals(0L, result.week.first().dueCents)
+        assertEquals(monday, result.nextShift?.date)
+        assertEquals(4_200L, result.nextShift?.dueCents)
+        assertEquals(listOf(monday), result.items.single().fundingNights)
+    }
+
+    @Test
+    fun `a second overdue occurrence is included even when the previous one was paid today`() {
+        val next = BudgetItem(
+            "weekly", "Weekly bill", 4_200L, Dates.key(monday), Recurrence.WEEKLY,
+            lastPaidDate = Dates.key(monday), dueTime = "09:00", repeatPaid = 1,
+        )
+        val result = TargetEngine.compute(stateOf(listOf(next)), monday, LocalTime.NOON)
+
+        assertEquals(4_200L, result.week.first().dueCents)
+        assertEquals(listOf(monday), result.items.single().fundingNights)
+        assertTrue(result.items.single().catchUp)
+    }
+
+    @Test
+    fun `set aside money and partial payments reduce the overdue amount once`() {
+        val late = bill(10_000L, monday.minusDays(2), setAside = 2_000L)
+            .copy(paidTowardCents = 3_000L)
+        val state = stateOf(
+            listOf(late), balances = mapOf(Account.CASH to 4_500L), gas = 0L, food = 0L,
+            setAsideEnabled = true,
+        )
+        val result = TargetEngine.compute(state, monday, LocalTime.NOON)
+
+        assertEquals(5_000L, result.week.first().dueCents)
+        assertEquals(2_500L, result.week.first().coveredCents)
+        assertEquals(2_500L, result.week.first().shortfallCents)
+        assertTrue(TargetAudit.problems(result).isEmpty())
     }
 
     @Test
@@ -483,7 +546,7 @@ class TargetEngineTest {
     }
 
     @Test
-    fun `a bill past its due date but inside its grace period is still on time`() {
+    fun `a bill past its due date counts in full even inside its grace period`() {
         val overdue = BudgetItem(
             id = "insurance",
             name = "Insurance",
@@ -496,17 +559,16 @@ class TargetEngineTest {
         val pressure = result.items.single()
 
         assertTrue(pressure.inGrace)
-        assertFalse(pressure.catchUp)
-        assertFalse(pressure.urgent)
-        assertFalse(result.atRisk)
-        // Grace ends Thursday, so tonight, Tuesday and Wednesday carry 1,400 each.
-        assertEquals(1_400L, result.week.first { it.date == monday }.dueCents)
-        assertEquals(3, pressure.nightsBeforeDue)
+        assertTrue(pressure.catchUp)
+        assertTrue(pressure.urgent)
+        assertTrue(result.atRisk)
+        assertEquals(4_200L, result.week.first { it.date == monday }.dueCents)
+        assertEquals(1, pressure.nightsBeforeDue)
         assertEquals(4_200L, result.week.sumOf { it.dueCents })
     }
 
     @Test
-    fun `a bill is only caught up once its grace period has run out`() {
+    fun `a bill remains immediately due after its grace period has run out`() {
         val overdue = BudgetItem(
             id = "insurance",
             name = "Insurance",
@@ -518,8 +580,25 @@ class TargetEngineTest {
         val result = TargetEngine.compute(stateOf(listOf(overdue)), monday)
 
         assertTrue(result.items.single().catchUp)
-        assertEquals(700L, result.items.single().perNightCents)
+        assertEquals(4_200L, result.items.single().perNightCents)
         assertTrue(result.atRisk)
+    }
+
+    @Test
+    fun `a timed bill becomes due immediately during its grace period`() {
+        val item = BudgetItem(
+            "timed", "Timed bill", 4_200L, Dates.key(monday),
+            dueTime = "10:00", graceDays = 3,
+        )
+        val state = stateOf(listOf(item), gas = 0L, food = 0L)
+        val before = TargetEngine.compute(state, monday, LocalTime.of(9, 59))
+        val after = TargetEngine.compute(state, monday, LocalTime.of(10, 1))
+
+        assertFalse(before.items.single().catchUp)
+        assertTrue(after.items.single().catchUp)
+        assertTrue(after.items.single().inGrace)
+        assertEquals(4_200L, after.week.first().dueCents)
+        assertEquals(0L, after.week.drop(1).sumOf { it.dueCents })
     }
 
     @Test
@@ -560,8 +639,7 @@ class TargetEngineTest {
         assertTrue(pressure.catchUp)
         assertTrue(pressure.urgent)
         assertTrue(result.atRisk)
-        // Caught up over the six driving nights instead of landing on one.
-        assertEquals(700L, pressure.perNightCents)
+        assertEquals(4_200L, pressure.perNightCents)
     }
 
     @Test
@@ -969,6 +1047,20 @@ class TargetEngineTest {
         assertEquals(6, pressure.nightsBeforeDue)
         assertEquals(4_000L, pressure.perNightCents)
         assertFalse(pressure.urgent)
+    }
+
+    @Test
+    fun `an unpaid daily charge remains overdue and includes its full remainder`() {
+        val rental = BudgetItem(
+            "turo", "Rental", 4_000L, Dates.key(monday.minusDays(1)), Recurrence.DAILY,
+            paidTowardCents = 1_000L,
+        )
+        val result = TargetEngine.compute(stateOf(listOf(rental)), monday, LocalTime.NOON)
+
+        assertEquals(3_000L, result.week.first().dueCents)
+        assertEquals(4_000L, result.week[1].dueCents)
+        assertTrue(result.items.single().catchUp)
+        assertTrue(result.items.single().urgent)
     }
 
     @Test

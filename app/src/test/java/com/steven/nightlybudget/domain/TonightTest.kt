@@ -8,6 +8,7 @@ import org.junit.Test
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
 
 /**
  * One number, many surfaces. Both bugs reported against the shade were two surfaces disagreeing
@@ -127,6 +128,39 @@ class TonightTest {
         assertEquals(monday, displayed.targetDate)
         assertEquals(1L, displayed.remainingCents)
         assertEquals("$0.01 to go tonight", displayed.title)
+    }
+
+    @Test
+    fun `the home stays on the overdue bill until it is marked paid`() {
+        val document = AppState(
+            balances = mapOf(Account.CASH to 8_000L),
+            items = listOf(
+                BudgetItem("late", "Late bill", 4_200L, Dates.key(monday.minusDays(2))),
+                BudgetItem("future", "Future bill", 6_000L, Dates.key(monday.plusDays(2))),
+            ),
+            settings = Settings(
+                drivingDays = DayOfWeek.entries.toSet(),
+                gasAllowanceCents = 0L,
+                foodAllowanceCents = 0L,
+            ),
+        )
+        val now = monday.atTime(LocalTime.NOON).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val current = Tonight.of(document, monday, now = now)
+        val displayed = Tonight.display(document, monday, now = now)
+
+        assertEquals(7_200L, current.targetCents)
+        assertEquals(0L, current.remainingCents)
+        assertEquals(monday, displayed.targetDate)
+        assertEquals(7_200L, displayed.targetCents)
+        assertEquals(7_200L, displayed.coveredCents)
+        assertEquals(0L, displayed.remainingCents)
+        assertFalse(document.items.first().closed)
+
+        val paid = document.copy(
+            balances = mapOf(Account.CASH to 3_800L),
+            items = listOf(document.items.first().copy(closed = true), document.items[1]),
+        )
+        assertEquals(monday.plusDays(1), Tonight.display(paid, monday, now = now).targetDate)
     }
 
     @Test

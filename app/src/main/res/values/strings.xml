@@ -1721,9 +1721,9 @@
     <string name="ui_tonightscreen_deadline_at_risk">Deadline at risk</string>
     <string name="ui_tonightscreen_no_nights_planned">Nothing is planned before some due dates, so the nightly target cannot be met.</string>
     <string name="ui_tonightscreen_risk_pinned">%1$s was pinned to %2$s and is still short %3$s. It is carried on %4$s.</string>
-    <string name="ui_tonightscreen_risk_catchup_one">%1$s was due %2$s and is still short %3$s. It is caught up over your next %4$d night.</string>
-    <string name="ui_tonightscreen_risk_catchup_many">%1$s was due %2$s and is still short %3$s. It is caught up over your next %4$d nights.</string>
+    <string name="ui_tonightscreen_risk_overdue">%1$s was due %2$s. The full unpaid %3$s goes on your next scheduled night.</string>
     <string name="ui_tonightscreen_risk_grace_ran_out">Grace ran out %1$s.</string>
+    <string name="ui_tonightscreen_risk_grace_until">Grace lasts until %1$s.</string>
     <string name="ui_tonightscreen_risk_no_night">%1$s is due %2$s with no scheduled night before it.</string>
     <string name="ui_tonightscreen_risk_moved_to">%1$s moved to %2$s.</string>
     <string name="ui_tonightscreen_add_driving_night">Add a driving night in Plan.</string>

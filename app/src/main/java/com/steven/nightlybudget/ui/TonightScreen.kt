@@ -1662,21 +1662,17 @@ private fun RiskCard(target: TargetResult) {
                         val dueText = item.due?.let { Dates.short(it) }
                             ?: stringResource(R.string.ui_tonightscreen_recently)
                         val base = stringResource(
-                            if (pressure.nightsBeforeDue == 1) {
-                                R.string.ui_tonightscreen_risk_catchup_one
-                            } else {
-                                R.string.ui_tonightscreen_risk_catchup_many
-                            },
+                            R.string.ui_tonightscreen_risk_overdue,
                             item.name,
                             dueText,
                             Money.format(pressure.remainingCents),
-                            pressure.nightsBeforeDue,
                         )
                         val grace = if (item.graceDays > 0) {
                             val graceText = item.graceUntil?.let { Dates.short(it) }
                                 ?: stringResource(R.string.ui_tonightscreen_recently)
                             " " + stringResource(
-                                R.string.ui_tonightscreen_risk_grace_ran_out,
+                                if (pressure.inGrace) R.string.ui_tonightscreen_risk_grace_until
+                                else R.string.ui_tonightscreen_risk_grace_ran_out,
                                 graceText,
                             )
                         } else {

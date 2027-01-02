@@ -271,7 +271,13 @@ object Tonight {
             currentPlan.date == date &&
             currentPlan.isNight &&
             currentPlan.totalCents > 0L &&
-            currentPlan.shortfallCents == 0L
+            currentPlan.shortfallCents == 0L &&
+            // Keep the overdue payment visible until it is marked paid. Having enough cash
+            // available does not settle the bill.
+            target.items.none { pressure ->
+                pressure.catchUp && pressure.remainingCents > 0L &&
+                    currentPlan.funded.any { it.itemId == pressure.item.id }
+            }
         ) {
             val availableAfterTonight =
                 (state.unassigned() - currentPlan.coveredCents).coerceAtLeast(0L)
